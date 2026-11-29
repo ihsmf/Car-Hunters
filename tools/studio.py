@@ -108,6 +108,8 @@ def pack():
     x = plaza_decor.apply(x)  # player-base decor (blender/plaza.py)
     import bake
     x = bake.apply(x)  # uploaded meshes -> real MeshParts
+    import zfight
+    x = zfight.apply(x)  # coplanar overlapping faces flicker: lift the smaller one off
     ET.fromstring(x)  # the place must still be valid XML
     open(PLACE, "w", encoding="utf-8").write(x)
     out = os.path.join(STUDIO, "CueHunters-Studio-Full.zip")

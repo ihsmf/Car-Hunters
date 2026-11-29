@@ -719,7 +719,17 @@ local function playThrow(p, context)
 		if _G.Toast then _G.Toast(C.ItemName(it) .. "  " .. C.Rarities[ch.rarity][1], rcol) end
 		return
 	end
+	-- stay on the pocket while the ball sinks in (burst, shockwave), then cut to the scene under a short black veil
+	local cut = frame({ Name = "SceneCut", BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 1, ZIndex = 8 })
+	context.sceneCut = cut
+	if not skip then
+		local hold = os.clock()
+		while os.clock() - hold < (full and 0.9 or 0.55) and not skip and not context.cancelled do RunService.RenderStepped:Wait() end
+		tween(cut, 0.22, { BackgroundTransparency = 0 }).Completed:Wait()
+	end
 	clearShotEffects()
+	task.delay(0.12, function() if cut.Parent then tween(cut, 0.35, { BackgroundTransparency = 1 }) end end)
+	task.delay(1.2, function() if cut.Parent then cut:Destroy() end end)
 	if not skip then
 		local Scenes = require(RS.Shared.RevealScenes)
 		local ctx = {
@@ -748,6 +758,7 @@ local function clearShot(context)
 	if context.card then context.card:Destroy() end
 	if context.stage then context.stage:Destroy() end
     if context.returnVeil then context.returnVeil:Destroy() end
+	if context.sceneCut and context.sceneCut.Parent then context.sceneCut:Destroy() end
 	if activeShot == context then
 		setCinema(false,context.homeFov)
 		activeShot = nil

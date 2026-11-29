@@ -409,6 +409,15 @@ C.DragonCue = { -- game pass: x3 luck until you own a better cue
 	"Dragon", 3, 0, rgb(80, 220, 120), tier = 9,
 	shaft = rgb(80, 220, 120), butt = rgb(20, 60, 30), inlay = rgb(255, 210, 60), wrap = rgb(10, 30, 15), joint = rgb(255, 210, 60),
 }
+-- Aura colour of each cue during the shot (Throw/StrikeFX): the cue's inlay, pushed to a vivid, bright tone;
+-- index #C.Cues + 1 (31) is the Dragon Cue pass
+C.CueAuraColors = {}
+for i, c in C.Cues do
+	local h, s, v = c.inlay:ToHSV()
+	C.CueAuraColors[i] = Color3.fromHSV(h, math.max(s, 0.55), math.max(v, 0.95))
+end
+C.CueAuraColors[31] = Color3.fromRGB(90, 255, 140)
+C.CueAuraColors[#C.Cues + 1] = C.CueAuraColors[31]
 C.CueParts = { Shaft = "shaft", Butt = "butt", Inlay = "inlay", Wrap = "wrap", Joint = "joint" } -- mesh palette slot -> cue field
 
 C.GymRange = 10

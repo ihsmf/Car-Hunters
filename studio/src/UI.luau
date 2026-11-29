@@ -1222,8 +1222,14 @@ local function baseObj(...)
 	for _, n in { ... } do o = o and o:FindFirstChild(n) end
 	return o
 end
+local SHOW_TUTORIAL = false -- tips and arrows got in the way of playing; the tutorial steps and rewards still run
 local function updateTutorial()
 	local step = state and state.d.tutorial or 4
+	if not SHOW_TUTORIAL then
+		tipHolder.Visible = false
+		if arrow then arrow:Destroy(); arrow = nil end
+		return
+	end
 	tipHolder.Visible = step <= 3 and hud.Visible
 	if step == arrowStep then return end
 	arrowStep = step
