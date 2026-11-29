@@ -1487,9 +1487,12 @@ def main():
     elif "plaza" in sys.argv:
         import plaza
         sets = plaza.kit()
+    elif "club" in sys.argv:
+        import club
+        sets = club.kit()
     elif "finale" in sys.argv or "hall" in sys.argv or "land" in sys.argv:
         sets = FINALE if "finale" in sys.argv else HALL if "hall" in sys.argv else LAND
-    if "theme" in sys.argv or "plaza" in sys.argv or "finale" in sys.argv or "hall" in sys.argv or "land" in sys.argv:  # only these sets, next to the existing meshes
+    if "theme" in sys.argv or "plaza" in sys.argv or "club" in sys.argv or "finale" in sys.argv or "hall" in sys.argv or "land" in sys.argv:  # only these sets, next to the existing meshes
         for name, fn in sets:
             reset()
             fn()

@@ -100,6 +100,13 @@ def props(i):
                 '<bool name="Shadows">false</bool>']
         if i.cls == "SpotLight":
             out += [f'<float name="Angle">{p["angle"]}</float>', '<token name="Face">4</token>']  # Bottom
+    elif i.cls == "ParticleEmitter" and p.get("preset") == "dust":  # slow golden motes drifting in the lamp light
+        out += ['<ColorSequence name="Color">0 1 0.86 0.6 0 1 1 0.95 0.8 0 </ColorSequence>', '<float name="Rate">18</float>',
+                '<NumberRange name="Lifetime">8 12 </NumberRange>', '<NumberRange name="Speed">0.2 0.6 </NumberRange>',
+                '<NumberSequence name="Size">0 0 0 0.3 0.12 0 1 0 0 </NumberSequence>',
+                '<NumberSequence name="Transparency">0 1 0 0.3 0.25 0 1 1 0 </NumberSequence>',
+                '<Vector3 name="Acceleration"><X>0</X><Y>-0.15</Y><Z>0</Z></Vector3>', '<token name="EmissionDirection">4</token>',
+                '<Vector2 name="SpreadAngle"><X>180</X><Y>180</Y></Vector2>', '<float name="LightEmission">1</float>']
     elif i.cls == "ParticleEmitter":  # gentle snowfall
         out += ['<ColorSequence name="Color">0 1 1 1 0 1 1 1 1 0 </ColorSequence>', '<float name="Rate">40</float>',
                 '<NumberRange name="Lifetime">6 9 </NumberRange>', '<NumberRange name="Speed">2 4 </NumberRange>',

@@ -49,6 +49,37 @@ def child(parent, name):
     return next((c for c in parent.findall("Item") if nm(c) == name), None)
 
 
+CLUB_HIDE = {"Walkway rug border", "Walkway rug field", "Rug selvedge", "Woven diamond", "Diamond field"}
+
+
+def club_layout():
+    """club v2 (blender/club.py): [(mesh, (x, y, z), yaw, scale)] — yaw turns the model's +X towards a direction."""
+    yaw = lambda dx, dz: math.atan2(-dz, dx)
+    L = []
+    for x in (-85, -51, -17, 17, 51, 85):  # coffered ceiling under the old beams (y 29.3)
+        for z in (-11, 15, 41, 67):
+            L.append(("ClubCoffer", (x, 29.3, z), 0.0, 1.0))
+    for x in (-48, 0, 48):
+        L.append(("ClubChandelier", (x, 27.3, 48), 0.0, 1.0))
+    L.append(("ClubMarble", (0, 0.03, 48), 0.0, 1.0))
+    for x in (-40, 40):
+        L.append(("ClubStatue", (x, 0.03, 48), yaw(0, -1), 1.0))
+    for side in (-1, 1):
+        L.append(("ClubLounge", (side * 86, 0.03, 48), yaw(-side, 0), 1.0))
+        for z in (40, 58, 74):  # neon columns on the side walls
+            L.append(("ClubColumn", (side * 100.6, 0, z), yaw(-side, 0), 1.0))
+        for x in (24, 60, 94):  # and on the front wall either side of the entrance
+            L.append(("ClubColumn", (side * x, 0, 79.4), yaw(0, -1), 1.0))
+    for x in (-44, -50):
+        L.append(("ClubArcade", (x, 0.03, 76), yaw(0, -1), 1.0))
+    L.append(("ClubPortal", (0, 0.03, 67.5), yaw(0, -1), 0.8))
+    for xb in (-73.1, -24.4, 24.4, 73.1):  # every base: rug under the table, billiard lamp over it, light arch at the gate
+        L.append(("ClubBaseRug", (xb, 0.47, 5.0), 0.0, 1.0))
+        L.append(("ClubPendant", (xb, 29.3, 0.0), 0.0, 1.0))
+        L.append(("ClubBayArch", (xb, 0.45, 29.5), yaw(0, 1), 1.0))
+    return L
+
+
 def apply(x):
     old = x.find('<Item class="Folder" referent="RBXPlaza0">')
     if old != -1:
@@ -106,6 +137,16 @@ def apply(x):
             p = pos(i)
             place("PlazaGem", (p[0], p[1], p[2] + 0.05), face_plaza, 0.9)
             hide(i)
+    for i in list(club.iter("Item")):  # club v2 lays marble over the walkway rugs
+        if i.get("class") == "Part" and nm(i) in CLUB_HIDE:
+            hide(i)
+    for mesh, at, yw, sc in club_layout():
+        place(mesh, at, yw, sc)
+    for x0 in (-48, 0, 48):  # warm light under each chandelier + slow golden dust motes over the walkway
+        lamp = hall.part(deco, (0.4, 0.4, 0.4), hall.cf(x0, 21.5, 48), (255, 220, 160), transparency=1, name="ChandelierLight")
+        hall.I("PointLight", "Light", lamp, color=(255, 214, 160), range=46, brightness=1.6)
+        dust = hall.part(deco, (60, 1, 30), hall.cf(x0, 24, 48), (255, 255, 255), transparency=1, name="DustMotes")
+        hall.I("ParticleEmitter", "Dust", dust, preset="dust")
     new = hall.xml(deco).replace("RBXHall", "RBXPlazaD").replace('referent="RBXPlazaD0"', 'referent="RBXPlaza0"', 1)
     body = ET.tostring(tree, encoding="unicode")
     x = x[:ws] + body + x[we:]
