@@ -43,6 +43,7 @@ def kit(name):
 
 
 # ---------- tiny rbxlx writer ----------
+MESH_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "shared", "Meshes")
 ref = iter(range(10 ** 7))
 
 
@@ -190,12 +191,13 @@ def build(x=None):
             pv = part(back, (0.2, 0.2, 0.2), cf(side * 31.35, 0, zc, yaw), (255, 255, 255), transparency=1, name="MeshPivot")
             tag(pv, "Backdrop" + theme, Accent=accent)
             part(back, (0.4, 24, 80), cf(side * 31.3, 12, zc), mix(tcol, (255, 255, 255), 0.5))
+        own_ceil = os.path.exists(os.path.join(MESH_DIR, f"Ceil_t{k:02d}.luau"))  # unique ceiling (blender/ceilings.py)
         ceil = I("Model", "Ceiling", seg)  # themed ceiling with three billiard lamps
         pv = part(ceil, (0.2, 0.2, 0.2), cf(0, 0, zc), (255, 255, 255), transparency=1, name="MeshPivot")
-        tag(pv, "Ceiling" + theme, Accent=accent)
-        part(ceil, (70, 1, 80), cf(0, 36.5, zc), (232, 220, 196))
-        for dz in (-26.7, 0, 26.7):
-            shade = part(ceil, (3.6, 2.4, 3.6), cf(0, 18.2, zc + dz), (28, 110, 64), name="LampShade")
+        tag(pv, f"Ceil_t{k:02d}" if own_ceil else "Ceiling" + theme, Accent=accent)
+        part(ceil, (70, 1, 80), cf(0, 36.5, zc), (232, 220, 196), transparency=1 if own_ceil else 0)  # domes/tents rise above it
+        for dz in (-26.7, 0, 26.7):  # the light source only: the lamps themselves are part of the ceiling mesh
+            shade = part(ceil, (3.6, 2.4, 3.6), cf(0, 18.2, zc + dz), (28, 110, 64), name="LampShade", transparency=1)
             if dz == 0:  # one real light per table keeps the light count low
                 I("SpotLight", "LampLight", shade, color=(255, 226, 170), range=30, brightness=2.4, angle=75)
         deco = I("Folder", "Deco", seg)
@@ -213,7 +215,9 @@ def build(x=None):
             spots = free_slots(taken, side, 6.5)
             if spots:
                 hz = min(spots, key=lambda z: abs(z - side * 10))
-                prop(deco, "Hero" + theme, cf(side * 25.5, 0, zc + hz, yaw), (4, 8, 4), accent, 1.0, Accent=accent)
+                zone = f"Zone_t{k:02d}_{'L' if side < 0 else 'R'}"  # unique landmark (blender/zones.py)
+                hero = zone if os.path.exists(os.path.join(MESH_DIR, zone + ".luau")) else "Hero" + theme
+                prop(deco, hero, cf(side * 25.5, 0, zc + hz, yaw), (4, 8, 4), accent, 1.0, Accent=accent)
                 taken.append(hz)
             for mz in free_slots(taken, side, 4.5)[:4]:
                 prop(deco, "Mid" + theme, cf(side * 24.5, 0, zc + mz, yaw + (mz % 3 - 1) * 0.4), (2.4, 3.5, 2.4), accent, 1.0, Accent=accent)

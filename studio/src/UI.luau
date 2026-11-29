@@ -1503,8 +1503,50 @@ Fx.OnClientEvent:Connect(function(kind, a, b, c)
 	end
 end)
 
+-- ===== Hide-UI button: one tap hides the whole interface (clean screenshots / videos), a faint eye brings it back
+local uiHidden = false
+local eyeBtn = new("TextButton", { Name = "HideUI", Text = "", AutoButtonColor = false, Size = UDim2.fromOffset(52, 52), AnchorPoint = Vector2.new(1, 0),
+	BackgroundColor3 = INK, BackgroundTransparency = 0.25, ZIndex = 40, Parent = root }, { corner(26), stroke(3, WHITE) })
+local eyeScale = new("UIScale", { Parent = eyeBtn })
+local eyeWhite = new("Frame", { Size = UDim2.fromOffset(32, 20), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = WHITE, ZIndex = 41, Parent = eyeBtn }, { corner(10) })
+new("Frame", { Size = UDim2.fromOffset(12, 12), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = INK, ZIndex = 42, Parent = eyeWhite }, { corner(6) })
+local slash = new("Frame", { Size = UDim2.fromOffset(40, 5), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Rotation = -40, BackgroundColor3 = rgb(255, 80, 90),
+	Visible = false, ZIndex = 43, Parent = eyeBtn }, { corner(3), stroke(2, INK) })
+local function placeEye()
+	local inset = GuiService:GetGuiInset().Y
+	eyeBtn.Position = UDim2.new(1, -10, 0, inset + 8)
+	local v = workspace.CurrentCamera.ViewportSize
+	eyeScale.Scale = math.clamp(math.min(v.X, v.Y) / 600, 0.8, 1.4)
+end
+workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(placeEye)
+placeEye()
+local function setUiHidden(hidden)
+	uiHidden = hidden
+	hud.Visible = not hidden and not _G.ThrowBusy
+	if hidden then for _, p in panels do p.holder.Visible = false end end
+	slash.Visible = hidden
+	eyeBtn.BackgroundTransparency = hidden and 0.65 or 0.25
+	eyeWhite.BackgroundTransparency = hidden and 0.5 or 0
+	for _, g in { kioskTag, capSign } do if g then g.Enabled = not hidden end end
+	local SG = game:GetService("StarterGui")
+	pcall(SG.SetCoreGuiEnabled, SG, Enum.CoreGuiType.PlayerList, not hidden)
+	pcall(SG.SetCoreGuiEnabled, SG, Enum.CoreGuiType.Chat, not hidden)
+	updateTutorial()
+end
+eyeBtn.Activated:Connect(function()
+	_G.PlaySfx("Click")
+	setUiHidden(not uiHidden)
+end)
+UserInputService.InputBegan:Connect(function(input, processed)
+	if processed or input.KeyCode ~= Enum.KeyCode.H then return end
+	local camGui = plr.PlayerGui:FindFirstChild("CameraDirector")
+	if camGui and camGui.Enabled then return end -- the owner camera uses H for its own toolbar
+	setUiHidden(not uiHidden)
+end)
+
 _G.SetHudVisible = function(on)
-	hud.Visible = on
+	hud.Visible = on and not uiHidden
+	eyeBtn.Visible = on or uiHidden
 	if not on then
 		for _, p in panels do p.holder.Visible = false end
 	end

@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import landscape  # noqa: E402
 MESHES += [f[2] for f in landscape.FAMILIES]
 THEME_PARTS = ("Wall", "Backdrop", "Ceiling", "Hero", "Mid", "Rail", "Hang")  # blender/themes.py kits
-MESHES += sorted(f[:-5] for f in os.listdir(MESH_DIR) if f.endswith(".luau") and f.startswith(THEME_PARTS + ("Plaza", "Club", "AuraRing")) and f[:-5] not in MESHES)
+MESHES += sorted(f[:-5] for f in os.listdir(MESH_DIR) if f.endswith(".luau") and f.startswith(THEME_PARTS + ("Plaza", "Club", "AuraRing", "Ceil_", "Zone_")) and f[:-5] not in MESHES)
 NEW = {"CameraDirector": ("LocalScript", "UI"), "RevealScenes": ("ModuleScript", "HeavenlyBreak"), "ShotAura": ("ModuleScript", "StrikeFX")}  # scripts we add: class, inserted next to this existing script
 
 

@@ -167,10 +167,10 @@ local designNames = {
 }
 -- design names of the 4 Blender balls of every table (blender/balls.py MOTIFS, generated)
 C.BallNames = {
-	{"Apple", "Acorn", "Cherry", "Blossom"},
+	{"Wormy Apple", "Leaf Crown", "Caramel Apple", "Harvest Basket"},
 	{"Wheel", "Rope", "Anchor", "Beacon"},
-	{"Wrapper", "Swirl", "Sprinkle", "Cream"},
-	{"Shell", "Coral", "Pearl", "Starfish"},
+	{"Gumball Dome", "Cotton Cloud", "Peppermint", "Ferris Wheel"},
+	{"Clownfish Home", "Brain Coral", "Pearl Crown", "Seahorse Guard"},
 	{"Cactus", "Sun", "Dune", "Agave"},
 	{"Crystal", "Snowcap", "Icicle", "Frost"},
 	{"Flame", "Magma", "Ember", "Horn"},
@@ -202,7 +202,7 @@ C.BallNames = {
 	{"Wrapper", "Swirl", "Sprinkle", "Cream"},
 	{"Shell", "Coral", "Pearl", "Starfish"},
 	{"Cactus", "Sun", "Dune", "Agave"},
-	{"Crystal", "Snowcap", "Icicle", "Frost"},
+	{"Star Dome", "Mammoth Tusks", "Aurora Ribbon", "Penguin Rider"},
 	{"Flame", "Magma", "Ember", "Horn"},
 	{"Lantern", "Bamboo", "Koi", "Bonsai"},
 	{"Ringed", "Moons", "Star", "Crater"},
@@ -221,7 +221,7 @@ C.BallNames = {
 	{"Flame", "Magma", "Ember", "Horn"},
 	{"Lantern", "Bamboo", "Koi", "Bonsai"},
 	{"Ringed", "Moons", "Star", "Crater"},
-	{"Gear", "Hands", "Rivet", "Pendulum"},
+	{"Pocket Watch", "Vault Door", "Hourglass Cage", "Gear Heart"},
 	{"Cloud", "Bolt", "Wings", "Kite"},
 	{"Lantern", "Bamboo", "Koi", "Bonsai"},
 	{"Voxel", "Crown", "Grid", "Joystick"},
@@ -240,7 +240,7 @@ C.BallNames = {
 	{"Cloud", "Bolt", "Wings", "Kite"},
 	{"Lotus", "Dragonfly", "Lily", "Raindrop"},
 	{"Voxel", "Crown", "Grid", "Joystick"},
-	{"Ringed", "Moons", "Star", "Crater"},
+	{"Star Portal", "Black Hole", "Comet Rider", "Constellation Crown"},
 	{"Crown", "Jewel", "Laurel", "Orb"},
 }
 function C.DesignName(it)

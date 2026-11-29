@@ -582,7 +582,9 @@ def names():
     rows = []
     for t, (name, col) in enumerate(tables(), start=1):
         th = "NewYear" if t == 21 else theme_of(name)
-        rows.append("{" + ", ".join(f'"{m}"' for m in MOTIFS[th]) + "}")
+        from ball_recipes import RECIPES
+        rec = RECIPES.get(t, [])
+        rows.append("{" + ", ".join(f'"{rec[k]["name"] if k < len(rec) else MOTIFS[th][k]}"' for k in range(4)) + "}")
     return "C.BallNames = {\n\t" + ",\n\t".join(rows) + ",\n}\n"
 
 
