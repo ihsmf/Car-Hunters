@@ -9,6 +9,7 @@ NAMES = {"Cash": "MenuCash", "Strength": "MenuGym", "Settings": "MenuSettings", 
          # UI v8 button icons (blender/button_icons.py)
          "BtnPlace": "BtnPlace", "BtnRemove": "BtnRemove", "BtnStar": "BtnStar", "BtnSort": "BtnSort", "BtnUp": "BtnUp",
          "BtnPlay": "BtnPlay", "BtnStop": "BtnStop", "BtnCheck": "BtnCheck", "BtnClose": "BtnClose", "BtnLock": "BtnLock"}
+NAMES.update({"Cue%02d" % n: "Cue%02d" % n for n in range(1, 32)})  # cue shop cards (blender/cue_icons.py)
 meshassets.CREATOR[0] = sys.argv[1]
 J = os.path.join(ROOT, "tools", "ui_icons.json")
 out = json.load(open(J)) if os.path.exists(J) else {}

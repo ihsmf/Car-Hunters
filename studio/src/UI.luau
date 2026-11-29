@@ -212,6 +212,8 @@ Tutorial = {colors={Color3.fromHex("202040"),Color3.fromHex("402040"),Color3.fro
 -- UI v6: rendered 3D icons with a black outline (blender/menu_icons.py, uploaded by tools/ui_icons.py)
 local ICON_IMAGES = { Cash = 133706813365786, Strength = 97286671742329, Settings = 79235757380021, Inventory = 85575666955193, Bonus = 93153771458319, Shop = 72364074152855, Cues = 73091093999085, Luck = 101120856479974 }
 ICON_IMAGES.Gym = ICON_IMAGES.Strength
+-- cue shop cards: one pre-rendered image per cue (blender/cue_icons.py), index = Art.CueKey number (31 = Dragon)
+local CUE_ICONS = { 128574319958789, 79434914076782, 87333066043715, 125063998289200, 93278890390285, 89533870163557, 76670466942387, 74529370978830, 112444033524382, 88763227410477, 72320066534568, 134256939263770, 87296740829566, 130541344609122, 135747263098281, 74025580184293, 94445130376506, 77157331796456, 70961973145314, 129997446761824, 97727606413922, 76794142337976, 97892754676545, 102016146168681, 121726597440954, 72527346958526, 137191111426773, 85722052692342, 114548786424535, 70650840371381, 119801630158652 }
 -- UI v8 button icons: glossy 3D symbols with a black outline (blender/button_icons.py, tools/ui_icons.py)
 ICON_IMAGES.BtnPlace = 72531441610642
 ICON_IMAGES.BtnRemove = 123766085746803
@@ -917,7 +919,6 @@ do
  end
  root:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
  resize()
- local camera=CFrame.lookAt(Vector3.new(11,0,13),Vector3.zero)*CFrame.Angles(0,0,math.rad(42))
  local function makeCard(def,tier,index,isPass)
   local equipped=isPass and C.DragonCue[2]>C.Cues[owned][2] or not isPass and tier==owned and not (pass and C.DragonCue[2]>def[2])
   local nextCue=not isPass and tier==owned+1
@@ -938,11 +939,14 @@ do
    corner(4).Parent=ray
   end
   for _,pt in {{24,20},{150,111}} do label(field,"✦",pt[1],pt[2],18,20,18,hex("FFF9DE")) end
-  local palette={}
-  for slot,attr in C.CueParts do palette[slot]=def[attr] end
-  local previewCam=camera
-  if tier==#C.Cues and not isPass then previewCam=CFrame.new(0,-2,0)*CFrame.new(camera.Position*1.60)*camera.Rotation end
-  viewport(field,{Size=off(196,157),Position=off(2,2)},"Cue",palette,def[1],previewCam,Art.CueKey(tier,isPass))
+  new("ImageLabel",{Size=off(196,157),Position=off(2,2),BackgroundTransparency=1,ScaleType=Enum.ScaleType.Fit,
+   Image="rbxassetid://"..CUE_ICONS[isPass and 31 or tier],Parent=field})
+  if nextCue or equipped then -- a slow shine sweep over the highlighted card only (no 3D, no per-card RenderStepped)
+   local glint=new("Frame",{Size=UDim2.new(0,34,1.6,0),AnchorPoint=Vector2.new(.5,.5),Position=UDim2.new(-.3,0,.5,0),Rotation=24,
+    BackgroundColor3=WHITE,BackgroundTransparency=.55,BorderSizePixel=0,Parent=field})
+   new("UIGradient",{Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,1),NumberSequenceKeypoint.new(.5,0),NumberSequenceKeypoint.new(1,1)}),Parent=glint})
+   TweenService:Create(glint,TweenInfo.new(2.4,Enum.EasingStyle.Sine,Enum.EasingDirection.InOut,-1,false,1.2),{Position=UDim2.new(1.3,0,.5,0)}):Play()
+  end
   local gain = isPass and C.DragonCue[2] or C.CueLuckGain(tier)
   local mult = string.format("%.2f", gain):gsub("0+$", ""):gsub("%.$", "")
   label(c, "×" .. mult, 4, 226, 210, 44, 38, hex("FFB63D"), true)

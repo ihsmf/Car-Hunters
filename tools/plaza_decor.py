@@ -144,7 +144,7 @@ def apply(x):
         place(mesh, at, yw, sc)
     for x0 in (-48, 0, 48):  # warm light under each chandelier + slow golden dust motes over the walkway
         lamp = hall.part(deco, (0.4, 0.4, 0.4), hall.cf(x0, 21.5, 48), (255, 220, 160), transparency=1, name="ChandelierLight")
-        hall.I("PointLight", "Light", lamp, color=(255, 214, 160), range=46, brightness=1.6)
+        hall.I("PointLight", "Light", lamp, color=(255, 214, 160), range=46, brightness=1.1)
         dust = hall.part(deco, (60, 1, 30), hall.cf(x0, 24, 48), (255, 255, 255), transparency=1, name="DustMotes")
         hall.I("ParticleEmitter", "Dust", dust, preset="dust")
     new = hall.xml(deco).replace("RBXHall", "RBXPlazaD").replace('referent="RBXPlazaD0"', 'referent="RBXPlaza0"', 1)

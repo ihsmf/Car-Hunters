@@ -432,8 +432,8 @@ local function windup(start, mine, payload, shot)
 	local power = math.clamp(payload.power or .4,0,1)
 	local accent = C.CueAuraColors[payload.dragon and 31 or payload.cue] or def.inlay
 	local drawEnergy = StrikeFX.Draw(prop,accent,C.CueScale,power,payload.cue)
-	-- signature shot: rune ring, energy pillar, the 15 rack spirits, the runway ignition (ShotAura)
-	local auraFx = ShotAura.Start({ start = start, dir = ShotPose.Dir, root = root, accent = accent, mine = mine, dist = payload.dist,
+	-- signature shot: the aura charges up through the windup and explodes on contact (ShotAura)
+	local auraFx = ShotAura.Start({ start = start, dir = ShotPose.Dir, root = root, accent = accent, mine = mine,
 		tier = payload.dragon and 0.6 or math.clamp(((payload.cue or 1) - 1) / math.max(1, #C.Cues - 1), 0, 1) })
 	local back, blend, charge = 0, 0, 0
 	local hidden = false
@@ -459,15 +459,21 @@ local function windup(start, mine, payload, shot)
 		end)
 	end
 	if mine then
+		-- the camera circles the player while the aura builds, then dives behind the cue for the implosion
+		local mid=start-ShotPose.Dir*4.1
+		local a0=math.atan2(-3.1,side*8.8)
 		camFn = function()
 			local t = math.clamp((workspace:GetServerTimeNow() - payload.started) / W,0,1)
-			local f = math.clamp((t-.12)/.75,0,1)
-			local ramp=f*f*(3-2*f)
-			local mid=start-ShotPose.Dir*4.1
-			local eye1=mid+Vector3.new(side*8.8,4.6,-3.1)
+			local orbit=math.min(1,t/.66)
+			orbit=orbit*orbit*(3-2*orbit)
+			local a=a0-side*.85*orbit
+			local r=9.4-1.6*orbit
+			local eye1=mid+Vector3.new(math.cos(a)*r,4.6-1.2*orbit,math.sin(a)*r)
+			local f=math.clamp((t-.64)/.22,0,1)
+			local dive=f*f*(3-2*f)
 			local eye2=start+Vector3.new(side*3.75,1.43,-4.8)
-			cam.FieldOfView=58-18*ramp
-			return CFrame.lookAt(eye1:Lerp(eye2,ramp),mid:Lerp(start-ShotPose.Dir*.32,ramp))
+			cam.FieldOfView=60-8*orbit-12*dive
+			return CFrame.lookAt(eye1:Lerp(eye2,dive),(mid+Vector3.new(0,.6,0)):Lerp(start-ShotPose.Dir*.32,dive))
 		end
 	end
 	local function place(release)
@@ -489,10 +495,15 @@ local function windup(start, mine, payload, shot)
 		back, blend, charge = ShotPose.Timeline(t,W,power)
 		local u = math.clamp(t / W, 0, 1)
 		auraFx.Update(u)
-		if mine then -- time stops: the world drains of colour while the shot charges
+		if mine then -- time stops: the world drains of colour while the shot charges, almost grey in the implosion
 			local f = math.clamp(u / 0.2, 0, 1)
-			cc.Saturation = -0.6 * f * f * (3 - 2 * f)
-			cc.Contrast = 0.12 * f
+			f = f * f * (3 - 2 * f)
+			local storm, implode = auraFx.storm or 0, auraFx.implode or 0
+			cc.Saturation = -0.45 * f - 0.47 * implode
+			cc.Contrast = 0.1 * f + 0.15 * storm + 0.1 * implode
+			cc.Brightness = -0.06 * storm - 0.06 * implode
+			cc.TintColor = WHITE:Lerp(accent, 0.12 * storm * (1 - implode))
+			hardShake(auraFx.shake or 0)
 		end
 		started = t >= 0
 		if t >= approach then
@@ -520,17 +531,18 @@ local function windup(start, mine, payload, shot)
 	local tip = start - ShotPose.Dir * R
 	sfx("Hit")
 	auraFx.Release()
-	if mine then -- colour snaps back with the hit, a ring runs over the felt
-		cc.Saturation, cc.Contrast = 0.25, 0
-		tween(cc, 0.5, { Saturation = 0 })
-		shockwave(start - Vector3.new(0, 0.9, 0), accent, 18, 0.45)
-		hardShake(0.35)
+	if mine then -- colour snaps back with the hit (over-saturated for a moment), a double ring runs over the felt
+		cc.Saturation, cc.Contrast, cc.Brightness, cc.TintColor = 0.5, 0.1, 0.08, WHITE
+		tween(cc, 0.8, { Saturation = 0, Contrast = 0, Brightness = 0 })
+		shockwave(start - Vector3.new(0, 0.9, 0), accent, 22, 0.45)
+		task.delay(0.1, function() shockwave(start - Vector3.new(0, 0.9, 0), WHITE, 34, 0.6) end)
+		hardShake(0.6)
 	end
 	StrikeFX.Contact(tip,ShotPose.Dir,accent,power,payload.cue)
 	burst(tip,WHITE,16,6)
 	burst(start,accent:Lerp(WHITE,.22),18+math.floor(power*18),12+power*6)
 	if mine then
-		doFlash(accent:Lerp(WHITE,.58),.12,.14)
+		doFlash(accent:Lerp(WHITE,.7),.35,.22)
 		hardShake(.12)
 		shot.contactView=cam.CFrame
 		shot.contactFov=cam.FieldOfView
@@ -625,6 +637,19 @@ local function playThrow(p, context)
 	windup(start, mine, p, context)
  if context.cancelled then return end
 	aura.Rate = 40
+	do -- a long comet tail in the cue's aura colour for the first second of the roll
+		local accent = C.CueAuraColors[p.dragon and 31 or p.cue] or WHITE
+		trail.Lifetime, trail.WidthScale = 1.1, NumberSequence.new(1.6, 0.2)
+		trail.Color = ColorSequence.new(WHITE, accent)
+		local comet = emitter(b, { Color = ColorSequence.new(WHITE, accent), Rate = 60, Speed = NumberRange.new(0.5, 2), SpreadAngle = Vector2.new(180, 180),
+			Lifetime = NumberRange.new(0.4, 0.8), Size = NumberSequence.new(0.8, 0) })
+		task.delay(1.1, function()
+			comet.Rate = 0
+			if not b.Parent then return end
+			trail.Lifetime, trail.WidthScale = 0.6, NumberSequence.new(1)
+			themeAt(b.Position.Z)
+		end)
+	end
 
 	-- 2. Flight over the tables
 	local roll = C.RollTime(dist, full)

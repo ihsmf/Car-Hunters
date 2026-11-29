@@ -91,7 +91,7 @@ def chandelier():
 def marble_walk():
     """Walkway floor between the bases and the long table: 192 x 34 marble with diamond tiles, gold inlay lines and
     the CUE HUNTERS 8-ball medallion in the middle. Origin at floor level, centre of the strip."""
-    M = mats(Marble=(242, 236, 228), Dark=(34, 30, 44), Gold=GOLD, Green=(20, 110, 75), White=(250, 248, 240))
+    M = mats(Marble=(36, 58, 52), Dark=(14, 18, 22), Gold=(196, 150, 62), Green=(12, 70, 50), White=(220, 214, 200))
     W, D = 192.0, 34.0
     box((W, 0.12, D), (0, 0.06, 0), M["Marble"], 0)
     for k in range(-11, 12):  # dark diamond tiles along the strip
