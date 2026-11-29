@@ -359,7 +359,7 @@ local function viewport(parent, props, mesh, overrides, key, camCF, artKey, coll
         vp.CurrentCamera=camera
         return vp
     end
-	local meshReady = artKey and RS.ImportedArt:FindFirstChild(artKey)
+	local meshReady = artKey and not artKey:match("^Cue%d+$") and RS.ImportedArt:FindFirstChild(artKey)
 	local cacheKey = artKey and (artKey .. tostring(meshReady and meshReady:GetAttribute("LocalAssetReady"))) or key
 	local part = previewCache[cacheKey]
 	if not part then
@@ -943,11 +943,10 @@ do
   local previewCam=camera
   if tier==#C.Cues and not isPass then previewCam=CFrame.new(0,-2,0)*CFrame.new(camera.Position*1.60)*camera.Rotation end
   viewport(field,{Size=off(196,157),Position=off(2,2)},"Cue",palette,def[1],previewCam,Art.CueKey(tier,isPass))
-  local mult=def[2]%1==0 and string.format("%.1f",def[2]) or tostring(def[2])
-  label(c,"×"..mult,4,226,210,44,38,hex("FFB63D"),true)
-  -- only the luck this cue adds on top of the previous one (the pass compares with the starter cue)
-  local gain=isPass and C.DragonCue[2] or C.CueLuckGain(tier)
-  label(c,gain<=1 and "POWER   ·   NO LUCK BONUS" or "POWER   ·   LUCK +×"..C.FullNumber(gain),6,265,206,22,13,MUTED)
+  local gain = isPass and C.DragonCue[2] or C.CueLuckGain(tier)
+  local mult = string.format("%.2f", gain):gsub("0+$", ""):gsub("%.$", "")
+  label(c, "×" .. mult, 4, 226, 210, 44, 38, hex("FFB63D"), true)
+  label(c, "CUE LUCK", 6, 265, 206, 22, 13, MUTED)
   if nextCue then
    activeBuy=control(c,12,296,194,39,"Buy · $"..C.Short(def[3]),"A7F86D","4BCF78",function()
     if pending or state.d.cue+1~=tier or (not state.ownerBoost and state.d.cash<def[3]) then return end

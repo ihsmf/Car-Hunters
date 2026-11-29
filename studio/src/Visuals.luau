@@ -140,7 +140,12 @@ local function repaint(anchor)
 			if part:IsA("BasePart") then part.LocalTransparencyModifier = (hidden or old) and 1 or 0 end
 		end
 	end
-	if anchor.Name == "Cue" and key and not item.cueFx then
+	if anchor.Name == "Cue" and key and item.fxHidden ~= hidden then
+  item.fxHidden = hidden
+  local tier = anchor:GetAttribute("Tier") or 1
+  CueFx.Apply(anchor, tier, CueFx.Def(tier, anchor:GetAttribute("Dragon")), scale)
+ end
+ if anchor.Name == "Cue" and key and not item.cueFx then
 		item.cueFx = true
   local conn=RunService.RenderStepped:Connect(function()
    if not anchor:GetAttribute("LocalCueHidden") then Art.PoseCue(anchor:FindFirstChild("ArtVisual"),os.clock()) end
@@ -214,7 +219,7 @@ local function addRoll(p)
     end)
     return
  end
- local model=BallArt.Make({id=p:GetAttribute("Number"),section=p:GetAttribute("Section"),design=p:GetAttribute("Design"),v=p:GetAttribute("Edition")},p.Size.X,p.CFrame)
+ local model=BallArt.Make({id=p:GetAttribute("Number"),section=p:GetAttribute("Section"),design=p:GetAttribute("Design"),v=p:GetAttribute("Edition")},p.Size.X,p.CFrame,true)
  model.Parent=p
  rolling[p] = { model=model, base = p.CFrame, rate = .86 + (math.abs(p.Position.Z) % 3) * .11 }
 end

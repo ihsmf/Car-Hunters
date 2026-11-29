@@ -122,7 +122,9 @@ C.Variants = { -- name, income multiplier, chance (1 in N, nil = default), size
 	{ name = "Rainbow", mult = 150, oneIn = 6000, scale = 1.1, color = rgb(255, 120, 220), material = "SmoothPlastic" },
 }
 local maxWeights={.05,.08,.12,.15,.20,.22,.18}
-C.DesignCount=24
+C.LegacyDesignCount = 24
+C.DesignCount = 28
+local animalNames = { "Cat", "Fox", "Owl", "Turtle" }
 C.MaxLuck=1e44
 function C.RollVariant(roll,luck) -- roll in [0, 1); rarest first
 	local acc = 0
@@ -165,6 +167,9 @@ local designNames = {
 function C.DesignName(it)
  local section = it.section or it.id
  local d=it.design or 1
+ if animalNames[d - C.LegacyDesignCount] then
+  return C.Tables[section][1] .. " " .. animalNames[d - C.LegacyDesignCount]
+ end
  local family=(section-1)%#designNames+1
  local motif=designNames[family][(d-1)%8+1]
  if d>8 and family==4 and (d-1)%8<3 then motif=({"Nautilus","Glass Float","Coral Crown"})[(d-1)%8+1] end
@@ -276,7 +281,7 @@ end
 
 -- Cinematics: full show for Epic+ pulls that are near your best ever, the rest get the short version
 C.FullCinematicRarity = 4
-C.Anim = { Full = { Windup = 2.2, Slide = 0.8 }, Short = { Windup = 0.6, Slide = 0.3 } }
+C.Anim = { Full = { Windup = 2.64, Slide = 0.8 }, Short = { Windup = 1.52, Slide = 0.38 } }
 function C.AnimOf(full) return full and C.Anim.Full or C.Anim.Short end
 function C.RollTime(dist, full) return full and 2.5 + dist / 300 or 1.95 + dist / 700 end
 function C.ThrowTime(dist, full) -- until the ball is pocketed
@@ -363,24 +368,40 @@ C.Tables = {
 { "Crown Zenith", Color3.fromHex("9dff88") }
 }
 
--- 15 cue tiers: name, shot power multiplier, price, colours (shaft, butt, inlay, wrap, joint). The Legend cue is x100.
+-- 30 cue tiers: name, luck multiplier, price and material palette.
+C.LegacyCueTiers = { 1, 3, 5, 7, 9, 11, 13, 16, 18, 20, 22, 24, 26, 28, 30 }
 C.Cues = {}
 for i, c in {
-	{ "Wooden", 1, 0, rgb(222, 184, 128), rgb(110, 64, 32), rgb(240, 225, 200), rgb(60, 50, 45), rgb(190, 190, 195) },
-	{ "Maple", 1.2, 400, rgb(240, 214, 160), rgb(70, 40, 22), rgb(255, 245, 225), rgb(40, 40, 50), rgb(200, 200, 205) },
-	{ "Ash", 1.4, 8e3, rgb(214, 196, 160), rgb(40, 40, 44), rgb(230, 60, 60), rgb(30, 30, 34), rgb(210, 210, 215) },
-	{ "Carbon", 1.65, 1.5e5, rgb(55, 55, 62), rgb(25, 25, 28), rgb(0, 200, 255), rgb(20, 20, 24), rgb(150, 150, 160) },
-	{ "Ebony", 1.9, 3e6, rgb(235, 215, 175), rgb(28, 18, 14), rgb(255, 215, 120), rgb(110, 20, 30), rgb(230, 190, 90) },
-	{ "Golden", 2.2, 6e7, rgb(255, 210, 90), rgb(160, 110, 20), rgb(255, 245, 200), rgb(80, 50, 10), rgb(255, 225, 120) },
-	{ "Ivory", 2.55, 1.2e9, rgb(250, 245, 230), rgb(200, 180, 150), rgb(60, 140, 120), rgb(140, 110, 80), rgb(225, 225, 235) },
-	{ "Crystal", 2.95, 2.5e10, rgb(190, 240, 255), rgb(80, 160, 220), rgb(255, 255, 255), rgb(40, 90, 150), rgb(220, 245, 255) },
-	{ "Inferno", 3.4, 5e11, rgb(255, 140, 50), rgb(90, 15, 10), rgb(255, 220, 80), rgb(40, 10, 8), rgb(255, 120, 40) },
-	{ "Frost", 3.9, 1e13, rgb(200, 240, 255), rgb(40, 90, 160), rgb(150, 220, 255), rgb(20, 50, 100), rgb(230, 250, 255) },
-	{ "Storm", 4.5, 2e14, rgb(220, 220, 255), rgb(50, 40, 120), rgb(255, 240, 90), rgb(30, 25, 70), rgb(200, 200, 255) },
-	{ "Shadow", 5.2, 4e15, rgb(70, 50, 100), rgb(15, 10, 20), rgb(170, 90, 255), rgb(10, 8, 14), rgb(120, 80, 170) },
-	{ "Celestial", 6, 8e16, rgb(255, 250, 225), rgb(240, 200, 90), rgb(120, 220, 255), rgb(255, 255, 255), rgb(255, 230, 150) },
-	{ "Cosmic", 7, 2e18, rgb(120, 70, 240), rgb(20, 10, 50), rgb(255, 130, 230), rgb(40, 20, 90), rgb(200, 160, 255) },
-	{ "Legend", 100, 5e19, rgb(255, 60, 160), rgb(40, 0, 30), rgb(255, 230, 120), rgb(255, 215, 90), rgb(255, 215, 90) },
+    { "Wooden", 1.00, 0, rgb(222, 184, 128), rgb(110, 64, 32), rgb(240, 225, 200), rgb(60, 50, 45), rgb(190, 190, 195) },
+    { "Ashwood", 1.17, 100, rgb(231, 199, 144), rgb(90, 52, 27), rgb(248, 235, 212), rgb(50, 45, 48), rgb(195, 195, 200) },
+    { "Maple", 1.37, 400, rgb(240, 214, 160), rgb(70, 40, 22), rgb(255, 245, 225), rgb(40, 40, 50), rgb(200, 200, 205) },
+    { "Copperleaf", 1.61, 1788.8544, rgb(227, 205, 160), rgb(55, 40, 33), rgb(242, 152, 142), rgb(35, 35, 42), rgb(205, 205, 210) },
+    { "Ash", 1.89, 8e3, rgb(214, 196, 160), rgb(40, 40, 44), rgb(230, 60, 60), rgb(30, 30, 34), rgb(210, 210, 215) },
+    { "Emberwood", 2.21, 34641.016, rgb(134, 126, 111), rgb(32, 32, 36), rgb(115, 130, 158), rgb(25, 25, 29), rgb(180, 180, 188) },
+    { "Carbon", 2.59, 1.5e5, rgb(55, 55, 62), rgb(25, 25, 28), rgb(0, 200, 255), rgb(20, 20, 24), rgb(150, 150, 160) },
+    { "Obsidian", 3.04, 670820.39, rgb(145, 135, 118), rgb(26, 22, 21), rgb(128, 208, 188), rgb(65, 20, 27), rgb(190, 170, 125) },
+    { "Ebony", 3.56, 3e6, rgb(235, 215, 175), rgb(28, 18, 14), rgb(255, 215, 120), rgb(110, 20, 30), rgb(230, 190, 90) },
+    { "Gilded Oak", 4.18, 13416408, rgb(245, 212, 132), rgb(94, 64, 17), rgb(255, 230, 160), rgb(95, 35, 20), rgb(242, 208, 105) },
+    { "Golden", 4.89, 6e7, rgb(255, 210, 90), rgb(160, 110, 20), rgb(255, 245, 200), rgb(80, 50, 10), rgb(255, 225, 120) },
+    { "Pearl", 5.74, 2.6832816e+08, rgb(252, 228, 160), rgb(180, 145, 85), rgb(158, 192, 160), rgb(110, 80, 45), rgb(240, 225, 178) },
+    { "Ivory", 6.72, 1.2e9, rgb(250, 245, 230), rgb(200, 180, 150), rgb(60, 140, 120), rgb(140, 110, 80), rgb(225, 225, 235) },
+    { "Prism", 7.88, 3.3019272e+09, rgb(230, 243, 238), rgb(160, 173, 173), rgb(125, 178, 165), rgb(107, 103, 103), rgb(223, 232, 242) },
+    { "Magma", 9.24, 9.085603e+09, rgb(210, 242, 247), rgb(120, 167, 197), rgb(190, 217, 210), rgb(73, 97, 127), rgb(222, 238, 248) },
+    { "Crystal", 10.83, 2.5e10, rgb(190, 240, 255), rgb(80, 160, 220), rgb(255, 255, 255), rgb(40, 90, 150), rgb(220, 245, 255) },
+    { "Glacier", 12.69, 1.118034e+11, rgb(222, 190, 152), rgb(85, 88, 115), rgb(255, 238, 168), rgb(40, 50, 79), rgb(238, 182, 148) },
+    { "Inferno", 14.87, 5e11, rgb(255, 140, 50), rgb(90, 15, 10), rgb(255, 220, 80), rgb(40, 10, 8), rgb(255, 120, 40) },
+    { "Thunderbolt", 17.43, 2.236068e+12, rgb(228, 190, 152), rgb(65, 52, 85), rgb(202, 220, 168), rgb(30, 30, 54), rgb(242, 185, 148) },
+    { "Frost", 20.43, 1e13, rgb(200, 240, 255), rgb(40, 90, 160), rgb(150, 220, 255), rgb(20, 50, 100), rgb(230, 250, 255) },
+    { "Nightglass", 23.95, 4.472136e+13, rgb(210, 230, 255), rgb(45, 65, 140), rgb(202, 230, 172), rgb(25, 38, 85), rgb(215, 225, 255) },
+    { "Storm", 28.07, 2e14, rgb(220, 220, 255), rgb(50, 40, 120), rgb(255, 240, 90), rgb(30, 25, 70), rgb(200, 200, 255) },
+    { "Sunflare", 32.90, 8.9442719e+14, rgb(145, 135, 178), rgb(32, 25, 70), rgb(212, 165, 172), rgb(20, 16, 42), rgb(160, 140, 212) },
+    { "Shadow", 38.57, 4e15, rgb(70, 50, 100), rgb(15, 10, 20), rgb(170, 90, 255), rgb(10, 8, 14), rgb(120, 80, 170) },
+    { "Nebula", 45.20, 1.7888544e+16, rgb(162, 150, 162), rgb(128, 105, 55), rgb(145, 155, 255), rgb(132, 132, 134), rgb(188, 155, 160) },
+    { "Celestial", 52.98, 8e16, rgb(255, 250, 225), rgb(240, 200, 90), rgb(120, 220, 255), rgb(255, 255, 255), rgb(255, 230, 150) },
+    { "Vortex", 62.10, 4e+17, rgb(188, 160, 232), rgb(130, 105, 70), rgb(188, 175, 242), rgb(148, 138, 172), rgb(228, 195, 202) },
+    { "Cosmic", 72.79, 2e18, rgb(120, 70, 240), rgb(20, 10, 50), rgb(255, 130, 230), rgb(40, 20, 90), rgb(200, 160, 255) },
+    { "Zenith", 85.32, 1e+19, rgb(188, 65, 200), rgb(30, 5, 40), rgb(255, 180, 175), rgb(148, 118, 90), rgb(228, 188, 172) },
+    { "Legend", 100.00, 5e19, rgb(255, 60, 160), rgb(40, 0, 30), rgb(255, 230, 120), rgb(255, 215, 90), rgb(255, 215, 90) },
 } do
 	C.Cues[i] = { c[1], c[2], c[3], c[4], shaft = c[4], butt = c[5], inlay = c[6], wrap = c[7], joint = c[8] }
 end

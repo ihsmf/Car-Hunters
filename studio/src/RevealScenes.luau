@@ -86,9 +86,15 @@ local function withLighting(props, fn)
 	local dens = atmo and atmo.Density
 	if atmo then atmo.Density = 0 end
 	for k, v in props do Lighting[k] = v end
-	local ok, err = pcall(fn)
-	for k, v in saved do Lighting[k] = v end
-	if atmo then atmo.Density = dens end
+	local restored = false
+	local function restore()
+		if restored then return end
+		restored = true
+		for k, v in saved do Lighting[k] = v end
+		if atmo then atmo.Density = dens end
+	end
+	local ok, err = pcall(fn, restore)
+	restore()
 	if not ok then warn("Reveal scene:", err) end
 	return ok
 end
@@ -170,23 +176,56 @@ SCENES.Reef = function(S, it, k, col) -- under the sea: a giant bubble rises out
 	end
 end
 
-SCENES.Desert = function(S, it, k, col) -- a sand tornado spins up and leaves the ball behind
-	ground(S, rgb(235, 190, 120), Enum.Material.Sand)
-	local core = S.part(V(1, 1, 1), CFrame.new(S.O), WHITE)
-	core.Transparency = 1
-	local swirl = S.emit(core, { Color = ColorSequence.new(rgb(240, 200, 130), rgb(190, 130, 70)), Rate = 120 + 200 * k, Lifetime = NumberRange.new(1, 1.6),
-		Speed = NumberRange.new(10, 16), SpreadAngle = Vector2.new(5, 5), Size = NumberSequence.new(1.6, 0.4), Transparency = NumberSequence.new(0.2, 1),
-		Shape = Enum.ParticleEmitterShape.Cylinder, ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface, LightEmission = 0,
-		RotSpeed = NumberRange.new(-200, 200), EmissionDirection = Enum.NormalId.Top })
-	return function(u)
-		core.Size = V(4 + 6 * u, 1, 4 + 6 * u)
-		core.CFrame = CFrame.new(S.O) * CFrame.Angles(0, u * 40, 0)
-		swirl.Rate = u < 0.75 and (120 + 200 * k) or 0
-		local rise = smooth(seg(u, 0.4, 0.78))
-		S.prize:PivotTo(CFrame.new(S.O + V(0, 12 * (1 - rise) + 3 * rise, 0)) * CFrame.Angles(0, u * 30, 0))
-		if u > 0.78 and not S.hit then S.hit = true; S.boom(S.O + FOCUS) end
-		return orbitCam(S, u, 18, 6, 2)
-	end
+SCENES.Desert = function(S, _, k, col)
+    ground(S, rgb(224, 166, 84), Enum.Material.Sand, 125)
+    local stone, edge = rgb(160, 87, 54), rgb(253, 192, 106)
+    for side = -1, 1, 2 do
+        for i = 1, 4 do
+            local x, z = side * (7 + i * 4.7), -5 - i * 3
+            local h = 6 + i * 1.5
+            S.part(V(4,h,4), CFrame.new(S.O + V(x,h*.5,z)), stone, Enum.Material.Sandstone)
+            S.part(V(5,.6,5), CFrame.new(S.O + V(x,h-.4,z)), edge, Enum.Material.Sandstone)
+        end
+    end
+    local function slab(sz, pos, mat, color)
+        return S.part(sz,CFrame.new(S.O + pos),color,mat)
+    end
+    for j=1,3 do
+        slab(V(11-j*1.8,.6,8-j*1.2),V(0,j*.54-.26,0),Enum.Material.Sandstone,j%2==0 and edge or stone)
+    end
+    local doorA = slab(V(3.8,.38,5.4),V(-1.9,1.58,0),Enum.Material.Sandstone,edge)
+    local doorB = slab(V(3.8,.38,5.4),V(1.9,1.58,0),Enum.Material.Sandstone,edge)
+    local fissure = slab(V(.10,.07,5.4),V(0,1.80,0),Enum.Material.Neon,col)
+    local dust = S.part(V(6,.12,6), CFrame.new(S.O + V(0,1.7,0)), WHITE)
+    dust.Transparency = 1
+    local sand = S.emit(dust,{
+        Color = ColorSequence.new(edge,stone), Rate = 0, Lifetime=NumberRange.new(.4,.8), Speed=NumberRange.new(3,8),
+        SpreadAngle=Vector2.new(58,58), Size=NumberSequence.new(.58,0),
+        Transparency=NumberSequence.new(.55,1), LightEmission=0, Acceleration=V(0,-11,0),
+    })
+    local prism = slab(V(.12,1,.12),V(0,2,0),Enum.Material.Neon,col)
+    prism.Transparency = 1
+    return function(u)
+        local open = smooth(seg(u,.19,.61))
+        local lift = smooth(seg(u,.46,.84))
+        fissure.Transparency = 1 - .62 * smooth(seg(u,.1,.22)) * (1-open)
+        doorA.Position = S.O + V(-1.9-4.5*open,1.58,0)
+        doorB.Position = S.O + V( 1.9+4.5*open,1.58,0)
+        sand.Rate = u>.20 and u<.65 and 19 + 10*k or 0
+        local pos = S.O + V(0, .8 + 4.15*lift, 0)
+        S.prize:ScaleTo(math.max(.015,smooth(seg(u,.46,.70))))
+        S.prize:PivotTo(CFrame.new(pos)*CFrame.Angles(.075,-.36+lift*1.55,0))
+        prism.Size = V(.45 + 1.1*lift, 1.3+3.5*lift,.45+1.1*lift)
+        prism.Position = S.O + V(0,2.2+lift*.85,-.55)
+        prism.Transparency = 1 - .76*math.sin(lift*math.pi)
+        if u>.63 and not S.hit then
+            S.hit=true
+            S.boom(pos)
+        end
+        local a = -.82 + 1.28 * smooth(u)
+        local radius = 29 - 17 * smooth(seg(u,.13,.87))
+        return S.O + V(math.sin(a)*radius, 9-3.1*u, math.cos(a)*radius), S.O + V(0,1.9+2.9*lift,0)
+    end
 end
 
 SCENES.Ice = function(S, it, k, col) -- the ball is frozen in a crystal that cracks and shatters
@@ -471,9 +510,10 @@ function M.Play(it, ctx)
 	local theme = M.ThemeOf(section)
 	if section == 21 then theme = "NewYear" end
 	local k = math.clamp(((it.id or 1) - 1) / (#C.Rarities - 1), 0, 1) -- rarity: longer and bigger
-	local duration = (2.6 + 3.6 * k) * (_G.ShortOnly and 0.55 or 1)
+	local duration = _G.ShortOnly and 3.25 or 5.8 + 2.4 * k
 	local col = C.Rarities[C.Balls[it.id].rarity][2]
 	local S = stage(V(9000, 500, 0))
+ if ctx.stage then ctx.stage(S.folder) end
 	S.sound, S.shake, S.flash = ctx.sound, ctx.shake, ctx.flash
 	S.prize = BallArt.Make(it, 3)
 	S.prize.Parent = S.folder
@@ -486,13 +526,31 @@ function M.Play(it, ctx)
 		aura.Position = p
 		glow:Emit(60 + math.floor(120 * k))
 		S.sound("Reward")
-		S.shake(0.6 + 1.2 * k)
-		S.flash(col:Lerp(WHITE, 0.4), 0.6 + 0.3 * k, 0.4)
+		S.flash(col:Lerp(WHITE, .55), .28 + .18 * k, .22)
 	end
 	local cam = workspace.CurrentCamera
 	local prevType = cam.CameraType
-	return withLighting(SKY[theme] or {}, function()
+	return withLighting(SKY[theme] or {}, function(restore)
 		local step = SCENES[theme](S, it, k, col)
+        -- Each habitat gets its own silhouette, accent color and orbit.
+        local looks = {
+            Orchard={"Ball",8,.25}, Candy={"Ball",12,.46}, Reef={"Ball",9,-.42},
+            Desert={"Block",7,.18}, Ice={"Block",10,-.5}, Fire={"Ball",11,.60},
+            Zen={"Cylinder",6,.09}, Space={"Ball",14,.43}, Clock={"Block",12,.28},
+            Garden={"Ball",10,.40}, Pixel={"Block",8,-.32}, Sky={"Cylinder",10,.56},
+            Royal={"Block",6,.53}, Harbour={"Cylinder",9,-.27},
+            NewYear={"Ball",15,.48}, Club={"Cylinder",8,.20},
+        }
+        local look = looks[theme] or looks.Club
+        local beads = {}
+        for i = 1, look[2] do
+            beads[i] = S.part(V(.22,.22,.22), CFrame.new(), col:Lerp(WHITE, i % 3 * .22), Enum.Material.Neon, Enum.PartType[look[1]])
+            beads[i].Transparency = 1
+        end
+        local radiance = S.part(V(.05,.05,.05), CFrame.new(), col, Enum.Material.Neon, Enum.PartType.Ball)
+        radiance.Transparency = 1
+        local key = S.light(radiance, col, 0, 14)
+        local signaturePlayed = false
 		S.folder.Parent = workspace
 		cam.CameraType = Enum.CameraType.Scriptable
 		local t0, last = os.clock(), os.clock()
@@ -502,12 +560,31 @@ function M.Play(it, ctx)
 			last = now
 			local u = math.min(1, (now - t0) / duration)
 			local eye, at = step(u, dt)
+            local reveal = smooth(seg(u,.45,.82))
+            local focus = S.prize:GetPivot().Position
+            radiance.Position = focus
+            key.Brightness = 3.8 * reveal
+            for j, bead in beads do
+                local a = j * math.pi * 2 / #beads + u * (3 + 1.8 * k)
+                local radius = .4 + reveal * (2.3 + k)
+                local orbit = CFrame.Angles(look[3], 0, look[3] * .65)
+                bead.CFrame = CFrame.new(focus + orbit:VectorToWorldSpace(V(math.cos(a) * radius, .36 * math.sin(a * 2), math.sin(a) * radius)))
+                    * CFrame.Angles(u * 4, a, a * .5)
+                local size = .10 + .21 * reveal
+                bead.Size = V(size, size * (look[1] == "Block" and 1.8 or 1), size)
+                bead.Transparency = 1 - .90 * reveal
+            end
+            if not signaturePlayed and u >= .83 then
+                signaturePlayed = true
+                aura.Position = focus
+                glow:Emit(22 + math.floor(42 * k))
+            end
 			cam.CFrame = CFrame.lookAt(eye, at)
-			cam.FieldOfView = 55 - 10 * u
-			if ctx.fade and not S.faded and (now - t0) >= duration - 0.3 then S.faded = true; ctx.fade(0.3) end -- to black, then the close-up
+			cam.FieldOfView = 57 - 7 * u
 			if u >= 1 or ctx.skipped() then break end
 			Run.RenderStepped:Wait()
 		until false
+        if ctx.present then ctx.present(S.prize,restore) end
 		S.folder:Destroy()
 		cam.CameraType = prevType
 	end)
@@ -522,6 +599,7 @@ function M.Finale(it, ctx)
 	local cam = workspace.CurrentCamera
 	local O = V(-12000, 600, 0)
 	local S = stage(O)
+ if ctx.stage then ctx.stage(S.folder) end
 	local felt = O.Y + C.Table.FeltY + 0.9
 	-- the table: clones of the first segments of the long table, moved onto the stage
 	local long = workspace:FindFirstChild("World") and workspace.World:FindFirstChild("LongTable")
@@ -529,7 +607,7 @@ function M.Finale(it, ctx)
 	local LEN = C.Table.SegmentLength * 6
 	if first then
 		local delta = O - first:GetPivot().Position + V(0, 0, C.Table.SegmentLength / 2)
-		for k = 1, 6 do
+		for k = 1, 3 do
 			local seg = long:FindFirstChild("Table" .. k)
 			if seg then
 				local ok, copy = pcall(function() return seg:Clone() end)
@@ -581,7 +659,7 @@ function M.Finale(it, ctx)
 	if sky then sky.StarCount = 5000 end
 	local prevType = cam.CameraType
 	local ok = withLighting({ ClockTime = 0, Brightness = 1.4, Ambient = rgb(120, 105, 170), OutdoorAmbient = rgb(110, 100, 160),
-		ExposureCompensation = 0.25, FogEnd = 100000 }, function()
+		ExposureCompensation = 0.25, FogEnd = 100000 }, function(restore)
 		S.folder.Parent = workspace
 		cam.CameraType = Enum.CameraType.Scriptable
 		local t0, last = os.clock(), os.clock()
@@ -611,10 +689,10 @@ function M.Finale(it, ctx)
 			coreLight.Brightness = 12 * heat
 			if t >= 9.2 and not boomed then -- 4) supernova
 				boomed = true
-				sparks:Emit(500)
+				sparks:Emit(190)
 				ctx.sound("Break"); ctx.sound("Hit")
 				ctx.shake(2.4)
-				ctx.flash(WHITE, 1, 1)
+				ctx.flash(WHITE, .55, .34)
 				ring.Transparency = 0.15
 			end
 			if boomed then
@@ -658,10 +736,13 @@ function M.Finale(it, ctx)
 			view = view and view:Lerp(goal, 1 - math.exp(-7 * dt)) or goal
 			cam.CFrame = view
 			cam.FieldOfView = 62
-			if ctx.fade and not S.faded and t >= 12.55 then S.faded = true; ctx.fade(0.35 * D / 13) end
 			if t >= 13 or ctx.skipped() then break end
 			Run.RenderStepped:Wait()
 		until false
+        if ctx.present then ctx.present(prize,function()
+			restore()
+			if sky then sky.StarCount=stars end
+		end) end
 	end)
 	if sky then sky.StarCount = stars end
 	S.folder:Destroy()

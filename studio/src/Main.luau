@@ -38,7 +38,7 @@ local CollectionService = game:GetService("CollectionService")
 local passByKey = {}
 for _, gp in C.GamePasses do passByKey[gp.key] = gp end
 
-local DATA_VERSION = 7
+local DATA_VERSION = 8
 local function default()
 	return {
 		version = DATA_VERSION, cash = 0, totalEarned = 0, playedSeconds = 0, strength = 0, dumbLevel = 1, cue = 1, tableLvl = 0,
@@ -61,11 +61,15 @@ local function sanitize(saved)
  d.playedSeconds = math.floor(num(saved.playedSeconds, 0, 1e12, 0))
  d.strength = num(saved.strength, 0, 1e300, 0)
 	d.dumbLevel = math.floor(num(saved.dumbLevel, 1, C.DumbbellMax, 1))
-	d.cue = math.floor(num(saved.cue, 1, #C.Cues, 1))
+	local version = tonumber(saved.version) or 0
+ if version < 8 then
+  d.cue = C.LegacyCueTiers[math.floor(num(saved.cue, 1, #C.LegacyCueTiers, 1))]
+ else
+  d.cue = math.floor(num(saved.cue, 1, #C.Cues, 1))
+ end
 	d.tableLvl = math.floor(num(saved.tableLvl, 0, #C.TableCost, 0))
 	d.best = math.floor(num(saved.best, 0, N, 0))
 	-- v5: prize balls (one per rarity). Older saves stored characters: 6 per rarity (v4) or 4 (v3 and older).
-	local version = tonumber(saved.version) or 0
 	local perRarity = version >= 5 and 1 or version == 4 and 6 or 4
 	local function ballOf(id)
 		id = tonumber(id)
@@ -74,18 +78,23 @@ local function sanitize(saved)
 		return C.Balls[b] and b or nil
 	end
 	if type(saved.decks)=="table" then
+  local deckSize = version < 8 and C.LegacyDesignCount or C.DesignCount
   for section=1,N do
    local key=tostring(section)
    local deck=saved.decks[key]
-   if type(deck)=="table" and type(deck.order)=="table" and type(deck.used)=="number" and deck.used%1==0 and deck.used>=0 and deck.used<=C.DesignCount and #deck.order==C.DesignCount then
-    local seen={}
+   if type(deck) == "table" and type(deck.order) == "table" and type(deck.used) == "number"
+    and deck.used % 1 == 0 and deck.used >= 0 and deck.used <= deckSize and #deck.order == deckSize then
+    local seen, valid = {}, true
     for _,id in ipairs(deck.order) do
-     if type(id)~="number" or id%1~=0 or id<1 or id>C.DesignCount or seen[id] then break end
-     seen[id]=true
+     if type(id) ~= "number" or id % 1 ~= 0 or id < 1 or id > deckSize or seen[id] then valid = false; break end
+     seen[id] = true
     end
-    local count=0
-    for _ in seen do count+=1 end
-    if count==C.DesignCount then d.decks[key]={order=table.clone(deck.order),used=deck.used} end
+    if valid then
+     local order = table.clone(deck.order)
+     -- Append the animals without reshuffling the existing cycle.
+     for id = deckSize + 1, C.DesignCount do order[#order + 1] = id end
+     d.decks[key] = { order = order, used = deck.used }
+    end
    end
   end
  end
@@ -511,7 +520,7 @@ function actions.Throw(plr, s, power)
 	if not (root and hum and hum.Health > 0 and C.InShotZone(root.Position)) then
 		return false, "Approach the shooting line"
 	end
-	if #s.d.inv >= C.MaxInventory then return false, "Inventory is full. Sell someone first" end
+	if #s.d.inv >= C.MaxInventory then return false, "Inventory is full. Sell a ball first" end
 	if workspace:GetServerTimeNow()<nextBreak then return false,"The rack is resetting" end
 	local dist = C.Distance(math.clamp(power, 0, 1), playData(s), s.passes)
 	local zone = C.ZoneOf(dist)
@@ -533,17 +542,24 @@ function actions.Throw(plr, s, power)
 	local previousAnchored = root.Anchored
 	local approachOrigin = root.CFrame
 	root.Anchored = true
-	local approach = math.min(.35, animation.Windup * .35)
+	local approach = ShotPose.ApproachTime(animation.Windup)
 	task.delay(.32, function()
 		if s.shotRoot == root and root.Parent then
-			TweenService:Create(root, TweenInfo.new(approach, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { CFrame = stance }):Play()
+			s.poseTween=TweenService:Create(root,TweenInfo.new(approach,Enum.EasingStyle.Sine),{CFrame=stance})
+            s.poseTween:Play()
 		end
 	end)
-	task.delay(.32 + animation.Windup + .32, function()
-		if s.shotRoot == root then
-			s.shotRoot = nil
-			if root.Parent then root.CFrame = approachOrigin; root.Anchored = previousAnchored end
+	task.delay(.32 + animation.Windup + .12,function()
+		if s.shotRoot == root and root.Parent then
+			s.poseTween=TweenService:Create(root,TweenInfo.new(ShotPose.Recovery-.12,Enum.EasingStyle.Sine),{CFrame=approachOrigin})
+            s.poseTween:Play()
 		end
+	end)
+	task.delay(.32 + animation.Windup + ShotPose.Recovery+.02, function()
+		if s.shotRoot ~= root then return end
+        s.poseTween = nil
+		s.shotRoot = nil
+		if root.Parent then root.CFrame=approachOrigin; root.Anchored=previousAnchored end
 	end)
 	local it = { id = rarity, section=zone, design=drawDesign(s.d,zone), v = C.RollVariant(rng:NextNumber(),L) }
 	throwCounter += 1
@@ -796,6 +812,7 @@ local function onCharacter(plr, slot, char)
 	local s = sessions[plr]
 	if not s then return end
 	stopTraining(plr, s)
+	if s.poseTween then s.poseTween:Cancel(); s.poseTween=nil end
 	s.shotRoot = nil
 	local root = char:WaitForChild("HumanoidRootPart", 10)
 	if not root or plr.Character ~= char then return end
@@ -809,7 +826,11 @@ local function onCharacter(plr, slot, char)
 	if hum then hum.Died:Once(function()
 		if sessions[plr] == s and plr.Character == char then
 			stopTraining(plr, s)
-			if s.shotRoot == root then s.shotRoot = nil; root.Anchored = false end
+			if s.shotRoot == root then
+                if s.poseTween then s.poseTween:Cancel();s.poseTween=nil end
+                s.shotRoot=nil
+                root.Anchored=false
+            end
 		end
 	end) end
 	if not char:FindFirstChild("Right Arm") then char:WaitForChild("RightHand", 8) end

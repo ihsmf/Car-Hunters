@@ -3,7 +3,7 @@
 --      (tier colours + effects) in hand; practice strokes, slow backswing, strike — the cue slides through the bridge
 --   2. flight: the camera chases the ball over the long table; luck grows table by table ("LUCK 11.56X", the same
 --      track the server rolled); the rack breaks quietly in the background and its balls run into the pockets
---   3. reveal: the camera cuts to the player's base, a light beam hits the podium, the new character bursts in
+--   3. reveal: the themed scene stays visible behind a full-size collectible showcase.
 -- Other players' shots are shown without the camera work.
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
@@ -12,6 +12,8 @@ local Lighting = game:GetService("Lighting")
 local RS = game:GetService("ReplicatedStorage")
 local C = require(RS.Shared.Config)
 local BallArt=require(RS.Shared.BallArt)
+local Showcase=require(RS.Shared.RewardShowcase)
+local StrikeFX=require(RS.Shared.StrikeFX)
 local MeshBuilder = require(RS.Shared.MeshBuilder)
 local CueFx = require(RS.Shared.CueFx)
 local ShotPose = require(RS.Shared.ShotPose)
@@ -183,7 +185,7 @@ end
 -- ===== Screen effects =====
 local fxGui = Instance.new("ScreenGui")
 fxGui.Name, fxGui.IgnoreGuiInset, fxGui.ResetOnSpawn, fxGui.DisplayOrder = "CinemaFx", true, false, 10
-fxGui.ScreenInsets = Enum.ScreenInsets.None -- bars and darkening cover the notch and the home-bar area too
+fxGui.ScreenInsets = Enum.ScreenInsets.None -- shot flashes cover the entire scene
 fxGui.Parent = plr:WaitForChild("PlayerGui")
 
 local function frame(props)
@@ -213,11 +215,6 @@ local RAINBOW = ColorSequence.new({
 })
 
 local flash = frame({ BackgroundColor3 = WHITE, BackgroundTransparency = 1, ZIndex = 5 })
-local dim = frame({ BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 1 })
-local bars = {}
-for i, y in { 0, 1 } do
-	bars[i] = frame({ BackgroundColor3 = Color3.new(0, 0, 0), Size = UDim2.fromScale(1, 0), AnchorPoint = Vector2.new(0, y), Position = UDim2.fromScale(0, y), ZIndex = 4 })
-end
 local luckLabel, luckScale = label(fxGui, "", UDim2.fromScale(0.94, 0.075), C.UI.Title, UDim2.fromScale(0.5, 0.06)) -- wide: luck is written in full digits
 luckLabel.Visible, luckLabel.ZIndex = false, 6
 local luckGrad = Instance.new("UIGradient")
@@ -234,19 +231,6 @@ local function doFlash(color, strength, t)
 	flash.BackgroundColor3, flash.BackgroundTransparency = color, 1 - (strength or 0.8)
 	tween(flash, t or 0.5, { BackgroundTransparency = 1 })
 end
-local barsOn = false
-local function barHeight() -- a 2.35:1 cinema frame on any screen, at least 7 % per bar (wide phones), at most 22 % (portrait)
-	local v = fxGui.AbsoluteSize
-	if v.Y < 1 then return 0.1 end
-	return math.clamp((1 - (v.X / 2.35) / v.Y) / 2, 0.07, 0.22)
-end
-local function letterbox(on)
-	barsOn = on
-	for _, b in bars do tween(b, 0.4, { Size = UDim2.fromScale(1, on and barHeight() or 0) }) end
-end
-fxGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-	if barsOn then for _, b in bars do b.Size = UDim2.fromScale(1, barHeight()) end end
-end)
 local function pop(sc, from)
 	sc.Scale = from or 1.8
 	tween(sc, 0.35, { Scale = 1 }, Enum.EasingStyle.Back)
@@ -279,34 +263,35 @@ local gloss = Instance.new("Frame")
 	Instance.new("UICorner", gloss).CornerRadius = UDim.new(1,0)
 skipBtn.Parent = fxGui
 skipBtn.Activated:Connect(function() skip = true end)
-local function waitOrSkip(sec)
-	local t0 = os.clock()
-	while os.clock() - t0 < sec and not skip do RunService.RenderStepped:Wait() end
-end
-
 -- ===== Camera =====
 local shake = 0
 local function hardShake(a) shake = math.max(shake, a * (_G.ShakeScale or 1)) end -- Settings: camera shake on/off
 local camFn -- function(dt) -> CFrame, or nil when the default camera is in control
 local cinema = false
+local cameraBase
+local cameraTime = 0
+local activeShot
 RunService:BindToRenderStep("CinemaCam", Enum.RenderPriority.Camera.Value + 1, function(dt)
 	if not cinema or not camFn then return end
 	local goal, snap = camFn(dt)
-	cam.CFrame = snap and goal or cam.CFrame:Lerp(goal, math.min(1, dt * 9))
-	if shake > 0.01 then
-		cam.CFrame *= CFrame.new(rng:NextNumber(-1, 1) * shake, rng:NextNumber(-1, 1) * shake, 0) * CFrame.Angles(0, 0, rng:NextNumber(-1, 1) * shake * 0.04)
-		shake *= math.max(0, 1 - dt * 5)
+	cameraBase = (snap or not cameraBase) and goal or cameraBase:Lerp(goal, 1 - math.exp(-dt * 12))
+	cameraTime += dt
+	cam.CFrame = cameraBase
+	if shake > .01 and (_G.ShakeScale or 1) > 0 then
+		local offset = Vector3.new(math.noise(cameraTime * 39, 1), math.noise(cameraTime * 42, 9), 0)
+		cam.CFrame *= CFrame.new(offset * math.min(shake, .30))
+		shake *= math.exp(-dt * 14)
 	end
 	local p = cam.CFrame.Position
 	local bound = p.Z >= 78 and 32 or 99
 	cam.CFrame = CFrame.new(math.clamp(p.X,-bound,bound),math.clamp(p.Y,.7,p.Z>=78 and 41 or 30),math.clamp(p.Z,-22,6078)) * cam.CFrame.Rotation
 end)
 
-local function setCinema(on)
+local function setCinema(on, homeFov)
 	cinema = on
+ cameraBase, shake = nil, 0
 	_G.ThrowBusy = on
 	if _G.SetHudVisible then _G.SetHudVisible(not on) end
-	letterbox(on)
 	luckLabel.Visible = on
 	skipBtn.Visible = false
 	if on then
@@ -315,77 +300,121 @@ local function setCinema(on)
 	else
 		camFn = nil
 		cam.CameraType = Enum.CameraType.Custom
-		tween(cam, 0.6, { FieldOfView = 70 })
-		tween(dim, 0.4, { BackgroundTransparency = 1 })
+		cam.FieldOfView = homeFov or 70
+		flash.BackgroundTransparency = 1
 		tween(blur, 0.4, { Size = 0 })
 		tween(cc, 0.6, { TintColor = WHITE, Saturation = 0, Brightness = 0, Contrast = 0 })
 	end
 end
 
--- prize ball mesh of an item (variant colours + material), plain sphere as a fallback
--- ===== Reveal card: spinning rays, the ball turning in 3D, flowing rainbow title, pulse =====
-local function revealCard(it, bonus)
-	local ch = C.Balls[it.id]
-	local V = C.Variants[it.v or 1]
-	local r = C.Rarities[ch.rarity]
-	local root = frame({ BackgroundTransparency = 1, ZIndex = 3 })
-	local rays = frame({ Parent = root, BackgroundTransparency = 1, Size = UDim2.fromOffset(1000, 1000), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.42) })
-	for k = 1, 16 do
-		local pivot = frame({ Parent = rays, BackgroundTransparency = 1, Rotation = k * 22.5 })
-		frame({ Parent = pivot, BackgroundColor3 = k % 2 == 0 and r[2] or WHITE, BackgroundTransparency = 0.7, Size = UDim2.new(0, 44, 0.5, 0), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromScale(0.5, 0.5) })
+local function clearShotEffects()
+	shake, cameraBase, camFn = 0, nil, nil
+	tween(flash, 0, {BackgroundTransparency=1})
+	tween(blur, 0, {Size=0})
+	tween(cc, 0, {TintColor=WHITE,Saturation=0,Brightness=0,Contrast=0})
+	tween(cam, 0, {FieldOfView=cam.FieldOfView})
+	luckLabel.Visible = false
+	banner.Visible = false
+end
+
+local function homePose(context, progress)
+	local char = plr.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if not root then return nil end
+	local pivot = root.Position + Vector3.new(0,2.15,0)
+	local offset = context.homeOffset or Vector3.new(5,4.5,-10)
+	if offset.Magnitude < 4 then offset=Vector3.new(1,3.5,-7.5) end
+	local exit = Vector3.new(-offset.Z*.40,2.2,offset.X*.40)
+	local eye = pivot + offset + exit*(1-progress)
+	local filter = RaycastParams.new()
+	filter.FilterType=Enum.RaycastFilterType.Exclude
+	filter.FilterDescendantsInstances={char}
+	filter.RespectCanCollide=true
+	local hit=workspace:Raycast(pivot,eye-pivot,filter)
+	if hit then eye=pivot+(eye-pivot).Unit*math.max(.45,hit.Distance-.45) end
+	return CFrame.lookAt(eye,pivot)
+end
+
+local function returnToPlayer(context, _, card, aura, viewport, tint)
+	local function pause(seconds)
+		local start=os.clock()
+		while not context.cancelled and os.clock()-start < seconds do RunService.RenderStepped:Wait() end
 	end
-	local vpHolder = frame({ Parent = root, BackgroundTransparency = 1, Size = UDim2.fromOffset(340, 340), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.36) })
-	local vp = Instance.new("ViewportFrame")
-	vp.Size, vp.BackgroundTransparency, vp.Ambient, vp.LightDirection = UDim2.fromScale(1, 1), 1, Color3.fromRGB(200, 195, 220), Vector3.new(-1, -1, -1)
-	vp.Parent = vpHolder
-	local vpScale = Instance.new("UIScale")
-	vpScale.Scale, vpScale.Parent = 0, vpHolder
-	local shown = BallArt.Make(it, 4)
-	shown.Parent = vp
-	local vcam = Instance.new("Camera")
-	vcam.FieldOfView, vcam.CFrame, vcam.Parent = 30, CFrame.lookAt(Vector3.new(0, 1.5, 8.5), Vector3.zero), vp
-	vp.CurrentCamera = vcam
-	tween(vpScale, 0.6, { Scale = 1 }, Enum.EasingStyle.Back)
-	local title, s1 = label(root, string.upper(r[1]) .. "!", UDim2.fromScale(0.8, 0.13), WHITE, UDim2.fromScale(0.5, 0.66))
-	local name, s2 = label(root, C.ItemName(it), UDim2.fromScale(0.7, 0.08), V.color or r[2], UDim2.fromScale(0.5, 0.77))
-	local _, s3 = label(root, "$" .. C.Short(C.ItemIncome(it)) .. "/s   ·   1 in " .. C.FullNumber(C.BallOdds(it)), UDim2.fromScale(0.8, 0.055), C.UI.Money, UDim2.fromScale(0.5, 0.84))
-	local tagText = V.name ~= "Normal" and (string.upper(V.name) .. "  x" .. V.mult) or bonus > 0 and ("LUCK BONUS +" .. bonus) or "NEW"
-	local newTag, s4 = label(root, tagText, UDim2.fromScale(0.3, 0.05), V.color or C.UI.Title, UDim2.fromScale(0.5, 0.58))
-	newTag.Rotation = -4
-	local grad = Instance.new("UIGradient")
-	grad.Color = ch.rarity >= 10 and RAINBOW or ColorSequence.new(WHITE, r[2])
-	grad.Parent = title
-	for k, sc in { s4, s1, s2, s3 } do
-		sc.Scale = 0
-		task.delay((k - 1) * 0.12, function() tween(sc, 0.5, { Scale = 1 }, Enum.EasingStyle.Back) end)
+	local veil=Instance.new("Frame")
+	veil.Name="ReturnLight"
+	veil.BorderSizePixel=0
+	veil.Size=UDim2.fromScale(1,1)
+	veil.BackgroundColor3=tint:Lerp(WHITE,.78)
+	veil.BackgroundTransparency=1
+	veil.ZIndex=1
+	veil.Parent=fxGui
+ context.returnVeil=veil
+	aura.Visible=false
+	local fadeProps={Frame="BackgroundTransparency",TextLabel="TextTransparency",TextButton="TextTransparency",UIStroke="Transparency"}
+	tween(card,.24,{BackgroundTransparency=1})
+	for _, node in card:GetDescendants() do
+		local property=fadeProps[node.ClassName]
+		if property then tween(node,.22,{[property]=1}) end
+		if node:IsA("TextButton") then tween(node,.22,{BackgroundTransparency=1}); node.Active=false end
 	end
-	local t0 = os.clock()
-	local conn = RunService.RenderStepped:Connect(function()
-		local t = os.clock() - t0
-		rays.Rotation = t * 35
-		shown:PivotTo(CFrame.Angles(0.35,t*1.6,0)*CFrame.new(0,math.sin(t*3)*.15,0))
-		grad.Offset = Vector2.new(math.sin(t * 2.5) * 0.6, 0)
-		grad.Rotation = t * 60
-		if t > 0.6 then s1.Scale = 1 + math.sin(t * 7) * 0.05 end
-		if ch.rarity >= 10 then
-			name.TextColor3 = Color3.fromHSV((t * 0.5) % 1, 0.65, 1)
-			cc.TintColor = Color3.fromHSV((t * 0.4) % 1, 0.22, 1) -- the world itself cycles through colours
+	tween(veil,.27,{BackgroundTransparency=.02},Enum.EasingStyle.Sine)
+	tween(viewport,.34,{ImageTransparency=.35},Enum.EasingStyle.Sine)
+	pause(.25)
+	if context.cancelled then return end
+	-- The scenes are thousands of studs apart. Match-cut under the light while keeping the same prize on-screen.
+	if context.stage then context.stage.Parent=nil end
+ if context.restoreLighting then context.restoreLighting() end
+	local home=homePose(context,0)
+	if not home then return end
+	cam.CFrame=home
+	cam.FieldOfView=math.clamp((context.homeFov or 70)+7,30,93)
+	tween(veil,.44,{BackgroundTransparency=1},Enum.EasingStyle.Sine)
+	tween(viewport,.40,{ImageTransparency=1,Size=UDim2.fromOffset(viewport.AbsoluteSize.X*.64,viewport.AbsoluteSize.Y*.64)},Enum.EasingStyle.Sine)
+	tween(blur,.47,{Size=0},Enum.EasingStyle.Sine)
+	local begun=os.clock()
+	repeat
+		local u=math.clamp((os.clock()-begun)/.62,0,1)
+		local eased=1-(1-u)^3
+		local shot=homePose(context,eased)
+		if not shot or context.cancelled then break end
+		cam.CFrame=shot
+		cam.FieldOfView=(context.homeFov or 70)+7*(1-eased)
+		if u>=1 then break end
+		RunService.RenderStepped:Wait()
+	until false
+ veil:Destroy()
+ context.returnVeil=nil
+end
+
+local function presentReward(it, context, stagePrize, restoreLighting)
+	if context.presented or context.cancelled then return end
+	clearShotEffects()
+ context.restoreLighting=restoreLighting
+	skipBtn.Visible = false
+	if stagePrize and stagePrize.Parent then
+		for _, obj in stagePrize:GetDescendants() do
+			if obj:IsA("BasePart") then obj.LocalTransparencyModifier=1 end
+			if obj:IsA("ParticleEmitter") then obj.Enabled=false; obj:Clear() end
 		end
-	end)
-	return function()
-		for _, sc in { s1, s2, s3, s4, vpScale } do tween(sc, 0.3, { Scale = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.In) end
-		tween(rays, 0.3, { Size = UDim2.fromOffset(0, 0) })
-		task.wait(0.35)
-		conn:Disconnect()
-		root:Destroy()
 	end
+	-- These subtle world-only effects leave colour and exposure untouched.
+	tween(blur, .36, {Size=7})
+	Showcase.Show({
+		config=C, item=it, ballArt=BallArt, renderStep=RunService.RenderStepped,
+		playerGui=fxGui.Parent,
+		onGui=function(g) context.card=g end,
+		cancelled=function() return context.cancelled end,
+        transition=function(...) returnToPlayer(context,...) end,
+	})
+	context.card=nil
+	context.presented=true
 end
 
 -- The same timeline poses the real avatar on every client. Contact releases the cue ball.
-local function windup(start, mine, payload)
+local function windup(start, mine, payload, shot)
 	local def = CueFx.Def(payload.cue, payload.dragon)
 	local W = payload.impactAt - payload.started
-	local approach = math.min(.35, W * .35)
+	local approach = ShotPose.ApproachTime(W)
 	local who = Players:GetPlayerByUserId(payload.uid)
 	local char = who and who.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
@@ -398,10 +427,11 @@ local function windup(start, mine, payload)
 	local appearance = Art.Native(key, prop.CFrame, C.CueScale)
 	local native = appearance ~= nil
 	if not appearance then appearance = Art.Fallback(key, prop.CFrame, C.CueScale) end
-	local side = start.X < 0 and 1 or -1
-	local _, grip = ShotPose.Cue(start, 0)
-	local maximum = .65 + (payload.power or 0) * .65
-	local back, blend = 0, 0
+	local side = payload.slot % 2 == 0 and -1 or 1
+	local power = math.clamp(payload.power or .4,0,1)
+	local accent = C.CueAuraColors[payload.dragon and 31 or payload.cue] or def.inlay
+	local drawEnergy = StrikeFX.Draw(prop,accent,C.CueScale,power,payload.cue)
+	local back, blend, charge = 0, 0, 0
 	local hidden = false
 	local started = false
 	local conn
@@ -415,7 +445,9 @@ local function windup(start, mine, payload)
 		revealReal()
 		if appearance and not appearance.Parent then appearance:Destroy() end
 		prop:Destroy()
+		shot.cleanPose = nil
 	end
+	shot.cleanPose = cleanup
 	if animate then
 		conn = RunService.PreSimulation:Connect(function()
 			if char.Parent and hum.Health > 0 and started then animate(back, blend) end
@@ -424,40 +456,34 @@ local function windup(start, mine, payload)
 	if mine then
 		camFn = function()
 			local t = math.clamp((workspace:GetServerTimeNow() - payload.started) / W,0,1)
-			local mid = start - ShotPose.Dir * 5
-			local wide = mid + Vector3.new(side * 11,5,0)
-			local close = grip - ShotPose.Dir * 5 + Vector3.new(side*1.7,3.2,0)
-			return CFrame.lookAt(wide:Lerp(close,t),mid:Lerp(start + Vector3.new(0,.6,4),t))
+			local f = math.clamp((t-.12)/.75,0,1)
+			local ramp=f*f*(3-2*f)
+			local mid=start-ShotPose.Dir*4.1
+			local eye1=mid+Vector3.new(side*8.8,4.6,-3.1)
+			local eye2=start+Vector3.new(side*3.75,1.43,-4.8)
+			cam.FieldOfView=58-18*ramp
+			return CFrame.lookAt(eye1:Lerp(eye2,ramp),mid:Lerp(start-ShotPose.Dir*.32,ramp))
 		end
-		cam.FieldOfView = 58
-		tween(cam, W, { FieldOfView = 45 }, Enum.EasingStyle.Sine)
 	end
-	local function place()
+	local function place(release)
 		if not appearance then return end
 		local cf = ShotPose.Cue(start, back)
   prop.CFrame=cf
+        drawEnergy(cf,workspace:GetServerTimeNow(),charge,release or 0)
 		if native then
 			local template = RS.ImportedArt:FindFirstChild(key)
 			appearance.CFrame = cf * CFrame.new((template:GetAttribute("Center") or Vector3.zero) * C.CueScale)
 		else
 			appearance:PivotTo(cf)
-   Art.PoseCue(appearance,os.clock(),math.clamp(back/maximum,0,1))
+   Art.PoseCue(appearance,os.clock(),charge)
 		end
 	end
 	if appearance then appearance.Parent = nil end
-	while workspace:GetServerTimeNow() < payload.impactAt do
+	while not shot.cancelled and workspace:GetServerTimeNow() < payload.impactAt do
 		local t = workspace:GetServerTimeNow() - payload.started
-		blend = math.clamp(t / approach,0,1)
+		back, blend, charge = ShotPose.Timeline(t,W,power)
 		started = t >= 0
 		if t >= approach then
-			local u = math.clamp((t-approach)/(W-approach),0,1)
-			if u < .72 then
-				back = maximum * math.sin(u/.72*math.pi/2)
-			elseif u < .79 then
-				back = maximum
-			else
-				back = maximum + (-.30-maximum)*((u-.79)/.21)^2
-			end
 			if not hidden then
 				hidden = true
 				if real and real.Parent then real:SetAttribute("LocalCueHidden", true) end
@@ -472,142 +498,36 @@ local function windup(start, mine, payload)
 		end
 		RunService.RenderStepped:Wait()
 	end
-	back, blend = -.30, 1
+	if shot.cancelled then cleanup(); return end
+	back, blend, charge = -.30, 1, .16
 	if not hidden and appearance then
 		if real and real.Parent then real:SetAttribute("LocalCueHidden", true) end
 		appearance.Parent = prop
 	end
-	place()
+	place(1)
 	local tip = start - ShotPose.Dir * R
 	sfx("Hit")
-	burst(tip, Color3.fromRGB(140,200,255), 14, 6)
-	burst(start,def.inlay:Lerp(WHITE,.4),30,18)
-	shockwave(start - Vector3.new(0,R-.1,0),WHITE,13,.4)
+	StrikeFX.Contact(tip,ShotPose.Dir,accent,power,payload.cue)
+	burst(tip,WHITE,16,6)
+	burst(start,accent:Lerp(WHITE,.22),18+math.floor(power*18),12+power*6)
 	if mine then
-		doFlash(WHITE,.6,.24)
-		hardShake(1.8)
-		cam.FieldOfView = 88
-		tween(cam,.7,{FieldOfView = 78},Enum.EasingStyle.Quart)
-		skipBtn.Visible = true
+		doFlash(accent:Lerp(WHITE,.58),.12,.14)
+		hardShake(.12)
+		shot.contactView=cam.CFrame
+		shot.contactFov=cam.FieldOfView
+		skipBtn.Visible=true
 	end
 	task.spawn(function()
 		local t0 = os.clock()
 		repeat
-			blend = math.clamp(1-(os.clock()-t0)/.26,0,1)
+			local release
+			back,blend,release=ShotPose.FollowThrough(os.clock()-t0)
+			charge=0
+			place(release)
 			RunService.RenderStepped:Wait()
-		until blend <= 0 or not root or not root.Parent
+		until blend <= 0 or not root or not root.Parent or shot.cancelled
 		cleanup()
 	end)
-end
-
--- ===== 3. The new ball lands on your base table =====
-local function findBall(slot, tid)
-	local base = workspace.World:FindFirstChild("Base" .. slot)
-	local chars = base and base:FindFirstChild("Chars")
-	if not chars or tid == 0 then return nil end
-	local t0 = os.clock()
-	repeat
-		for _, m in chars:GetChildren() do
-			if m:GetAttribute("ThrowId") == tid and m.PrimaryPart then return m end
-		end
-		task.wait(0.05)
-	until os.clock() - t0 > 5
-	return nil
-end
-
-local function setHidden(model, hidden)
-	for _, d in model:GetDescendants() do
-		if d:IsA("BasePart") and (d.Name == "MeshVisual" or not d:FindFirstChild("MeshVisual")) then d.LocalTransparencyModifier = hidden and 1 or 0 end
-		if d:IsA("BillboardGui") then d.Enabled = not hidden end
-	end
-end
-
--- Camera on the base table; a light beam hits the ball's spot, the ball drops in, bounces, bursts, the card follows.
--- The table reached selects the ceremony, independently of the luck roll.
-local function revealOnBase(slot, tid, it, bonus, quick)
-	local ch = C.Balls[it.id]
-	local r = C.Rarities[ch.rarity]
-	local real = findBall(slot, tid)
-	if not real then -- not placed on the base (all spots taken): just the card
-		tween(dim, 0.3, { BackgroundTransparency = 0.35 })
-		local close = revealCard(it, bonus)
-		waitOrSkip(3)
-		close()
-		return
-	end
-	local primary = real.PrimaryPart
-	primary:SetAttribute("Revealing", true)
-	RunService.RenderStepped:Wait()
-	local goal = primary.Position
-	local size = real.PrimaryPart.Size.X
-	local hideReal = RunService.RenderStepped:Connect(function() setHidden(real, true) end)
-	local front = Vector3.new(0, 0, 1)
-	local camStart = os.clock()
-	camFn = function()
-		local t = math.min((os.clock() - camStart) / 2.4, 1)
-		local e = 1 - (1 - t) ^ 3
-		return CFrame.lookAt(goal + front * (12 - 5 * e) + Vector3.new(4 - 3 * e, 6 - 2.5 * e, 0), goal + Vector3.new(0, 0.6, 0)), t < 0.02
-	end
-	cam.FieldOfView = 50
-	tween(dim, 0.4, { BackgroundTransparency = 0.6 })
-	tween(cc, 0.4, { Brightness = -0.05, Saturation = -0.1, TintColor = WHITE })
-	-- light beam from the sky onto the spot
-	local beam = Instance.new("Part")
-	beam.Shape, beam.Anchored, beam.CanCollide, beam.CanQuery, beam.CastShadow = Enum.PartType.Cylinder, true, false, false, false
-	beam.Material, beam.Color, beam.Transparency = Enum.Material.SmoothPlastic, r[2]:Lerp(WHITE, 0.6), 0.55
-	beam.Size = Vector3.new(60, 0.2, 0.2)
-	beam.CFrame = CFrame.new(goal + Vector3.new(0, 30, 0)) * CFrame.Angles(0, 0, math.pi / 2)
-	beam.Parent = workspace
-	tween(beam, 0.35, { Size = Vector3.new(60, size * 1.8, size * 1.8) }, Enum.EasingStyle.Back)
-	local beamLight = Instance.new("PointLight")
-	beamLight.Color, beamLight.Range, beamLight.Brightness, beamLight.Parent = r[2], 16, 4, beam
-	sfx("Hit")
-	waitOrSkip(quick and 0.2 or 0.5)
-	-- the ball falls in spinning, with a trail, and bounces on the felt
-	local b = BallArt.Make(it, size, CFrame.new(goal + Vector3.new(0, 22, 0)))
-	b.Parent = workspace
-	local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
-	a0.Position, a1.Position, a0.Parent, a1.Parent = Vector3.new(size * 0.4, 0, 0), Vector3.new(-size * 0.4, 0, 0), b.PrimaryPart, b.PrimaryPart
-	local trail = Instance.new("Trail")
-	trail.Attachment0, trail.Attachment1, trail.Color, trail.LightEmission = a0, a1, ColorSequence.new(WHITE, r[2]), 1
-	trail.Lifetime, trail.Transparency, trail.Parent = 0.35, NumberSequence.new(0.2, 1), b.PrimaryPart
-	local t0, fall = os.clock(), quick and 0.7 or 0.9
-	repeat
-		local t = skip and 1 or math.min((os.clock() - t0) / fall, 1)
-		local y = 22 * (1 - TweenService:GetValue(t, Enum.EasingStyle.Bounce, Enum.EasingDirection.Out))
-		b:PivotTo(CFrame.new(goal+Vector3.new(0,y,0))*CFrame.Angles(t*9,t*5,0))
-		if t > 0.36 and not b:GetAttribute("Landed") then -- first touch of the felt
-			b:SetAttribute("Landed", true)
-			sfx("Reward")
-			hardShake(1.2 + ch.rarity * 0.05)
-			doFlash(r[2]:Lerp(WHITE, 0.3), 0.9, 0.6)
-			shockwave(goal - Vector3.new(0, size / 2, 0), r[2], 18, 0.7)
-			shockwave(goal - Vector3.new(0, size / 2 - 0.1, 0), WHITE, 10, 0.45)
-			burst(goal, r[2], 80, 22)
-			local core = anchorPart(CFrame.new(goal))
-			emitter(core, {
-				Speed = NumberRange.new(16, 26), SpreadAngle = Vector2.new(50, 50), Lifetime = NumberRange.new(1.6, 2.4),
-				Acceleration = Vector3.new(0, -25, 0), Drag = 1.2, Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-300, 300),
-				Size = NumberSequence.new(0.25), LightEmission = 0.2, EmissionDirection = Enum.NormalId.Top,
-				Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 80, 80)), ColorSequenceKeypoint.new(0.33, Color3.fromRGB(255, 220, 60)), ColorSequenceKeypoint.new(0.66, Color3.fromRGB(80, 200, 255)), ColorSequenceKeypoint.new(1, Color3.fromRGB(150, 255, 120)) }),
-			}):Emit(110)
-			task.delay(3, core.Destroy, core)
-			tween(beam, 0.6, { Size = Vector3.new(60, 0.1, 0.1), Transparency = 1 })
-			tween(dim, 0.3, { BackgroundTransparency = 0.85 })
-			tween(cc, 0.3, { Brightness = 0.05, Saturation = 0.3, TintColor = r[2]:Lerp(WHITE, 0.75) })
-		end
-		RunService.RenderStepped:Wait()
-	until t >= 1
-	-- the real ball takes over; the card shows what you got
-	b:Destroy()
-	beam:Destroy()
-	hideReal:Disconnect()
-	setHidden(real, false)
-	if primary.Parent then primary:SetAttribute("Revealing", nil) end
-	tween(cam, 2.6, { FieldOfView = 40 }, Enum.EasingStyle.Sine)
-	local close = revealCard(it, bonus)
-	waitOrSkip(quick and 1.8 or 3)
-	close()
 end
 
 -- ===== The shot =====
@@ -634,44 +554,7 @@ local function showLuck(v, lucky) -- a new target (a table was crossed): pop, th
 	pop(luckScale, lucky and 1.8 or 1.25)
 end
 
--- "1 in N" recount on a reveal: climbs 1, 2, 3 ... 100 ... on a log curve and stops exactly on the shot's final luck
-local function oddsCounter(finalL, seconds)
-	finalL = math.max(1, finalL or 1)
-	local l, sc = label(fxGui, "1 in 1", UDim2.fromScale(0.94, 0.085), WHITE, UDim2.fromScale(0.5, 0.16))
-	l.ZIndex = 9
-	local grad = Instance.new("UIGradient")
-	grad.Color, grad.Parent = ColorSequence.new(WHITE, C.UI.Title), l
-	local t0, last, lastTick = os.clock(), "", 0
-	task.spawn(function()
-		repeat
-			local u = math.clamp((os.clock() - t0) / seconds, 0, 1)
-			local v = u >= 1 and finalL or finalL ^ (1 - (1 - u) ^ 3)
-			local text = "1 in " .. C.FullNumber(v)
-			if text ~= last then
-				last, l.Text = text, text
-				if os.clock() - lastTick > 0.06 then
-					lastTick = os.clock()
-					sfx("Click")
-				end
-			end
-			RunService.RenderStepped:Wait()
-		until u >= 1 or not l.Parent
-		if l.Parent then
-			grad.Color = RAINBOW
-			pop(sc, 1.7)
-			sfx("Reward")
-		end
-	end)
-	return function()
-		if not l.Parent then return end
-		tween(l, 0.3, { TextTransparency = 1 })
-		tween(l.UIStroke, 0.3, { Transparency = 1 })
-		task.delay(0.35, l.Destroy, l)
-	end
-end
-
-Fx.OnClientEvent:Connect(function(kind, p)
-	if kind ~= "Throw" then return end
+local function playThrow(p, context)
 	local slot, dist, tid = p.slot, p.dist, p.tid
 	local it = { id = p.id, section=p.section,design=p.design,v=p.v }
 	local ch = C.Balls[it.id]
@@ -683,6 +566,7 @@ Fx.OnClientEvent:Connect(function(kind, p)
 	local x = 0
 	local start = ShotPose.Ball(slot)
 	local b = ball(p.gold and GOLD or WHITE, R * 2, CFrame.new(start))
+	context.ball = b
 	local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
 	a0.Position, a1.Position, a0.Parent, a1.Parent = Vector3.new(0, 0.7, 0), Vector3.new(0, -0.7, 0), b, b
 	local trail = Instance.new("Trail")
@@ -709,13 +593,18 @@ Fx.OnClientEvent:Connect(function(kind, p)
 	for _, k in p.lucky do luckyAt[k] = true end
 
 	if mine then
+		local character=plr.Character
+		local root=character and character:FindFirstChild("HumanoidRootPart")
+		if root then context.homeOffset=cam.CFrame.Position-(root.Position+Vector3.new(0,2.15,0)) end
+		context.homeFov=cam.FieldOfView
 		setCinema(true)
 		luckShown, luckTarget, luckClock = 1, 1, os.clock() -- table luck: x1.00 at the start of the long table
 		setLuck(1)
 		pop(luckScale, 1.25)
 	end
 	local power = math.clamp(dist / T.Length, 0, 1)
-	windup(start, mine, p)
+	windup(start, mine, p, context)
+ if context.cancelled then return end
 	aura.Rate = 40
 
 	-- 2. Flight over the tables
@@ -729,9 +618,17 @@ Fx.OnClientEvent:Connect(function(kind, p)
 	if mine then
 		camFn = function()
 			local bp = b.Position
-			local mix=math.clamp((workspace:GetServerTimeNow()-p.impactAt-.42)/.65,0,1)
+			local elapsed=workspace:GetServerTimeNow()-p.impactAt
+            local mix=math.clamp((elapsed-.38)/.74,0,1)
             local offset=Vector3.new(0,13,-14):Lerp(Vector3.new(0,6,-13),mix)
-            return CFrame.lookAt(bp+offset,bp+Vector3.new(0,0,11))
+            local pursuit=CFrame.lookAt(bp+offset,bp+Vector3.new(0,0,11))
+            if elapsed<.46 and context.contactView then
+                local f=math.clamp(elapsed/.46,0,1)
+                local ease=f*f*(3-2*f)
+                cam.FieldOfView=(context.contactFov or 40)+(76-(context.contactFov or 40))*ease
+                return context.contactView:Lerp(pursuit,ease)
+            end
+            return pursuit
 		end
 	end
 	repeat
@@ -739,7 +636,9 @@ Fx.OnClientEvent:Connect(function(kind, p)
 		local seconds=t*roll
         local approachEnd=math.min(endZ,impactZ+1)
         local z
-        if seconds<.24 then
+        if not aimAtRack then
+            z=start.Z+(endZ-start.Z)*(1-(1-t)^2)
+        elseif seconds<.24 then
             z=start.Z+(impactZ-start.Z)*seconds/.24
         elseif seconds<.72 then
             z=impactZ+(approachEnd-impactZ)*(seconds-.24)/.48
@@ -773,7 +672,6 @@ Fx.OnClientEvent:Connect(function(kind, p)
             trail.Lifetime=.28+zn*.006
 			if mine and p.track[crossed] then pop(luckScale, 1.25) end
 			if mine and (full or zn == zone) then -- the short version only announces the final table
-				hardShake(0.5 + zn * 0.03)
 				doFlash(tbl[2], 0.35, 0.35)
 				cam.FieldOfView = 90
 				tween(cam, 0.5, { FieldOfView = 80 }, Enum.EasingStyle.Quart)
@@ -783,28 +681,20 @@ Fx.OnClientEvent:Connect(function(kind, p)
 			end
 		end
 		RunService.RenderStepped:Wait()
-	until t >= 1
+	until t >= 1 or context.cancelled
+ if context.cancelled then return end
 	local tableL = C.LuckAt(1, dist)
 	local finalL = math.min(C.MaxLuck, tableL * (p.luck0 or 1)) -- the cue multiplies the table luck when the ball drops
-	if mine then -- finish the table count, then the cue multiplier kicks in
-		showLuck(tableL, luckyAt[zone])
-		local t0 = os.clock()
-		while not luckStep(skip and 99 or nil) and os.clock() - t0 < 3 do RunService.RenderStepped:Wait() end
-		luckShown = tableL
-		setLuck(tableL)
-		if (p.luck0 or 1) > 1 then
-			showBanner("CUE BONUS  ×" .. C.LuckText(p.luck0), C.UI.Title)
-			sfx("Reward")
-			luckTarget = finalL
-			t0 = os.clock()
-			while not luckStep(skip and 99 or nil) and os.clock() - t0 < 2.5 do RunService.RenderStepped:Wait() end
-		end
-		luckShown = finalL
+	if mine then
+		luckShown, luckTarget = finalL, finalL
 		setLuck(finalL)
-		pop(luckScale, 1.6)
+		if (p.luck0 or 1) > 1 and not skip then
+			showBanner("CUE BONUS  ×" .. C.LuckText(p.luck0), C.UI.Title)
+		end
+		pop(luckScale, 1.3)
 	end
 
-	-- slide into the zone pocket: zoom in, dim, blur, then fade to black
+	-- Follow the ball into the pocket while keeping the stage exposed.
 	local side = slot%2==0 and 1 or -1
 	local pocket = Vector3.new(side * pocketX, start.Y, T.StartZ + (zone - 0.5) * zoneLen)
 	if mine then
@@ -812,7 +702,6 @@ Fx.OnClientEvent:Connect(function(kind, p)
 			return CFrame.lookAt(pocket + Vector3.new(-side * 8, 7, -9), pocket)
 		end
 		tween(cam, A.Slide, { FieldOfView = 34 }, Enum.EasingStyle.Sine)
-		tween(dim, A.Slide, { BackgroundTransparency = full and 0.45 or 0.75 })
 		tween(blur, A.Slide, { Size = full and 6 or 2 })
 	end
 	local from = b.Position
@@ -820,7 +709,8 @@ Fx.OnClientEvent:Connect(function(kind, p)
 		local t = mine and skip and 1 or math.clamp((workspace:GetServerTimeNow() - p.impactAt - roll) / A.Slide, 0, 1)
 		b.CFrame = CFrame.new(from:Lerp(pocket, t * t * (3 - 2 * t))) * rot
 		RunService.RenderStepped:Wait()
-	until t >= 1
+	until t >= 1 or context.cancelled
+ if context.cancelled then return end
 	b:SetAttribute("Tint", rcol)
 	drop(b, pocket)
 	shockwave(pocket - Vector3.new(0, 0.9, 0), rcol, 12, 0.5)
@@ -829,43 +719,79 @@ Fx.OnClientEvent:Connect(function(kind, p)
 		if _G.Toast then _G.Toast(C.ItemName(it) .. "  " .. C.Rarities[ch.rarity][1], rcol) end
 		return
 	end
-	hardShake(1)
-	doFlash(rcol, 0.6, 0.3)
-	tween(blur, 0.3, { Size = 0 })
-	local bonus = math.max(0, ch.rarity - zone)
-	local ballOdds = C.BallOdds(it) -- the ball's own "1 in N", independent of the shot's luck
-	local closeOdds = oddsCounter(ballOdds, full and 2.4 or 1.5)
-	if not skip then -- a themed scene (the last table: the birth of a star), then the same close-up for every ball
-		local final = it.section == #C.Tables
-		-- stay on the pocket: the ball sinks in with its burst, shockwave and flash, then a short fade to black
-		waitOrSkip(full and 1.0 or 0.6)
-		tween(dim, 0.25, { BackgroundTransparency = 0 }).Completed:Wait()
-		camFn = nil
-		flash.BackgroundTransparency, blur.Size = 1, 0
-		cc.Brightness, cc.Contrast, cc.TintColor = 0, 0, WHITE
-		banner.Visible = false
-		task.defer(function() -- the scene's camera is in place after a frame: fade in from black
-			RunService.RenderStepped:Wait()
-			RunService.RenderStepped:Wait()
-			tween(dim, 0.35, { BackgroundTransparency = 1 })
-		end)
+	clearShotEffects()
+	if not skip then
 		local Scenes = require(RS.Shared.RevealScenes)
-		local ctx = { skipped = function() return skip end, sound = sfx, shake = hardShake, flash = doFlash, ballOdds = ballOdds,
-			fade = function(t) tween(dim, t, { BackgroundTransparency = 0 }) end }
-		local ok, err = pcall(final and Scenes.Finale or Scenes.Play, it, ctx)
+		local ctx = {
+			skipped=function() return skip or context.cancelled end,
+			sound=sfx, shake=function() end,
+			flash=function(color,strength,seconds) doFlash(color,math.min(.22,strength),math.min(.26,seconds)) end,
+			ballOdds=C.BallOdds(it),
+			stage=function(folder) context.stage=folder end,
+			present=function(prize,restore) presentReward(it,context,prize,restore) end,
+		}
+		local play = it.section == #C.Tables and Scenes.Finale or Scenes.Play
+		local ok, err = pcall(play, it, ctx)
 		if not ok then warn("Reveal scene failed:", err) end
-		cam.CameraType = Enum.CameraType.Custom
-		skip = false
-		if final and _G.Toast then _G.Toast(C.ItemName(it) .. "  ·  $" .. C.Short(C.ItemIncome(it)) .. "/s", rcol) end
-		tween(dim, 0.12, { BackgroundTransparency = 0 }).Completed:Wait() -- the scene already faded out (or was skipped)
-		revealOnBase(slot, tid, it, bonus, not full)
-	else -- skipped: just the card, the ball appears on the base by itself
-		tween(dim, 0.25, { BackgroundTransparency = 0.55 })
-		local close = revealCard(it, bonus)
-		skip = false
-		waitOrSkip(full and 2.2 or 1.6)
-		close()
+		if context.stage then context.stage:Destroy(); context.stage=nil end
 	end
-	if closeOdds then closeOdds() end
-	setCinema(false)
+	if not context.presented and not context.cancelled then
+		if context.card then context.card:Destroy(); context.card=nil end
+		presentReward(it,context)
+	end
+end
+
+local function clearShot(context)
+ if context.death then context.death:Disconnect() end
+	if context.cleanPose then context.cleanPose() end
+	if context.ball and context.ball.Parent then context.ball:Destroy() end
+	if context.card then context.card:Destroy() end
+	if context.stage then context.stage:Destroy() end
+    if context.returnVeil then context.returnVeil:Destroy() end
+	if activeShot == context then
+		setCinema(false,context.homeFov)
+		activeShot = nil
+	end
+end
+
+plr.CharacterRemoving:Connect(function()
+	if activeShot then
+		activeShot.cancelled = true
+		skip = true
+	end
+end)
+
+Fx.OnClientEvent:Connect(function(kind, p)
+	if kind ~= "Throw" then return end
+	local mine = p.uid == plr.UserId
+	if mine and activeShot then return end
+	if not mine and workspace:GetServerTimeNow() > p.impactAt + C.ThrowTime(p.dist, p.full) then return end
+	local context = {}
+	if mine then
+        activeShot = context
+        local char = plr.Character
+        local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+        if humanoid and humanoid.Health > 0 then
+            context.death = humanoid.Died:Once(function()
+                context.cancelled, skip = true, true
+            end)
+        else
+            activeShot = nil
+            return
+        end
+    end
+	local ok, err = xpcall(playThrow, debug.traceback, p, context)
+	if not ok then
+		warn("Shot animation failed:", err)
+		if mine and not context.cancelled then
+			pcall(function()
+				if context.card then context.card:Destroy(); context.card=nil end
+				presentReward({id=p.id,section=p.section,design=p.design,v=p.v},context)
+			end)
+		end
+	end
+	-- On success, the observer's pocket animation owns its ball until the drop finishes.
+	if ok and not context.cancelled then context.ball = nil end
+	if ok and context.cleanPose and not context.cancelled then context.cleanPose = nil end
+	clearShot(context)
 end)
