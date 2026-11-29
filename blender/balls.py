@@ -78,7 +78,14 @@ THEME = ["Club"]
 def palette(col):
     """Body = the table's rarity colour, Band/Accent/Glow from the world, Spot ivory, Trim gold."""
     band, accent, glow = THEME_COLS[THEME[0]]
-    return {"Body": col, "Band": band, "Spot": (252, 250, 242), "Trim": (255, 196, 60), "Accent": accent, "Glow": glow}
+    return {"Body": col, "Band": band, "Spot": (252, 250, 242), "Trim": (255, 196, 60), "Accent": accent, "Glow": glow,
+            "Ink": (28, 22, 38), "Green": (70, 185, 70), "Blue": (60, 140, 255), "Pink": (255, 110, 190)}
+
+
+def mats_v4(col, over):
+    pal = palette(col)
+    pal.update(over)
+    return {k: mat(TAG[0] + k, v, 0.85 if k == "Trim" else 0.0, 0.18 if k in ("Body", "Band", "Glow") else 0.3) for k, v in pal.items()}
 
 
 TAG = [""]  # sheet renders give every ball its own materials (the exported meshes need the plain slot names)
@@ -511,16 +518,62 @@ def ball(num, col, theme, k, tier):
     tier_extras(M, tier, k)
 
 
+def number_disc(M, num, where):
+    """Gold-rimmed ivory disc with the table number; front (-Z), side (-X... front-left) or top."""
+    import mathutils
+    if where == "none":
+        return
+    d = {"front": (0, 0, -1), "side": (-0.72, 0, -0.7), "top": (0, 0.72, -0.7)}[where]
+    dv = mathutils.Vector(d).normalized()
+    c = tuple(dv * 0.49)
+    o = cyl(0.42, 0.05, (0, 0, 0), M["Spot"], axis="Z", verts=32)
+    o2 = torus(0.44, 0.03, (0, 0, 0), M["Trim"])
+    o2.rotation_mode = "XYZ"
+    o2.rotation_euler[0] = math.pi / 2
+    t = text3d(str(num), (0, 0, -0.03), 0.25 if num < 10 else 0.19, M["Accent"] if "Ink" not in M else M["Ink"], 0.02, 0.004, facing="Z")
+    t.data.resolution_u = 2
+    bpy.ops.object.select_all(action="DESELECT")
+    t.select_set(True)
+    bpy.context.view_layer.objects.active = t
+    bpy.ops.object.convert(target="MESH")
+    bpy.ops.object.select_all(action="DESELECT")
+    from build_models import rb
+    q = mathutils.Vector(rb(*d)).normalized().to_track_quat("-Y", "Z")
+    rot0 = mathutils.Vector(rb(0, 0, -1)).to_track_quat("-Y", "Z")
+    R = (q @ rot0.inverted()).to_matrix().to_4x4()
+    for ob in (o, o2, bpy.context.view_layer.objects.active):
+        bpy.context.view_layer.update()
+        ob.matrix_world = mathutils.Matrix.Translation(mathutils.Vector(rb(*c))) @ R @ ob.matrix_world
+
+
+def ball_v4(num, col, r, tier):
+    from ball_surfaces import SURFACES
+    M = mats_v4(col, r["colors"])
+    SURFACES[r["surface"]](M)
+    number_disc(M, num, r["disc"])
+    r["build"](M)
+    if tier >= 1:  # gilt hint of the far tables
+        o = torus(1.03, 0.022, (0, -0.36, 0), M["Trim"])
+        o.scale = (0.68, 0.68, 1)
+    if tier >= 3:
+        torus(0.62, 0.035, (0, 0.8, 0), M["Glow"])
+
+
 def tier_of(t):
     return 0 if t <= 15 else 1 if t <= 35 else 2 if t <= 55 else 3
 
 
 def kit():
+    from ball_recipes import RECIPES
     out = []
     for t, (name, col) in enumerate(tables(), start=1):
         th = "NewYear" if t == 21 else theme_of(name)
         for k in range(4):
-            out.append((f"Ball_t{t:02d}_d{k + 1}", (lambda t=t, col=col, th=th, k=k: ball(t, col, th, k, tier_of(t)))))
+            r = RECIPES.get(t, [None] * 4)[k] if len(RECIPES.get(t, [])) > k else None
+            if r:
+                out.append((f"Ball_t{t:02d}_d{k + 1}", (lambda t=t, col=col, r=r: ball_v4(t, col, r, tier_of(t)))))
+            else:
+                out.append((f"Ball_t{t:02d}_d{k + 1}", (lambda t=t, col=col, th=th, k=k: ball(t, col, th, k, tier_of(t)))))
     return out
 
 
@@ -541,9 +594,14 @@ def _scene(objs_fn, cols, n, cell, out, res):
     for i in range(n):
         before = set(bpy.data.objects)
         objs_fn(i)
-        x, z = (i % cols) * cell, -(i // cols) * cell
+        x, z = -(i % cols) * cell, -(i // cols) * cell  # the camera looks from +Y (rotated 180 deg): mirror x
+        from mathutils import Matrix, Euler
+        R = (Euler((math.radians(-18), 0, 0)).to_matrix() @ Euler((0, 0, math.radians(28))).to_matrix()).to_4x4()  # a 3/4 view
+        T = Matrix.Translation((x, 0, z))
+        bpy.context.view_layer.update()
         for o in set(bpy.data.objects) - before:
-            o.location = (o.location[0] - x, o.location[1], o.location[2] + z)
+            if o.parent is None:
+                o.matrix_world = T @ R @ o.matrix_world
     w = bpy.data.worlds.new("w")
     sc.world = w
     w.use_nodes = True
@@ -561,9 +619,10 @@ def _scene(objs_fn, cols, n, cell, out, res):
     sc.collection.objects.link(cam)
     sc.camera = cam
     cam.data.type = "ORTHO"
-    cam.data.ortho_scale = max(cols, rows * res[0] / res[1]) * cell * 1.1
-    cam.location = (cx, 40, cz + 14.6)
-    cam.rotation_euler = (math.radians(70), 0, math.pi)
+    W, H = cols * cell, rows * cell  # ortho_scale spans the longer side of the image
+    cam.data.ortho_scale = (max(H, W * res[1] / res[0]) if res[1] > res[0] else max(W, H * res[0] / res[1])) * 1.02
+    cam.location = (cx, 40, cz)
+    cam.rotation_euler = (math.radians(90), 0, math.pi)
     sc.render.engine = "CYCLES"
     sc.cycles.samples = 24
     sc.cycles.use_denoising = True
@@ -580,9 +639,9 @@ if __name__ == "__main__":
         if len(a) > 2 and a[2] == "pick":  # one table of every world, spread over the tiers
             seen, picks = set(), []
             tb = tables()
-            for t in (1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 2, 21, 75, 60, 40, 25):
+            for t in (1, 3, 4, 36, 55, 74) if "v4" in a else (1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 2, 21, 75, 60, 40, 25):
                 th = "NewYear" if t == 21 else theme_of(tb[t - 1][0])
-                if th not in seen or t in (40, 60, 75):
+                if th not in seen or t in (40, 60, 75) or "v4" in a:
                     seen.add(th)
                     picks.append(t)
             kits = [all_[(t - 1) * 4 + k] for t in sorted(picks) for k in range(4)]
@@ -593,7 +652,7 @@ if __name__ == "__main__":
         def one(i):
             TAG[0] = f"b{i}_"
             kits[i][1]()
-        cols = 8
-        _scene(one, cols, len(kits), 1.9, a[1], (1600, int(1600 * ((len(kits) + cols - 1) // cols) / cols)))
+        cols = 8 if "v4" not in a else 4
+        _scene(one, cols, len(kits), 2.3 if "v4" in a else 1.9, a[1], (1600, int(1600 * ((len(kits) + cols - 1) // cols) / cols)))
     elif a and a[0] == "names":
         print(names())
