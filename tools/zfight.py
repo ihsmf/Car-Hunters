@@ -110,7 +110,24 @@ def apply(x, report=False):
     ws = x.find('<Item class="Workspace"')
     we = studio.item_end(x, ws)
     tree = ET.fromstring(x[ws:we])
+    total_fixed, total_hidden, first = 0, 0, None
+    for rnd, amount in enumerate((LIFT, 0.03, 0.05, 0.07, 0.025, 0.09, 0.035, 0.11)):  # repeat until nothing coincides
+        items, pairs = scan(tree)
+        if first is None:
+            first = len(pairs)
+            if report:
+                _report(items, pairs)
+        if not pairs:
+            break
+        f, h = _fix(items, pairs, amount)
+        total_fixed += f
+        total_hidden += h
     items, pairs = scan(tree)
+    print(f"zfight: {first} coplanar overlaps -> {len(pairs)} left, {total_fixed} parts moved, {total_hidden} duplicates hidden")
+    return x[:ws] + ET.tostring(tree, encoding="unicode") + x[we:]
+
+
+def _fix(items, pairs, amount):
     moved, hidden = set(), 0
     for ia, fa, ib, fb, ov in pairs:
         # the smaller face is the decoration: move its part along the shared normal (off the bigger surface)
@@ -124,17 +141,19 @@ def apply(x, report=False):
             t.text = "1"
             hidden += 1
         else:
-            lift(items[small], f[0], LIFT)
+            lift(items[small], f[0], amount)
         moved.add(small)
-    if report:
+    return len(moved), hidden
+
+
+def _report(items, pairs):
+    if True:
         names = defaultdict(int)
         for ia, fa, ib, fb, ov in pairs:
             na, nb = prop(items[ia], "Name"), prop(items[ib], "Name")
             names[(na.text if na is not None else "?", nb.text if nb is not None else "?")] += 1
         for (a, b), k in sorted(names.items(), key=lambda kv: -kv[1])[:40]:
             print(f"{k:5d}  {a}  |  {b}")
-    print(f"zfight: {len(pairs)} coplanar overlaps, {len(moved)} parts fixed ({hidden} duplicates hidden)")
-    return x[:ws] + ET.tostring(tree, encoding="unicode") + x[we:]
 
 
 if __name__ == "__main__":
