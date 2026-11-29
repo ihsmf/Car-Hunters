@@ -20,7 +20,10 @@ import landscape  # noqa: E402
 MESHES += [f[2] for f in landscape.FAMILIES]
 THEME_PARTS = ("Wall", "Backdrop", "Ceiling", "Hero", "Mid", "Rail", "Hang")  # blender/themes.py kits
 MESHES += sorted(f[:-5] for f in os.listdir(MESH_DIR) if f.endswith(".luau") and f.startswith(THEME_PARTS + ("Plaza", "Club", "AuraRing", "Ceil_", "Zone_")) and f[:-5] not in MESHES)
-NEW = {"CameraDirector": ("LocalScript", "UI"), "RevealScenes": ("ModuleScript", "HeavenlyBreak"), "ShotAura": ("ModuleScript", "StrikeFX")}  # scripts we add: class, inserted next to this existing script
+NEW = {"CameraDirector": ("LocalScript", "UI"), "RevealScenes": ("ModuleScript", "HeavenlyBreak"), "ShotAura": ("ModuleScript", "StrikeFX"),
+       # ball-drop scenes per table: shared beats + the 74 scenes (next to RevealScenes)
+       "RevealKit": ("ModuleScript", "RevealScenes"), "RevealTables1": ("ModuleScript", "RevealScenes"),
+       "RevealTables2": ("ModuleScript", "RevealScenes"), "RevealTables3": ("ModuleScript", "RevealScenes")}  # scripts we add: class, inserted next to this existing script
 
 
 def item_re(name):  # one script Item by its (unique) Name; group 2 = the Source payload

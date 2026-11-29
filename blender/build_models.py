@@ -1498,9 +1498,12 @@ def main():
         import ceilings, zones
         only = {int(a) for a in sys.argv if a.isdigit()} or None
         sets = (ceilings.kit(only) if "ceilings" in sys.argv else []) + (zones.kit(only) if "zones" in sys.argv else [])
+    elif "reveals" in sys.argv:  # ball-drop scene props (blender/reveal_props*.py), optional table numbers
+        import reveal_props
+        sets = reveal_props.kit({int(a) for a in sys.argv if a.isdigit()} or None)
     elif "finale" in sys.argv or "hall" in sys.argv or "land" in sys.argv:
         sets = FINALE if "finale" in sys.argv else HALL if "hall" in sys.argv else LAND
-    if "theme" in sys.argv or "plaza" in sys.argv or "club" in sys.argv or "balls" in sys.argv or "ceilings" in sys.argv or "zones" in sys.argv or "finale" in sys.argv or "hall" in sys.argv or "land" in sys.argv:  # only these sets, next to the existing meshes
+    if "theme" in sys.argv or "plaza" in sys.argv or "club" in sys.argv or "balls" in sys.argv or "ceilings" in sys.argv or "zones" in sys.argv or "reveals" in sys.argv or "finale" in sys.argv or "hall" in sys.argv or "land" in sys.argv:  # only these sets, next to the existing meshes
         for name, fn in sets:
             reset()
             fn()

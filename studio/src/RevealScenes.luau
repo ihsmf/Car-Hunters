@@ -18,6 +18,27 @@ local function seg(t, a, b) return math.clamp((t - a) / (b - a), 0, 1) end
 
 local M = {}
 
+-- per-table scenes (RevealTables1..3 + RevealKit); the 16 theme scenes below stay as the fallback
+local Kit = require(script.Parent:WaitForChild("RevealKit"))
+local TABLES = {}
+for _, name in { "RevealTables1", "RevealTables2", "RevealTables3" } do
+	local mod = script.Parent:FindFirstChild(name)
+	local ok, t = pcall(function() return mod and require(mod) end)
+	if ok and t then for n, fn in t do TABLES[n] = fn end elseif not ok then warn("Reveal tables:", name, t) end
+end
+local readyTables
+local function propsReady(section) -- the table's Blender props were uploaded and baked into MeshAssets
+	if not readyTables then
+		readyTables = {}
+		local assets = RS:FindFirstChild("MeshAssets")
+		for _, m in assets and assets:GetChildren() or {} do
+			local n = tonumber(string.match(m.Name, "^Rv_t(%d+)_"))
+			if n then readyTables[n] = true end
+		end
+	end
+	return readyTables[section] == true
+end
+
 -- theme of a table name (same keywords as tools/hall.py)
 local KITS = {
 	{ { "new year" }, "NewYear" }, { { "apple", "orchard", "acorn", "maple", "grove", "blossom" }, "Orchard" },
@@ -531,7 +552,23 @@ function M.Play(it, ctx)
 	local cam = workspace.CurrentCamera
 	local prevType = cam.CameraType
 	return withLighting(SKY[theme] or {}, function(restore)
-		local step = SCENES[theme](S, it, k, col)
+		local step
+		local custom = TABLES[section]
+		if custom and propsReady(section) then
+			local ok, res = pcall(custom, S, it, k, col, Kit)
+			if ok and res then
+				step = res
+				for key, v in S.sky or {} do
+					if table.find(LIGHT_KEYS, key) then Lighting[key] = v end
+				end
+			else
+				warn("Reveal scene", section, res)
+				for _, c in S.folder:GetChildren() do if c ~= S.prize and c ~= aura then c:Destroy() end end
+				S.prize:ScaleTo(1)
+				S.bits, S.hit = nil, nil
+			end
+		end
+		step = step or SCENES[theme](S, it, k, col)
         -- Each habitat gets its own silhouette, accent color and orbit.
         local looks = {
             Orchard={"Ball",8,.25}, Candy={"Ball",12,.46}, Reef={"Ball",9,-.42},
@@ -560,6 +597,7 @@ function M.Play(it, ctx)
 			last = now
 			local u = math.min(1, (now - t0) / duration)
 			local eye, at = step(u, dt)
+			Kit.tick(S, dt)
             local reveal = smooth(seg(u,.45,.82))
             local focus = S.prize:GetPivot().Position
             radiance.Position = focus

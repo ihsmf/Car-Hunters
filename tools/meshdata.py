@@ -16,7 +16,7 @@ def modules(x):
     return out
 
 
-DISK_ONLY = ("Ball_",)  # meshes uploaded from src/shared/Meshes without being stored in the place (300 balls)
+DISK_ONLY = ("Ball_", "Rv_")  # meshes uploaded from src/shared/Meshes without being stored in the place (balls, reveal props)
 
 
 def disk_modules(prefixes=DISK_ONLY):

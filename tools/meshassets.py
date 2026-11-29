@@ -194,7 +194,7 @@ def main():
             print("FAILED", label, e, flush=True)
             return
         r = [init[i] / size[i] for i in range(3)]
-        if max(r) / min(r) > 1.05 and min(size) > 0.05:
+        if min(r) > 0 and max(r) / min(r) > 1.05 and min(size) > 0.05:
             print("WARNING axis/scale mismatch", label, size, init, flush=True)
         with lock:
             cache["meshIds"][h] = [mid, [round(k, 5) for k in init]]  # MeshId, InitialSize
