@@ -14,6 +14,7 @@ local C = require(RS.Shared.Config)
 local BallArt=require(RS.Shared.BallArt)
 local Showcase=require(RS.Shared.RewardShowcase)
 local StrikeFX=require(RS.Shared.StrikeFX)
+local ShotAura=require(RS.Shared.ShotAura)
 local MeshBuilder = require(RS.Shared.MeshBuilder)
 local CueFx = require(RS.Shared.CueFx)
 local ShotPose = require(RS.Shared.ShotPose)
@@ -431,6 +432,9 @@ local function windup(start, mine, payload, shot)
 	local power = math.clamp(payload.power or .4,0,1)
 	local accent = C.CueAuraColors[payload.dragon and 31 or payload.cue] or def.inlay
 	local drawEnergy = StrikeFX.Draw(prop,accent,C.CueScale,power,payload.cue)
+	-- signature shot: rune ring, energy pillar, the 15 rack spirits, the runway ignition (ShotAura)
+	local auraFx = ShotAura.Start({ start = start, dir = ShotPose.Dir, root = root, accent = accent, mine = mine, dist = payload.dist,
+		tier = payload.dragon and 0.6 or math.clamp(((payload.cue or 1) - 1) / math.max(1, #C.Cues - 1), 0, 1) })
 	local back, blend, charge = 0, 0, 0
 	local hidden = false
 	local started = false
@@ -442,6 +446,7 @@ local function windup(start, mine, payload, shot)
 	local function cleanup()
 		if conn then conn:Disconnect(); conn = nil end
 		if resetPose and char and char.Parent then resetPose() end
+		if not auraFx.released then auraFx.Stop() end
 		revealReal()
 		if appearance and not appearance.Parent then appearance:Destroy() end
 		prop:Destroy()
@@ -482,6 +487,13 @@ local function windup(start, mine, payload, shot)
 	while not shot.cancelled and workspace:GetServerTimeNow() < payload.impactAt do
 		local t = workspace:GetServerTimeNow() - payload.started
 		back, blend, charge = ShotPose.Timeline(t,W,power)
+		local u = math.clamp(t / W, 0, 1)
+		auraFx.Update(u)
+		if mine then -- time stops: the world drains of colour while the shot charges
+			local f = math.clamp(u / 0.2, 0, 1)
+			cc.Saturation = -0.6 * f * f * (3 - 2 * f)
+			cc.Contrast = 0.12 * f
+		end
 		started = t >= 0
 		if t >= approach then
 			if not hidden then
@@ -507,6 +519,13 @@ local function windup(start, mine, payload, shot)
 	place(1)
 	local tip = start - ShotPose.Dir * R
 	sfx("Hit")
+	auraFx.Release()
+	if mine then -- colour snaps back with the hit, a ring runs over the felt
+		cc.Saturation, cc.Contrast = 0.25, 0
+		tween(cc, 0.5, { Saturation = 0 })
+		shockwave(start - Vector3.new(0, 0.9, 0), accent, 18, 0.45)
+		hardShake(0.35)
+	end
 	StrikeFX.Contact(tip,ShotPose.Dir,accent,power,payload.cue)
 	burst(tip,WHITE,16,6)
 	burst(start,accent:Lerp(WHITE,.22),18+math.floor(power*18),12+power*6)

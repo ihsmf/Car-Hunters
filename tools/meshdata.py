@@ -16,6 +16,20 @@ def modules(x):
     return out
 
 
+DISK_ONLY = ("Ball_",)  # meshes uploaded from src/shared/Meshes without being stored in the place (300 balls)
+
+
+def disk_modules(prefixes=DISK_ONLY):
+    """{name: source} of mesh modules on disk (src/shared/Meshes) whose names start with one of the prefixes."""
+    import os
+    d = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "shared", "Meshes")
+    out = {}
+    for f in sorted(os.listdir(d)):
+        if f.endswith(".luau") and f.startswith(prefixes):
+            out[f[:-5]] = open(os.path.join(d, f), encoding="utf-8").read()
+    return out
+
+
 def parse(src):
     def arr(key):
         m = re.search(r"\b" + key + r"\s*=\s*\{([^{}]*)\}", src, re.S)

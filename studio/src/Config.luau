@@ -112,18 +112,19 @@ for r, v in R do
 end
 
 -- Variants rolled on every pull (like Big / Huge / Gold ... animals): 75 balls × 7 variants = 525 to collect
-C.Variants = { -- name, income multiplier, chance (1 in N, nil = default), size
+C.Variants = { -- name, income multiplier, chance (1 in N, nil = default), size; look flags are read by BallArt
 	{ name = "Normal", mult = 1, scale = 1 },
 	{ name = "Big", mult = 2, oneIn = 6, scale = 1.3 },
-	{ name = "Huge", mult = 5, oneIn = 30, scale = 1.7 },
-	{ name = "Gold", mult = 10, oneIn = 100, scale = 1, color = rgb(255, 200, 50), material = "Foil" },
-	{ name = "Diamond", mult = 25, oneIn = 400, scale = 1, color = rgb(150, 235, 255), material = "Glass" },
-	{ name = "Galaxy", mult = 60, oneIn = 1500, scale = 1.1, color = rgb(90, 40, 170), material = "ForceField" },
-	{ name = "Rainbow", mult = 150, oneIn = 6000, scale = 1.1, color = rgb(255, 120, 220), material = "SmoothPlastic" },
+	{ name = "Ultra Big", mult = 5, oneIn = 30, scale = 1.7 },
+	{ name = "Gold", mult = 10, oneIn = 100, scale = 1, color = rgb(255, 200, 50), material = "Foil", look = "Gold" },
+	{ name = "Diamond", mult = 25, oneIn = 400, scale = 1, color = rgb(150, 235, 255), material = "Glass", look = "Diamond" },
+	{ name = "Mega Aura", mult = 60, oneIn = 1500, scale = 1.1, color = rgb(150, 80, 255), look = "Aura" },
+	{ name = "Rainbow", mult = 150, oneIn = 6000, scale = 1.1, color = rgb(255, 120, 220), look = "Rainbow" },
+	{ name = "Larping", mult = 500, oneIn = 25000, scale = 1.2, color = rgb(70, 200, 90), look = "Larping" }, -- money flies around it
 }
-local maxWeights={.05,.08,.12,.15,.20,.22,.18}
+local maxWeights={.05,.08,.12,.15,.20,.22,.18,.04}
 C.LegacyDesignCount = 24
-C.DesignCount = 28
+C.DesignCount = 4 -- Blender balls v3: 4 designs per table (blender/balls.py)
 local animalNames = { "Cat", "Fox", "Owl", "Turtle" }
 C.MaxLuck=1e44
 function C.RollVariant(roll,luck) -- roll in [0, 1); rarest first
@@ -164,17 +165,89 @@ local designNames = {
 {"Saucer","Star","Orbit","Comet","Rocket","Dish","Moon","Satellite"},
 {"Crown","Gem","Key","Shield","Rose","Wing","Torch","Star"}
 }
+-- design names of the 4 Blender balls of every table (blender/balls.py MOTIFS, generated)
+C.BallNames = {
+	{"Apple", "Acorn", "Cherry", "Blossom"},
+	{"Wheel", "Rope", "Anchor", "Beacon"},
+	{"Wrapper", "Swirl", "Sprinkle", "Cream"},
+	{"Shell", "Coral", "Pearl", "Starfish"},
+	{"Cactus", "Sun", "Dune", "Agave"},
+	{"Crystal", "Snowcap", "Icicle", "Frost"},
+	{"Flame", "Magma", "Ember", "Horn"},
+	{"Lantern", "Bamboo", "Koi", "Bonsai"},
+	{"Ringed", "Moons", "Star", "Crater"},
+	{"Gear", "Hands", "Rivet", "Pendulum"},
+	{"Cloud", "Bolt", "Wings", "Kite"},
+	{"Lotus", "Dragonfly", "Lily", "Raindrop"},
+	{"Voxel", "Crown", "Grid", "Joystick"},
+	{"Ringed", "Moons", "Star", "Crater"},
+	{"Crown", "Jewel", "Laurel", "Orb"},
+	{"Apple", "Acorn", "Cherry", "Blossom"},
+	{"Lantern", "Bamboo", "Koi", "Bonsai"},
+	{"Wrapper", "Swirl", "Sprinkle", "Cream"},
+	{"Shell", "Coral", "Pearl", "Starfish"},
+	{"Cactus", "Sun", "Dune", "Agave"},
+	{"Gift", "Snowflake", "Star", "Bauble"},
+	{"Flame", "Magma", "Ember", "Horn"},
+	{"Lantern", "Bamboo", "Koi", "Bonsai"},
+	{"Ringed", "Moons", "Star", "Crater"},
+	{"Gear", "Hands", "Rivet", "Pendulum"},
+	{"Lotus", "Dragonfly", "Lily", "Raindrop"},
+	{"Lotus", "Dragonfly", "Lily", "Raindrop"},
+	{"Voxel", "Crown", "Grid", "Joystick"},
+	{"Ringed", "Moons", "Star", "Crater"},
+	{"Crown", "Jewel", "Laurel", "Orb"},
+	{"Apple", "Acorn", "Cherry", "Blossom"},
+	{"Gear", "Hands", "Rivet", "Pendulum"},
+	{"Wrapper", "Swirl", "Sprinkle", "Cream"},
+	{"Shell", "Coral", "Pearl", "Starfish"},
+	{"Cactus", "Sun", "Dune", "Agave"},
+	{"Crystal", "Snowcap", "Icicle", "Frost"},
+	{"Flame", "Magma", "Ember", "Horn"},
+	{"Lantern", "Bamboo", "Koi", "Bonsai"},
+	{"Ringed", "Moons", "Star", "Crater"},
+	{"Gear", "Hands", "Rivet", "Pendulum"},
+	{"Cloud", "Bolt", "Wings", "Kite"},
+	{"Lotus", "Dragonfly", "Lily", "Raindrop"},
+	{"Voxel", "Crown", "Grid", "Joystick"},
+	{"Ringed", "Moons", "Star", "Crater"},
+	{"Crown", "Jewel", "Laurel", "Orb"},
+	{"Apple", "Acorn", "Cherry", "Blossom"},
+	{"Cloud", "Bolt", "Wings", "Kite"},
+	{"Wrapper", "Swirl", "Sprinkle", "Cream"},
+	{"Shell", "Coral", "Pearl", "Starfish"},
+	{"Cactus", "Sun", "Dune", "Agave"},
+	{"Crystal", "Snowcap", "Icicle", "Frost"},
+	{"Flame", "Magma", "Ember", "Horn"},
+	{"Lantern", "Bamboo", "Koi", "Bonsai"},
+	{"Ringed", "Moons", "Star", "Crater"},
+	{"Gear", "Hands", "Rivet", "Pendulum"},
+	{"Cloud", "Bolt", "Wings", "Kite"},
+	{"Lantern", "Bamboo", "Koi", "Bonsai"},
+	{"Voxel", "Crown", "Grid", "Joystick"},
+	{"Ringed", "Moons", "Star", "Crater"},
+	{"Crown", "Jewel", "Laurel", "Orb"},
+	{"Apple", "Acorn", "Cherry", "Blossom"},
+	{"Shell", "Coral", "Pearl", "Starfish"},
+	{"Wrapper", "Swirl", "Sprinkle", "Cream"},
+	{"Shell", "Coral", "Pearl", "Starfish"},
+	{"Cactus", "Sun", "Dune", "Agave"},
+	{"Crystal", "Snowcap", "Icicle", "Frost"},
+	{"Flame", "Magma", "Ember", "Horn"},
+	{"Lantern", "Bamboo", "Koi", "Bonsai"},
+	{"Ringed", "Moons", "Star", "Crater"},
+	{"Ringed", "Moons", "Star", "Crater"},
+	{"Cloud", "Bolt", "Wings", "Kite"},
+	{"Lotus", "Dragonfly", "Lily", "Raindrop"},
+	{"Voxel", "Crown", "Grid", "Joystick"},
+	{"Ringed", "Moons", "Star", "Crater"},
+	{"Crown", "Jewel", "Laurel", "Orb"},
+}
 function C.DesignName(it)
  local section = it.section or it.id
- local d=it.design or 1
- if animalNames[d - C.LegacyDesignCount] then
-  return C.Tables[section][1] .. " " .. animalNames[d - C.LegacyDesignCount]
- end
- local family=(section-1)%#designNames+1
- local motif=designNames[family][(d-1)%8+1]
- if d>8 and family==4 and (d-1)%8<3 then motif=({"Nautilus","Glass Float","Coral Crown"})[(d-1)%8+1] end
- local style=d<=8 and "" or d<=16 and " Cameo" or " Reliquary"
- return C.Tables[section][1].." "..motif..style
+ local d = ((it.design or 1) - 1) % C.DesignCount + 1
+ local names = C.BallNames and C.BallNames[section]
+ return C.Tables[section][1] .. " " .. (names and names[d] or ("No." .. d))
 end
 function C.DiscoveryKey(it)
  return string.format("%d_%d_%d",it.section or it.id,it.design or 1,it.v or 1)

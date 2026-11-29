@@ -253,7 +253,38 @@ def bay_arch():
         sphere(0.45, (0.8, y0 + math.sin(a) * rise, -math.cos(a) * W / 2), M["Pink" if k % 2 else "Glow"], 10, 6)
 
 
+def aura_ring():
+    """Shot aura floor ring (ShotAura): radius 4.6, flat, origin at the floor centre. Gold rings, 15 numbered ball
+    sockets, neon rune ticks and a star; the Glow slot is recoloured to the cue colour at runtime."""
+    import os as _os
+    M = mats(Gold=GOLD, Glow=(255, 230, 140), Dark=INK, White=(250, 248, 240))
+    torus(9.2, 0.22, (0, 0.06, 0), M["Gold"])
+    torus(8.4, 0.08, (0, 0.06, 0), M["Glow"])
+    torus(6.0, 0.1, (0, 0.06, 0), M["Gold"])
+    torus(3.2, 0.08, (0, 0.06, 0), M["Glow"])
+    for k in range(30):  # rune ticks between the rings
+        a = k * math.pi / 15
+        o = box((0.12, 0.05, 0.7 if k % 2 else 0.4), (math.cos(a) * 3.6, 0.05, math.sin(a) * 3.6), M["Glow"], 0)
+        rot(o, ry=-math.degrees(a))
+    font = bpy.data.fonts.load(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "fonts", "LuckiestGuy.ttf"), check_existing=True)
+    for k in range(15):  # numbered sockets
+        a = k * 2 * math.pi / 15
+        cyl(0.66, 0.06, (math.cos(a) * 3.85, 0.08, math.sin(a) * 3.85), M["White"], verts=16)
+        bpy.ops.object.text_add()
+        t = bpy.context.object
+        t.data.body, t.data.font, t.data.size = str(k + 1), font, 0.36
+        t.data.extrude, t.data.align_x, t.data.align_y, t.data.resolution_u = 0.01, "CENTER", "CENTER", 2
+        t.data.materials.append(M["Dark"])
+        t.location = (math.cos(a) * 3.85, -math.sin(a) * 3.85, 0.12)
+        t.rotation_euler = (0, 0, a + math.pi / 2)
+    for k in range(8):  # star in the middle
+        a = k * math.pi / 4
+        o = box((0.1, 0.04, 2.4 if k % 2 == 0 else 1.5), (math.cos(a) * 0.9, 0.05, math.sin(a) * 0.9), M["Glow"], 0)
+        rot(o, ry=-math.degrees(a) + 90)
+
+
 def kit():
     return [("ClubCoffer", coffer), ("ClubChandelier", chandelier), ("ClubMarble", marble_walk), ("ClubStatue", statue),
             ("ClubColumn", neon_column), ("ClubLounge", lounge), ("ClubArcade", arcade), ("ClubPortal", portal),
-            ("ClubBaseRug", base_rug), ("ClubPendant", pendant), ("ClubBayArch", bay_arch)]
+            ("ClubBaseRug", base_rug), ("ClubPendant", pendant), ("ClubBayArch", bay_arch),
+            ("AuraRing", aura_ring)]

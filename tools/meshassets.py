@@ -166,6 +166,7 @@ def main():
     cache = json.load(open(CACHE)) if os.path.exists(CACHE) else {"meshIds": {}, "meshes": {}}
     x = open(PLACE, encoding="utf-8").read()
     mods = meshdata.modules(x)
+    mods.update(meshdata.disk_modules())  # the balls are uploaded from disk, not stored in the place
     only = set(sys.argv[2:])
     todo = []
     for name, src in sorted(mods.items()):

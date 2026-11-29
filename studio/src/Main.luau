@@ -104,6 +104,7 @@ local function sanitize(saved)
                 local sec,design,v=k:match("^(%d+)_(%d+)_(%d+)$")
                 if not sec then sec,v=k:match("^(%d+)_(%d+)$");design="1" end
                 local section,style,variant=ballOf(sec),tonumber(design),tonumber(v)
+                if style then style=(math.floor(style)-1)%C.DesignCount+1 end
                 if section and style and style>=1 and style<=C.DesignCount and C.Variants[variant] then
                     d.found[C.DiscoveryKey({section=section,design=style,v=variant})]=true
                 end
@@ -131,7 +132,7 @@ local function sanitize(saved)
 				local eq = it.eq == true and equipped < C.Spots(d)
 				if eq then equipped += 1 end
 				local v = math.floor(num(it.v, 1, #C.Variants, 1))
-				local entry={id=b,v=v,eq=eq,section=math.floor(num(it.section,1,N,b)),design=math.floor(num(it.design,1,C.DesignCount,1))}
+				local entry={id=b,v=v,eq=eq,section=math.floor(num(it.section,1,N,b)),design=(math.floor(num(it.design,1,1e6,1))-1)%C.DesignCount+1}
                 table.insert(d.inv,entry)
                 d.found[C.DiscoveryKey(entry)]=true
 			end
@@ -495,7 +496,8 @@ end
 local function drawDesign(d,section)
  local key=tostring(section)
  local deck=d.decks[key]
- if not deck or deck.used==C.DesignCount then
+ if deck and (type(deck.order)~="table" or #deck.order~=C.DesignCount) then deck=nil end -- old 28-design decks
+ if not deck or deck.used>=C.DesignCount then
   local last=deck and deck.order[deck.used]
   local order=table.create(C.DesignCount)
   for n=1,C.DesignCount do order[n]=n end

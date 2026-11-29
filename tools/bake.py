@@ -106,6 +106,7 @@ def apply(x):
         print("bake: no uploaded meshes yet (run tools/meshassets.py)")
         return x
     mods = meshdata.modules(x)
+    mods.update(meshdata.disk_modules())  # palettes of the disk-only meshes (balls)
     palettes = {n: dict(meshdata.parse(s)["palette"]) for n, s in mods.items() if n in ready}
     for n in ready:
         palettes.setdefault(n, {})  # textured models (blender/god.py) have no module in the place
