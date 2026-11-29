@@ -62,12 +62,23 @@ def P(rgb, metal=0.0, rough=0.25):
     return rgb, metal, rough
 
 
+THEME_COLS = {  # (Band, Accent, Glow) per world: contrasting colours so the ornaments read at a glance
+    "Orchard": ((255, 255, 245), (60, 150, 50), (230, 40, 50)), "Candy": ((255, 255, 255), (255, 90, 170), (120, 230, 255)),
+    "Reef": ((255, 240, 225), (255, 110, 90), (90, 230, 230)), "Desert": ((255, 236, 190), (60, 140, 70), (255, 170, 40)),
+    "Ice": ((240, 252, 255), (120, 200, 255), (170, 240, 255)), "Fire": ((40, 26, 26), (60, 30, 30), (255, 120, 20)),
+    "Zen": ((255, 245, 225), (190, 40, 40), (255, 190, 80)), "Space": ((235, 235, 255), (90, 70, 170), (160, 230, 255)),
+    "Clock": ((245, 230, 200), (110, 70, 40), (255, 210, 120)), "Garden": ((255, 230, 245), (60, 170, 90), (130, 220, 255)),
+    "Pixel": ((30, 20, 50), (255, 60, 200), (60, 255, 230)), "Sky": ((255, 255, 255), (120, 170, 255), (255, 240, 90)),
+    "Royal": ((255, 245, 230), (130, 20, 60), (90, 160, 255)), "Harbour": ((245, 235, 215), (120, 80, 45), (255, 220, 110)),
+    "Club": ((255, 255, 250), (30, 110, 60), (255, 255, 255)), "NewYear": ((255, 255, 255), (210, 30, 50), (255, 215, 80)),
+}
+THEME = ["Club"]
+
+
 def palette(col):
-    """Slot colours from the table colour: Body = table colour, Band/Accent derived, Spot white, Trim gold."""
-    r, g, b = col
-    light = tuple(min(255, int(c * 0.55 + 255 * 0.45)) for c in col)
-    dark = tuple(int(c * 0.45) for c in col)
-    return {"Body": col, "Band": light, "Spot": (250, 248, 240), "Trim": (255, 200, 70), "Accent": dark, "Glow": light}
+    """Body = the table's rarity colour, Band/Accent/Glow from the world, Spot ivory, Trim gold."""
+    band, accent, glow = THEME_COLS[THEME[0]]
+    return {"Body": col, "Band": band, "Spot": (252, 250, 242), "Trim": (255, 196, 60), "Accent": accent, "Glow": glow}
 
 
 TAG = [""]  # sheet renders give every ball its own materials (the exported meshes need the plain slot names)
@@ -459,25 +470,37 @@ WORLD = {"Orchard": orchard, "Candy": candy, "Reef": reef, "Desert": desert, "Ic
 
 def tier_extras(M, tier, k):
     if tier >= 1:  # gilt band + gems
-        ring(1.05, 0.035, -0.3 if k % 2 else 0.3, M["Trim"])
-        for a in range(4):
-            sphere(0.07, on_sphere(a * math.pi / 2 + 0.4, -0.3 if k % 2 else 0.3, 0.53), M["Glow"], 6, 4)
+        y = -0.32 if k % 2 else 0.32
+        ring(2 * math.sqrt(0.25 - y * y) + 0.06, 0.06, y, M["Trim"])
+        for a in range(6):
+            sphere(0.1, on_sphere(a * math.pi / 3 + 0.4, y * 2.1, 0.52), M["Glow"], 8, 4)
     if tier >= 2:  # small crown points
         for a in range(8):
             th = a * math.pi / 4
-            spike(on_sphere(th, 1.05, 0.5), (math.cos(th) * 0.25, 1, math.sin(th) * 0.25), 0.12, 0.03, M["Trim"], 4)
+            spike(on_sphere(th, 1.0, 0.5), (math.cos(th) * 0.3, 1, math.sin(th) * 0.3), 0.2, 0.05, M["Trim"], 4)
+            sphere(0.06, on_sphere(th, 1.0, 0.5), M["Glow"], 6, 4)
     if tier >= 3:  # halo + orbit ring + glowing core
-        ring(0.7, 0.03, 0.95, M["Glow"])
-        o = ring(1.7, 0.02, 0, M["Trim"])
-        o.rotation_euler = (0.5, 0, 0.3)
-        sphere(0.12, (0.85, 0.2, 0), M["Glow"], 8, 6)
+        ring(0.8, 0.05, 0.98, M["Glow"])
+        o = ring(1.75, 0.035, 0, M["Trim"])
+        o.rotation_euler = (0.45, 0, 0.3)
+        for a in (0.3, 2.4, 4.4):
+            sphere(0.14, (math.cos(a) * 0.86, math.sin(a) * 0.3, math.sin(a) * 0.82), M["Glow"], 10, 6)
 
 
 def ball(num, col, theme, k, tier):
+    THEME[0] = theme
     M = mats(col)
     sphere(1.0, (0, 0, 0), M["Body"], 48, 24)
+    if k % 2 == 1 and not (theme == "Club" and k == 0):  # striped designs: a wide ivory band
+        cyl(1.004, 0.22, (0, 0, 0), M["Accent"], verts=48)
+        for y in (-0.115, 0.115):
+            ring(2 * math.sqrt(0.25 - y * y) + 0.012, 0.025, y, M["Trim"])
     if not (theme == "Clock" and k == 1) and not (theme == "Sky" and k == 1) and not (theme == "Harbour" and k == 2) and not (theme == "NewYear" and k == 1):
-        cyl(0.42, 0.04, (0, 0, -0.49), M["Spot"], axis="Z", verts=32)  # number disc on the front
+        cyl(0.44, 0.05, (0, 0, -0.49), M["Spot"], axis="Z", verts=32)  # number disc on the front, gold rimmed
+        o = torus(0.46, 0.03, (0, 0, -0.505), M["Trim"])
+        o.rotation_euler = (0, 0, 0)
+        o.rotation_mode = "XYZ"
+        o.rotation_euler[0] = math.pi / 2
         t = text3d(str(num), (0, 0, -0.515), 0.26 if num < 10 else 0.2, M["Accent"], 0.02, 0.004, facing="Z")
         bpy.ops.object.select_all(action="DESELECT")
         t.select_set(True)
@@ -520,15 +543,15 @@ def _scene(objs_fn, cols, n, cell, out, res):
         objs_fn(i)
         x, z = (i % cols) * cell, -(i // cols) * cell
         for o in set(bpy.data.objects) - before:
-            o.location = (o.location[0] + x, o.location[1], o.location[2] + z)
+            o.location = (o.location[0] - x, o.location[1], o.location[2] + z)
     w = bpy.data.worlds.new("w")
     sc.world = w
     w.use_nodes = True
     w.node_tree.nodes["Background"].inputs[0].default_value = (0.16, 0.1, 0.3, 1)
     w.node_tree.nodes["Background"].inputs[1].default_value = 1.0
     rows = (n + cols - 1) // cols
-    cx, cz = (cols - 1) * cell / 2, -(rows - 1) * cell / 2
-    for loc, e in (((cx + 8, -30, cz + 20), 60000), ((cx - 20, -25, cz + 5), 25000)):
+    cx, cz = -(cols - 1) * cell / 2, -(rows - 1) * cell / 2
+    for loc, e in (((cx + 8, 30, cz + 20), 16000), ((cx - 20, 25, cz + 5), 7000), ((cx, -30, cz + 10), 6000)):
         l = bpy.data.objects.new("L", bpy.data.lights.new("L", "AREA"))
         l.data.energy, l.data.size = e, 30
         l.location = loc
@@ -538,9 +561,9 @@ def _scene(objs_fn, cols, n, cell, out, res):
     sc.collection.objects.link(cam)
     sc.camera = cam
     cam.data.type = "ORTHO"
-    cam.data.ortho_scale = max(cols, rows * res[0] / res[1]) * cell
-    cam.location = (cx, -40, cz)
-    cam.rotation_euler = (math.pi / 2, 0, 0)
+    cam.data.ortho_scale = max(cols, rows * res[0] / res[1]) * cell * 1.1
+    cam.location = (cx, 40, cz + 14.6)
+    cam.rotation_euler = (math.radians(70), 0, math.pi)
     sc.render.engine = "CYCLES"
     sc.cycles.samples = 24
     sc.cycles.use_denoising = True
@@ -559,7 +582,7 @@ if __name__ == "__main__":
             tb = tables()
             for t in (1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 2, 21, 75, 60, 40, 25):
                 th = "NewYear" if t == 21 else theme_of(tb[t - 1][0])
-                if th not in seen:
+                if th not in seen or t in (40, 60, 75):
                     seen.add(th)
                     picks.append(t)
             kits = [all_[(t - 1) * 4 + k] for t in sorted(picks) for k in range(4)]
