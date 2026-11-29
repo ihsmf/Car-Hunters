@@ -178,6 +178,24 @@ function A.Start(o)
 	local coreHalo = part(folder, V(1, 1, 1), accent, Enum.PartType.Ball, Enum.Material.ForceField)
 	coreHalo.Transparency = 1
 
+	-- domain: a vast translucent force-field dome swallows the table while the storm rages
+	local domain = part(folder, V(1, 1, 1), accent, Enum.PartType.Ball, Enum.Material.ForceField)
+	domain.Transparency = 1
+	-- spirals: helix streams of light winding up from the ring into the cue tip
+	local spirals = {}
+	for i = 1, (lite and 2 or 3) do
+		local segs = {}
+		for j = 1, 12 do segs[j] = part(folder, V(0.1, 0.1, 1), j % 3 == 0 and WHITE or hot) end
+		spirals[i] = segs
+	end
+	-- heartbeat ripples running out over the floor
+	local ripples = {}
+	for i = 1, 3 do
+		local r = part(folder, V(0.12, 1, 1), accent, Enum.PartType.Cylinder)
+		r.Transparency = 1
+		ripples[i] = r
+	end
+
 	local last = os.clock()
 	local suck = {} -- where each piece was when the implosion began
 	function S.Update(u) -- u = 0..1 over the windup
@@ -267,6 +285,30 @@ function A.Start(o)
 			s.p.Transparency = implode > 0.97 and 1 or 1 - 0.9 * appear
 		end
 
+		-- domain dome, light spirals, heartbeat ripples
+		local dom = storm * (1 - implode)
+		domain.Size = V(1, 1, 1) * (6 + (lite and 40 or 56) * dom)
+		domain.CFrame = CFrame.new(feet) * CFrame.Angles(0, t * 0.6, 0)
+		domain.Transparency = 1 - 0.5 * dom
+		local sp = smooth(seg(u, 0.22, 0.48)) * (1 - implode)
+		for i, segs in spirals do
+			local prev
+			for j, p in segs do
+				local f = (j - 1) / (#segs - 1)
+				local a = t * 5 + i * 2.09 + f * 7
+				local r = 4.4 * (1 - f) + 0.3
+				local pos = feet:Lerp(tip, f) + V(math.cos(a) * r, 0, math.sin(a) * r)
+				if prev and sp > 0 then beam(p, prev, pos, 0.16 + 0.1 * storm, 1 - 0.9 * sp) else p.Transparency = 1 end
+				prev = pos
+			end
+		end
+		for i, r in ripples do
+			local ph = (t / 0.7 + i / 3) % 1
+			r.Size = V(0.12, 2 + 30 * ph, 2 + 30 * ph)
+			r.CFrame = CFrame.new(V(feet.X, floorY + 0.03, feet.Z)) * CFrame.Angles(0, 0, math.pi / 2)
+			r.Transparency = 1 - 0.55 * (1 - ph) * gather * live
+		end
+
 		-- the core: a sun growing on the cue tip
 		local grow = smooth(seg(u, 0.62, 0.95))
 		core.Size = V(1, 1, 1) * (0.2 + (1.2 + 0.8 * k) * grow) * (1 + 0.12 * math.sin(t * 40) * grow)
@@ -292,6 +334,10 @@ function A.Start(o)
 		sparks.Shape = Enum.ParticleEmitterShape.Sphere
 		sparks:Emit(lite and 30 or 80)
 		for _, segs in bolts do for _, p in segs do p.Transparency = 1 end end
+		for _, segs in spirals do for _, p in segs do p.Transparency = 1 end end
+		for _, r in ripples do r.Transparency = 1 end
+		domain.Transparency = 0.4
+		TweenService:Create(domain, TweenInfo.new(0.35, Enum.EasingStyle.Quart), { Size = V(110, 110, 110), Transparency = 1 }):Play()
 		local blast = part(folder, V(1, 1, 1), hot, Enum.PartType.Ball)
 		blast.CFrame = CFrame.new(tip)
 		TweenService:Create(blast, TweenInfo.new(0.35, Enum.EasingStyle.Quart), { Size = V(16, 16, 16), Transparency = 1 }):Play()

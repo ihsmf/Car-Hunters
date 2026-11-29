@@ -654,3 +654,24 @@ def pendulum(piece):
     box((1, 6.4, 1), (0, 18.2, -2), M["Dark"], 0.1)
     for x in (-6, 6):
         cog((x, 21.6, -1.0), 2.2, 10, 0.25, M["Brass"], axis="Z")
+
+
+# 0 Horizon ring shared by every ball-drop scene: far mountains (snow caps) and nearer rolling hills, recoloured per
+# sky in Luau (slots Far / Near / Snow); radius ~330 / ~230 around the stage, the fog blends them into the sky.
+@prop(0, "Horizon")
+def horizon(piece):
+    M = mats(Far=(90, 100, 140), Near=(70, 110, 90), Snow=(240, 245, 255))
+    rnd = random.Random(7)
+    for k in range(44):
+        a = k * 2 * math.pi / 44 + rnd.uniform(-0.04, 0.04)
+        r = rnd.uniform(310, 350)
+        h = rnd.uniform(45, 120)
+        w = rnd.uniform(45, 80)
+        x, z = math.cos(a) * r, math.sin(a) * r
+        cone((x, -2, z), (0, 1, 0), h, w, 2, M["Far"], 7)
+        if h > 85:
+            cone((x, -2 + h * 0.72, z), (0, 1, 0), h * 0.28 + 1, w * 0.3, 1.6, M["Snow"], 7)
+    for k in range(36):
+        a = k * 2 * math.pi / 36 + rnd.uniform(-0.05, 0.05)
+        r = rnd.uniform(220, 250)
+        sphere(rnd.uniform(60, 100), (math.cos(a) * r, -8, math.sin(a) * r), M["Near"], 14, 8, (1, rnd.uniform(0.3, 0.5), 1))

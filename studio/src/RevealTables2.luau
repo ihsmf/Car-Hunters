@@ -103,8 +103,8 @@ end
 T[29] = function(S, it, k, col, K)
 	K.sky(S, { ClockTime = 22, Brightness = 1, Ambient = rgb(90, 120, 110) })
 	K.ground(S, rgb(200, 190, 150), Enum.Material.Sand)
-	local sea = K.water(S, 0.1, 140, rgb(30, 70, 100), 0.1)
-	sea.CFrame = sea.CFrame + V(0, 0, -70)
+	local sea = K.water(S, 0.1, 700, rgb(30, 70, 100), 0.1)
+	sea.CFrame = sea.CFrame + V(0, 0, -362)
 	local ufo = K.prop(S, "Rv_t29_Ufo")
 	local beam = S.part(V(1, 1, 1), CFrame.new(S.O), rgb(120, 255, 150), Enum.Material.Neon, Enum.PartType.Cylinder)
 	beam.Transparency = 1
@@ -589,7 +589,7 @@ end
 -- 47 Sail Loft: the ship rolls in a gust, the sail rips down the middle and the ball drops from the crow's nest
 T[47] = function(S, it, k, col, K)
 	K.sky(S, { ClockTime = 15, Brightness = 2.3 })
-	K.water(S, 0, 160, rgb(40, 130, 190), 0.1)
+	K.water(S, 0, 700, rgb(40, 130, 190), 0.1)
 	local ship, sa, sb = K.prop(S, "Rv_t47_Ship"), K.prop(S, "Rv_t47_SailA"), K.prop(S, "Rv_t47_SailB")
 	K.fx(S, V(10, 0.5, 0), V(1, 1, 8), "splash", WHITE, rgb(180, 230, 255), 20)
 	return function(u)

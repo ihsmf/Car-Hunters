@@ -407,8 +407,8 @@ end
 -- 17 Lantern Wharf: a lantern boat drifts to the pier at dusk; the paper lantern folds open around the ball
 T[17] = function(S, it, k, col, K)
 	K.sky(S, { ClockTime = 19.5, Brightness = 0.9, Ambient = rgb(120, 90, 110) })
-	K.ground(S, rgb(70, 60, 60), Enum.Material.Slate, 90, -1)
-	K.water(S, 0, 90, rgb(40, 80, 120), 0.15)
+	K.ground(S, rgb(70, 60, 60), Enum.Material.Slate, 700, -1)
+	K.water(S, 0, 700, rgb(40, 80, 120), 0.15)
 	K.prop(S, "Rv_t17_Pier")
 	local boat, la, lb = K.prop(S, "Rv_t17_Boat"), K.prop(S, "Rv_t17_LanternA"), K.prop(S, "Rv_t17_LanternB")
 	K.fx(S, V(0, 3, -6), V(30, 4, 20), "glow", rgb(255, 210, 120), rgb(255, 150, 80), 10, { Size = NumberSequence.new(0.4, 0) })
@@ -452,8 +452,8 @@ end
 -- 19 Pearl Lagoon: a craggy oyster rides up out of the lagoon on a swelling wave and cracks open
 T[19] = function(S, it, k, col, K)
 	K.sky(S, { ClockTime = 12, Brightness = 2.4 })
-	K.ground(S, rgb(230, 215, 170), Enum.Material.Sand, 90, -3)
-	local sea = K.water(S, 0, 90, rgb(40, 170, 190), 0.2)
+	K.ground(S, rgb(230, 215, 170), Enum.Material.Sand, 700, -3)
+	local sea = K.water(S, 0, 700, rgb(40, 170, 190), 0.2)
 	local swell = S.ball(10, S.O + V(0, -6, 0), rgb(60, 190, 210), Enum.Material.Glass)
 	swell.Transparency = 0.3
 	local top, bot = K.prop(S, "Rv_t19_Top"), K.prop(S, "Rv_t19_Bot")

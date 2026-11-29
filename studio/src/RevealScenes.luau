@@ -65,7 +65,7 @@ function M.ThemeOf(section)
 end
 
 -- ===== stage helpers =====
-local LIGHT_KEYS = { "ClockTime", "Brightness", "Ambient", "OutdoorAmbient", "ExposureCompensation", "FogEnd", "FogColor" }
+local LIGHT_KEYS = { "ClockTime", "Brightness", "Ambient", "OutdoorAmbient", "ExposureCompensation", "FogStart", "FogEnd", "FogColor" }
 local function stage(origin)
 	local S = { O = origin, folder = Instance.new("Folder") }
 	S.folder.Name = "RevealScene"
@@ -100,7 +100,7 @@ local function stage(origin)
 	return S
 end
 
-local function withLighting(props, fn)
+local function withLighting(props, fn, cleanups)
 	local saved = {}
 	for _, k in LIGHT_KEYS do saved[k] = Lighting[k] end
 	local atmo = Lighting:FindFirstChildOfClass("Atmosphere")
@@ -113,6 +113,7 @@ local function withLighting(props, fn)
 		restored = true
 		for k, v in saved do Lighting[k] = v end
 		if atmo then atmo.Density = dens end
+		for _, undo in cleanups or {} do pcall(undo) end
 	end
 	local ok, err = pcall(fn, restore)
 	restore()
@@ -531,7 +532,7 @@ function M.Play(it, ctx)
 	local theme = M.ThemeOf(section)
 	if section == 21 then theme = "NewYear" end
 	local k = math.clamp(((it.id or 1) - 1) / (#C.Rarities - 1), 0, 1) -- rarity: longer and bigger
-	local duration = _G.ShortOnly and 3.25 or 5.8 + 2.4 * k
+	local duration = _G.ShortOnly and 4.2 or 7.4 + 3 * k -- a little slower than before (was 3.25 / 5.8 + 2.4k)
 	local col = C.Rarities[C.Balls[it.id].rarity][2]
 	local S = stage(V(9000, 500, 0))
  if ctx.stage then ctx.stage(S.folder) end
@@ -551,6 +552,7 @@ function M.Play(it, ctx)
 	end
 	local cam = workspace.CurrentCamera
 	local prevType = cam.CameraType
+	local cleanups = {}
 	return withLighting(SKY[theme] or {}, function(restore)
 		local step
 		local custom = TABLES[section]
@@ -558,6 +560,9 @@ function M.Play(it, ctx)
 			local ok, res = pcall(custom, S, it, k, col, Kit)
 			if ok and res then
 				step = res
+				local fog = {}
+				table.insert(cleanups, Kit.applySky(S, Kit.SKYMAP[section], fog))
+				for key, v in fog do Lighting[key] = v end
 				for key, v in S.sky or {} do
 					if table.find(LIGHT_KEYS, key) then Lighting[key] = v end
 				end
@@ -565,10 +570,17 @@ function M.Play(it, ctx)
 				warn("Reveal scene", section, res)
 				for _, c in S.folder:GetChildren() do if c ~= S.prize and c ~= aura then c:Destroy() end end
 				S.prize:ScaleTo(1)
+				Kit.prizeShow(S)
 				S.bits, S.hit = nil, nil
 			end
 		end
-		step = step or SCENES[theme](S, it, k, col)
+		if not step then
+			step = SCENES[theme](S, it, k, col)
+			local fog = {}
+			table.insert(cleanups, Kit.applySky(S, Kit.THEME_SKY[theme], fog))
+			for key, v in fog do Lighting[key] = v end
+			for key, v in SKY[theme] or {} do if key == "FogEnd" or key == "FogColor" then Lighting[key] = v end end
+		end
         -- Each habitat gets its own silhouette, accent color and orbit.
         local looks = {
             Orchard={"Ball",8,.25}, Candy={"Ball",12,.46}, Reef={"Ball",9,-.42},
@@ -625,7 +637,7 @@ function M.Play(it, ctx)
         if ctx.present then ctx.present(S.prize,restore) end
 		S.folder:Destroy()
 		cam.CameraType = prevType
-	end)
+	end, cleanups)
 end
 
 -- ===== the very last ball: the birth of a star =====

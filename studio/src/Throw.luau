@@ -459,21 +459,29 @@ local function windup(start, mine, payload, shot)
 		end)
 	end
 	if mine then
-		-- the camera circles the player while the aura builds, then dives behind the cue for the implosion
+		-- four shots blended smoothly: a low hero angle from the table up at the player, a wide orbit while the
+		-- aura builds, a dive behind the cue for the implosion, an extreme close-up on the tip for the hit
 		local mid=start-ShotPose.Dir*4.1
 		local a0=math.atan2(-3.1,side*8.8)
+		local function sm(x) x=math.clamp(x,0,1) return x*x*(3-2*x) end
 		camFn = function()
 			local t = math.clamp((workspace:GetServerTimeNow() - payload.started) / W,0,1)
-			local orbit=math.min(1,t/.66)
-			orbit=orbit*orbit*(3-2*orbit)
-			local a=a0-side*.85*orbit
-			local r=9.4-1.6*orbit
-			local eye1=mid+Vector3.new(math.cos(a)*r,4.6-1.2*orbit,math.sin(a)*r)
-			local f=math.clamp((t-.64)/.22,0,1)
-			local dive=f*f*(3-2*f)
-			local eye2=start+Vector3.new(side*3.75,1.43,-4.8)
-			cam.FieldOfView=60-8*orbit-12*dive
-			return CFrame.lookAt(eye1:Lerp(eye2,dive),(mid+Vector3.new(0,.6,0)):Lerp(start-ShotPose.Dir*.32,dive))
+			local h=sm(t/.24)
+			local heroEye=start+Vector3.new(side*(2.6-1.2*h),0.9+0.5*h,1.9+0.6*h)
+			local heroAt=mid+Vector3.new(0,2.2+0.3*h,0)
+			local o=sm((t-.2)/.42)
+			local a=a0-side*.85*o
+			local r=9.4-1.6*o
+			local orbitEye=mid+Vector3.new(math.cos(a)*r,4.6-1.2*o,math.sin(a)*r)
+			local orbitAt=mid+Vector3.new(0,.6,0)
+			local diveEye=start+Vector3.new(side*3.75,1.43,-4.8)
+			local diveAt=start-ShotPose.Dir*.32
+			local closeEye=start+Vector3.new(side*1.5,0.6,-2.3)
+			local w1,w2,w3=sm((t-.2)/.12),sm((t-.62)/.16),sm((t-.86)/.07)
+			local eye=heroEye:Lerp(orbitEye,w1):Lerp(diveEye,w2):Lerp(closeEye,w3)
+			local at=heroAt:Lerp(orbitAt,w1):Lerp(diveAt,w2):Lerp(start,w3)
+			cam.FieldOfView=(50+10*w1-12*w2-10*w3)*(1-0.06*math.sin(t*math.pi*8)*w1*(1-w2))
+			return CFrame.lookAt(eye,at)
 		end
 	end
 	local function place(release)
@@ -531,9 +539,12 @@ local function windup(start, mine, payload, shot)
 	local tip = start - ShotPose.Dir * R
 	sfx("Hit")
 	auraFx.Release()
-	if mine then -- colour snaps back with the hit (over-saturated for a moment), a double ring runs over the felt
-		cc.Saturation, cc.Contrast, cc.Brightness, cc.TintColor = 0.5, 0.1, 0.08, WHITE
-		tween(cc, 0.8, { Saturation = 0, Contrast = 0, Brightness = 0 })
+	if mine then -- impact frame (a flash of stark black-and-white), then the colour snaps back over-saturated
+		cc.Saturation, cc.Contrast, cc.Brightness, cc.TintColor = -1, 1.2, 0.15, WHITE
+		task.delay(0.08, function()
+			cc.Saturation, cc.Contrast, cc.Brightness = 0.5, 0.1, 0.08
+			tween(cc, 0.8, { Saturation = 0, Contrast = 0, Brightness = 0 })
+		end)
 		shockwave(start - Vector3.new(0, 0.9, 0), accent, 22, 0.45)
 		task.delay(0.1, function() shockwave(start - Vector3.new(0, 0.9, 0), WHITE, 34, 0.6) end)
 		hardShake(0.6)

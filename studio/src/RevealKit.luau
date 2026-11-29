@@ -47,6 +47,7 @@ function K.prop(S, name, scale, overrides)
 	local P = { part = m, cf = CFrame.identity, s = 1 }
 	local off0
 	if m then
+		if K.lite then m.CastShadow = false end -- phones: no prop shadows (60 FPS)
 		m.Parent = S.folder
 		off0 = base:ToObjectSpace(m.CFrame)
 		P.size0 = m.Size
@@ -74,11 +75,19 @@ function K.prop(S, name, scale, overrides)
 	function P.fade(t)
 		if m then m.Transparency = t end
 	end
+	local slots
 	function P.slot(slot, props) -- change only the colour pieces of one palette slot (e.g. glass, water)
 		if not m then return end
-		for _, p in { m, table.unpack(m:GetChildren()) } do
-			if p:IsA("BasePart") and p:GetAttribute("Slot") == slot then
-				for kk, v in props do p[kk] = v end
+		if not slots then
+			slots = {}
+			for _, p in { m, table.unpack(m:GetChildren()) } do
+				local sl = p:IsA("BasePart") and p:GetAttribute("Slot")
+				if sl then slots[sl] = slots[sl] or {}; table.insert(slots[sl], p) end
+			end
+		end
+		for _, p in slots[slot] or {} do
+			for kk, v in props do
+				if p[kk] ~= v then p[kk] = v end
 			end
 		end
 	end
@@ -87,18 +96,42 @@ function K.prop(S, name, scale, overrides)
 end
 
 -- ===== prize =====
+-- The ball model is only rescaled when the scale really changes (Model:ScaleTo is costly every frame), and while it
+-- is "not there yet" (tiny) its parts and particle emitters (rainbow shimmer, Larping banknotes) are hidden.
+local function setHidden(S, hidden)
+	if S.prizeHidden == hidden then return end
+	S.prizeHidden = hidden
+	for _, d in S.prize:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.LocalTransparencyModifier = hidden and 1 or 0
+		elseif d:IsA("ParticleEmitter") or d:IsA("Trail") or d:IsA("Beam") or d:IsA("Light") then
+			if d:GetAttribute("RevealWasOn") == nil then d:SetAttribute("RevealWasOn", d.Enabled) end
+			d.Enabled = (not hidden) and d:GetAttribute("RevealWasOn")
+			if hidden and d:IsA("ParticleEmitter") then d:Clear() end
+		end
+	end
+end
 function K.prize(S, pos, rot, scale)
 	S.prize:PivotTo(CFrame.new(S.O + pos) * (rot or CFrame.identity))
-	if scale then S.prize:ScaleTo(math.max(0.01, scale)) end
+	if scale then
+		scale = math.clamp(scale, 0.01, 1)
+		if not S.prizeScale or math.abs(scale - S.prizeScale) > 0.004 or (scale == 1 and S.prizeScale ~= 1) then
+			S.prizeScale = scale
+			S.prize:ScaleTo(scale)
+		end
+		setHidden(S, scale < 0.06)
+	end
 end
+function K.prizeShow(S) setHidden(S, false) end
 
 -- ===== simple parts and effects =====
 function K.ground(S, color, material, d, y)
-	return S.part(V(1, d or 90, d or 90), CFrame.new(S.O + V(0, (y or 0) - 0.5, 0)) * CFrame.Angles(0, 0, math.pi / 2), color, material or Enum.Material.Grass, Enum.PartType.Cylinder)
+	-- top face 0.05 below the given height, so prop floors lying exactly at y 0 never z-fight with it
+	return S.part(V(1, d or 700, d or 700), CFrame.new(S.O + V(0, (y or 0) - 0.55, 0)) * CFrame.Angles(0, 0, math.pi / 2), color, material or Enum.Material.Grass, Enum.PartType.Cylinder)
 end
 
 function K.water(S, y, d, color, transparency)
-	local p = S.part(V(0.4, d or 90, d or 90), CFrame.new(S.O + V(0, y or 0, 0)) * CFrame.Angles(0, 0, math.pi / 2), color or Color3.fromRGB(60, 150, 210), Enum.Material.Glass, Enum.PartType.Cylinder)
+	local p = S.part(V(0.4, d or 700, d or 700), CFrame.new(S.O + V(0, y or 0, 0)) * CFrame.Angles(0, 0, math.pi / 2), color or Color3.fromRGB(60, 150, 210), Enum.Material.Glass, Enum.PartType.Cylinder)
 	p.Transparency = transparency or 0.25
 	return p
 end
@@ -204,5 +237,85 @@ end
 
 -- lighting of the scene (merged over the theme's): only these keys are restored afterwards
 function K.sky(S, props) S.sky = props end
+
+-- ===== skyboxes (blender/skyboxes.py, ids from tools/skyboxes.json) + the horizon ring and a base ground =====
+local rgb = Color3.fromRGB
+K.SKIES = {
+	Day = { fog = rgb(190, 225, 255), ground = rgb(110, 165, 95), far = rgb(110, 130, 175), near = rgb(95, 150, 100), snow = rgb(245, 248, 255), mat = "Grass" },
+	Golden = { fog = rgb(255, 210, 160), ground = rgb(170, 150, 90), far = rgb(150, 120, 140), near = rgb(140, 130, 80), snow = rgb(255, 240, 220), mat = "Grass" },
+	Sunset = { fog = rgb(240, 150, 100), ground = rgb(110, 70, 60), far = rgb(120, 60, 90), near = rgb(90, 55, 60), snow = rgb(255, 200, 180), mat = "Slate" },
+	Dawn = { fog = rgb(250, 200, 200), ground = rgb(150, 140, 130), far = rgb(150, 130, 170), near = rgb(120, 120, 110), snow = rgb(255, 235, 240), mat = "Grass" },
+	Dusk = { fog = rgb(150, 90, 130), ground = rgb(60, 45, 70), far = rgb(60, 40, 80), near = rgb(45, 35, 55), snow = rgb(200, 170, 210), mat = "Slate" },
+	Night = { fog = rgb(30, 45, 85), ground = rgb(30, 35, 50), far = rgb(25, 30, 55), near = rgb(20, 28, 40), snow = rgb(150, 170, 210), mat = "Slate" },
+	Aurora = { fog = rgb(25, 55, 70), ground = rgb(200, 220, 235), far = rgb(20, 40, 55), near = rgb(25, 40, 45), snow = rgb(200, 230, 240), mat = "Snow" },
+	Nebula = { fog = rgb(30, 15, 55), ground = rgb(60, 55, 80), far = rgb(40, 25, 70), near = rgb(35, 30, 55), snow = rgb(150, 120, 220), mat = "Slate" },
+	Storm = { fog = rgb(110, 115, 130), ground = rgb(70, 80, 75), far = rgb(70, 75, 95), near = rgb(60, 70, 70), snow = rgb(200, 205, 215), mat = "Grass" },
+	Candy = { fog = rgb(230, 215, 235), ground = rgb(255, 200, 225), far = rgb(200, 160, 230), near = rgb(160, 230, 210), snow = rgb(255, 255, 255), mat = "SmoothPlastic" },
+	Synth = { fog = rgb(120, 20, 110), ground = rgb(25, 10, 45), far = rgb(60, 10, 80), near = rgb(40, 8, 60), snow = rgb(255, 80, 200), mat = "SmoothPlastic" },
+	Ember = { fog = rgb(120, 35, 20), ground = rgb(45, 30, 30), far = rgb(50, 20, 20), near = rgb(40, 25, 25), snow = rgb(255, 120, 40), mat = "Basalt" },
+	Arctic = { fog = rgb(225, 240, 255), ground = rgb(235, 245, 255), far = rgb(170, 200, 235), near = rgb(220, 235, 250), snow = rgb(255, 255, 255), mat = "Snow" },
+	Underwater = { fog = rgb(20, 90, 130), ground = rgb(200, 190, 150), far = rgb(30, 80, 110), near = rgb(40, 100, 110), snow = rgb(60, 140, 150), mat = "Sand" },
+	Desert = { fog = rgb(250, 220, 180), ground = rgb(225, 180, 120), far = rgb(200, 140, 100), near = rgb(215, 165, 110), snow = rgb(255, 235, 210), mat = "Sand" },
+	Royal = { fog = rgb(180, 110, 120), ground = rgb(90, 60, 80), far = rgb(90, 50, 90), near = rgb(70, 45, 70), snow = rgb(255, 210, 200), mat = "Slate" },
+}
+K.SKY_IDS = {} -- filled by tools/skyboxes.py output (see below)
+--SKY_IDS_BEGIN
+K.SKY_IDS.Arctic = { Bk = 130460103174474, Dn = 107924320811207, Ft = 123385370835013, Lf = 83269611172265, Rt = 91824854532129, Up = 121777696935857 }
+K.SKY_IDS.Aurora = { Bk = 135217094842515, Dn = 136683957404188, Ft = 74770635191178, Lf = 127003529878130, Rt = 125660528801176, Up = 113195051499184 }
+K.SKY_IDS.Candy = { Bk = 70751726315153, Dn = 118383594651670, Ft = 113676709094917, Lf = 88359328009242, Rt = 111749492527009, Up = 117147130447591 }
+K.SKY_IDS.Dawn = { Bk = 122572086992909, Dn = 95718884252132, Ft = 96687186576818, Lf = 82338172150360, Rt = 117823175012410, Up = 116189220653529 }
+K.SKY_IDS.Day = { Bk = 81063718448292, Dn = 133121818908409, Ft = 93460520432707, Lf = 106788626964409, Rt = 108045148793302, Up = 115915952154949 }
+K.SKY_IDS.Desert = { Bk = 74645970905443, Dn = 74166512082130, Ft = 95168198475347, Lf = 100479676587709, Rt = 74451480480840, Up = 116716059114659 }
+K.SKY_IDS.Dusk = { Bk = 122725156458831, Dn = 123776029045392, Ft = 133987008382217, Lf = 99428390406379, Rt = 96798112993336, Up = 126916762690476 }
+K.SKY_IDS.Ember = { Bk = 106460820043316, Dn = 74461170653750, Ft = 108845983447210, Lf = 79834566966882, Rt = 103517957032177, Up = 130183631374987 }
+K.SKY_IDS.Golden = { Bk = 131321886796888, Dn = 125606866393261, Ft = 77414074819449, Lf = 117194910904637, Rt = 133214080438465, Up = 117769704025130 }
+K.SKY_IDS.Nebula = { Bk = 83151998064052, Dn = 98114949831699, Ft = 71522938740872, Lf = 77907266876459, Rt = 92732757845622, Up = 117922051861892 }
+K.SKY_IDS.Night = { Bk = 137181520249916, Dn = 72906315203136, Ft = 99277395820218, Lf = 122414534824171, Rt = 99669887886852, Up = 82955568547252 }
+K.SKY_IDS.Royal = { Bk = 136133383004070, Dn = 99450311146918, Ft = 120134899040584, Lf = 108338482524715, Rt = 114051622118846, Up = 110154227569563 }
+K.SKY_IDS.Storm = { Bk = 99453863632915, Dn = 75683683583003, Ft = 119740165926967, Lf = 79305697729488, Rt = 113523600913812, Up = 76631395649764 }
+K.SKY_IDS.Sunset = { Bk = 109347094328544, Dn = 78711229952192, Ft = 115565049633173, Lf = 125579585990001, Rt = 132284777539497, Up = 120684848991482 }
+K.SKY_IDS.Synth = { Bk = 84218249923820, Dn = 106795678103793, Ft = 71284959548075, Lf = 84705226703637, Rt = 136732505951883, Up = 102041897058379 }
+K.SKY_IDS.Underwater = { Bk = 109069114612163, Dn = 129225370225669, Ft = 139233158330540, Lf = 109876159773096, Rt = 92541421390112, Up = 132638111739572 }
+--SKY_IDS_END
+K.SKYMAP = {
+	"Day", "Day", "Candy", "Underwater", "Desert", "Arctic", "Ember", "Sunset", "Night", "Golden",
+	"Day", "Day", "Synth", "Nebula", "Royal", "Golden", "Dusk", "Day", "Day", "Desert",
+	"Night", "Ember", "Dusk", "Night", "Golden", "Dawn", "Day", "Synth", "Night", "Royal",
+	"Golden", "Dawn", "Candy", "Underwater", "Desert", "Aurora", "Ember", "Sunset", "Night", "Golden",
+	"Storm", "Sunset", "Night", "Nebula", "Sunset", "Dawn", "Day", "Candy", "Underwater", "Desert",
+	"Aurora", "Ember", "Dawn", "Nebula", "Dusk", "Storm", "Night", "Synth", "Nebula", "Day",
+	"Golden", "Sunset", "Dusk", "Underwater", "Sunset", "Aurora", "Desert", "Dusk", "Dusk", "Nebula",
+	"Storm", "Day", "Night", "Nebula",
+}
+K.THEME_SKY = { Orchard = "Day", Candy = "Candy", Reef = "Underwater", Desert = "Desert", Ice = "Arctic", Fire = "Ember", Zen = "Dusk",
+	Space = "Nebula", Clock = "Golden", Garden = "Dawn", Pixel = "Synth", Sky = "Day", Royal = "Royal", Harbour = "Sunset", Club = "Night", NewYear = "Night" }
+
+-- Puts the sky up (and a horizon + far ground); returns the undo function. `lighting` gets the fog keys.
+function K.applySky(S, name, lighting)
+	local def = K.SKIES[name] or K.SKIES.Day
+	local ids = K.SKY_IDS[name]
+	local Lighting = game:GetService("Lighting")
+	local old = {}
+	for _, c in Lighting:GetChildren() do
+		if c:IsA("Sky") then old[#old + 1] = c; c.Parent = nil end
+	end
+	local sky
+	if ids then
+		sky = Instance.new("Sky")
+		for _, f in { "Bk", "Dn", "Ft", "Lf", "Rt", "Up" } do sky["Skybox" .. f] = "rbxassetid://" .. ids[f] end
+		sky.CelestialBodiesShown, sky.StarCount = false, 0
+		sky.Name = "RevealSky"
+		sky.Parent = Lighting
+	end
+	lighting.FogColor, lighting.FogStart, lighting.FogEnd = def.fog, 140, 520
+	local hz = K.prop(S, "Rv_t00_Horizon", 1, { Far = def.far, Near = def.near, Snow = def.snow })
+	if hz.part then hz.part.CastShadow = false end
+	local base = S.part(V(1, 1400, 1400), CFrame.new(S.O + V(0, -0.85, 0)) * CFrame.Angles(0, 0, math.pi / 2), def.ground, Enum.Material[def.mat], Enum.PartType.Cylinder)
+	base.CastShadow = false
+	return function()
+		if sky then sky:Destroy() end
+		for _, c in old do c.Parent = Lighting end
+	end
+end
 
 return K

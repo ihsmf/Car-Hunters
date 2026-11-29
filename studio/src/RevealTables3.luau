@@ -207,8 +207,8 @@ end
 -- 57 Lotus Lanterns: floating lotus lanterns drift together on the night lake; the great lotus rises and offers the ball
 T[57] = function(S, it, k, col, K)
 	K.sky(S, { ClockTime = 21, Brightness = 0.8, Ambient = rgb(110, 90, 140) })
-	K.ground(S, rgb(40, 40, 60), Enum.Material.Slate, 120, -2)
-	K.water(S, 0, 120, rgb(30, 40, 80), 0.1)
+	K.ground(S, rgb(40, 40, 60), Enum.Material.Slate, 700, -2)
+	K.water(S, 0, 700, rgb(30, 40, 80), 0.1)
 	local big = K.prop(S, "Rv_t57_Big")
 	local lanterns = {}
 	for i = 1, (K.lite and 7 or 12) do
