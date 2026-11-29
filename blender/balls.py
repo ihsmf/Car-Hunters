@@ -70,9 +70,12 @@ def palette(col):
     return {"Body": col, "Band": light, "Spot": (250, 248, 240), "Trim": (255, 200, 70), "Accent": dark, "Glow": light}
 
 
+TAG = [""]  # sheet renders give every ball its own materials (the exported meshes need the plain slot names)
+
+
 def mats(col):
     pal = palette(col)
-    return {k: mat(k, v, 0.85 if k == "Trim" else 0.0, 0.2 if k in ("Body", "Band") else 0.3) for k, v in pal.items()}
+    return {k: mat(TAG[0] + k, v, 0.85 if k == "Trim" else 0.0, 0.2 if k in ("Body", "Band") else 0.3) for k, v in pal.items()}
 
 
 # ---------- small shape helpers (unit ball, Roblox axes: y up, front = -Z for the number disc) ----------
@@ -550,8 +553,24 @@ def _scene(objs_fn, cols, n, cell, out, res):
 if __name__ == "__main__":
     a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
     if a and a[0] == "sheet":
-        t0, t1 = (int(a[2]), int(a[3])) if len(a) > 3 else (1, 75)
-        kits = kit()[(t0 - 1) * 4: t1 * 4]
-        _scene(lambda i: kits[i][1](), 20, len(kits), 1.9, a[1], (2000, int(2000 * ((len(kits) + 19) // 20) / 20)))
+        all_ = kit()
+        if len(a) > 2 and a[2] == "pick":  # one table of every world, spread over the tiers
+            seen, picks = set(), []
+            tb = tables()
+            for t in (1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 2, 21, 75, 60, 40, 25):
+                th = "NewYear" if t == 21 else theme_of(tb[t - 1][0])
+                if th not in seen:
+                    seen.add(th)
+                    picks.append(t)
+            kits = [all_[(t - 1) * 4 + k] for t in sorted(picks) for k in range(4)]
+        else:
+            t0, t1 = (int(a[2]), int(a[3])) if len(a) > 3 else (1, 75)
+            kits = all_[(t0 - 1) * 4: t1 * 4]
+
+        def one(i):
+            TAG[0] = f"b{i}_"
+            kits[i][1]()
+        cols = 8
+        _scene(one, cols, len(kits), 1.9, a[1], (1600, int(1600 * ((len(kits) + cols - 1) // cols) / cols)))
     elif a and a[0] == "names":
         print(names())
