@@ -403,7 +403,9 @@ local function group(name, size, anchor, pos, parent)
 end
 local topBar = group("Top", Vector2.new(640, 110), Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 8))
 local leftBar = group("Left", Vector2.new(150, 532), Vector2.new(0, 0.5), UDim2.new(0, 12, 0.5, 0))
-local shotBar = group("Shot", Vector2.new(640, 280), Vector2.new(0.5, 1), UDim2.new(0.5, 0, 1, -6))
+-- the shot area lives outside the HUD frame so SHOOT stays usable while the UI is hidden (eye button / H)
+local shotHost = new("Frame", { Name = "ShotHost", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = root })
+local shotBar = group("Shot", Vector2.new(640, 280), Vector2.new(0.5, 1), UDim2.new(0.5, 0, 1, -6), shotHost)
 local cornerBar = group("Corner", Vector2.new(460, 230), Vector2.new(1, 1), UDim2.new(1, -12, 1, -12))
 local backdrop = new("TextButton", { Name = "Backdrop", Text = "", AutoButtonColor = false, Size = UDim2.fromScale(1, 1), BackgroundColor3 = rgb(20, 10, 40),
 	BackgroundTransparency = 0.5, Visible = false, ZIndex = 4, Parent = root }) -- dims the game behind an open menu; tap closes it
@@ -1527,6 +1529,8 @@ placeEye()
 local function setUiHidden(hidden)
 	uiHidden = hidden
 	hud.Visible = not hidden and not _G.ThrowBusy
+	shotHost.Visible = not _G.ThrowBusy
+	for _, g in { previewHolder, powerFrame, hint } do g.Visible = not hidden end -- hidden UI: only the SHOOT button stays
 	if hidden then for _, p in panels do p.holder.Visible = false end end
 	slash.Visible = hidden
 	eyeBtn.BackgroundTransparency = hidden and 0.65 or 0.25
@@ -1550,6 +1554,7 @@ end)
 
 _G.SetHudVisible = function(on)
 	hud.Visible = on and not uiHidden
+	shotHost.Visible = on
 	eyeBtn.Visible = on or uiHidden
 	if not on then
 		for _, p in panels do p.holder.Visible = false end
