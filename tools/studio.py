@@ -109,6 +109,8 @@ def pack():
     x = landscape.apply(x)
     import plaza_decor
     x = plaza_decor.apply(x)  # player-base decor (blender/plaza.py)
+    import graphics
+    x = graphics.apply(x)  # Future lighting, shadows, bloom, grade (tools/graphics.py)
     import bake
     x = bake.apply(x)  # uploaded meshes -> real MeshParts
     import zfight

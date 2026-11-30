@@ -612,6 +612,73 @@ local function assembly(center, gold, accent)
 	return A
 end
 
+-- a ghost of the avatar left behind in the air (anime afterimage): neon force-field copies of its parts that fade
+local function afterimage(char, color, lite)
+	if not char then return end
+	local ghost = Instance.new("Folder")
+	ghost.Name = "Afterimage"
+	ghost.Parent = workspace
+	local n = 0
+	for _, p in char:GetDescendants() do
+		if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" and p.Transparency < 0.9 and p.Size.Magnitude < 8 then
+			n += 1
+			if lite and n % 2 == 0 then continue end
+			local ok, g = pcall(function() return p:Clone() end)
+			if ok and g then
+				g:ClearAllChildren()
+				g.Anchored, g.CanCollide, g.CanQuery, g.CanTouch, g.CastShadow, g.Massless = true, false, false, false, false, true
+				g.Material, g.Color, g.Transparency = Enum.Material.ForceField, color, 0.1
+				if g:IsA("MeshPart") then g.TextureID = "" end
+				g.CFrame = p.CFrame
+				g.Parent = ghost
+				tween(g, 0.38, { Transparency = 1, Size = g.Size * 1.08 })
+			end
+		end
+	end
+	task.delay(0.42, ghost.Destroy, ghost)
+end
+
+-- glowing cracks on the floor where the cue ball was struck, with stone chips
+local function groundCracks(at, color, k)
+	local folder = Instance.new("Folder")
+	folder.Name = "ShotCracks"
+	folder.Parent = workspace
+	local rnd = Random.new()
+	local arms = 6 + math.floor(6 * k)
+	for i = 1, arms do
+		local a = (i / arms) * math.pi * 2 + rnd:NextNumber(-0.2, 0.2)
+		local p = at
+		local len = 2.5 + 3.5 * k
+		for j = 1, 3 do
+			a += rnd:NextNumber(-0.5, 0.5)
+			local step = len / 3 * rnd:NextNumber(0.7, 1.2)
+			local q = p + Vector3.new(math.cos(a), 0, math.sin(a)) * step
+			local c = Instance.new("Part")
+			c.Anchored, c.CanCollide, c.CanQuery, c.CanTouch, c.CastShadow = true, false, false, false, false
+			c.Material, c.Color = Enum.Material.Neon, j == 1 and WHITE or color
+			c.Size = Vector3.new(0.16 * (4 - j) / 2, 0.05, (q - p).Magnitude + 0.1)
+			c.CFrame = CFrame.lookAt((p + q) / 2, q)
+			c.Parent = folder
+			task.delay(0.6 + j * 0.1, function() if c.Parent then tween(c, 0.9, { Transparency = 1 }) end end)
+			p = q
+		end
+	end
+	for _ = 1, 8 + math.floor(10 * k) do
+		local chip = Instance.new("Part")
+		chip.Anchored, chip.CanCollide, chip.CanQuery, chip.CanTouch, chip.CastShadow = true, false, false, false, false
+		chip.Material, chip.Color = Enum.Material.Slate, Color3.fromRGB(60, 55, 70)
+		chip.Size = Vector3.one * rnd:NextNumber(0.15, 0.35)
+		chip.CFrame = CFrame.new(at)
+		chip.Parent = folder
+		local d = rnd:NextUnitVector()
+		local to = at + Vector3.new(d.X, math.abs(d.Y) + 0.6, d.Z) * rnd:NextNumber(2, 5)
+		tween(chip, 0.3, { CFrame = CFrame.new(to) * CFrame.Angles(rnd:NextNumber(0, 6), rnd:NextNumber(0, 6), 0) }).Completed:Once(function()
+			if chip.Parent then tween(chip, 0.4, { Position = Vector3.new(to.X, at.Y, to.Z), Transparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In) end
+		end)
+	end
+	task.delay(2, folder.Destroy, folder)
+end
+
 -- The same timeline poses the real avatar on every client. Contact releases the cue ball.
 local function windup(start, mine, payload, shot)
 	local def = CueFx.Def(payload.cue, payload.dragon)
@@ -719,8 +786,10 @@ local function windup(start, mine, payload, shot)
 			local w1, w2, w3 = sm((u - .1) / .08), sm((u - .41) / .09), sm((u - .82) / .06)
 			local eye = heroEye:Lerp(sideEye, w1):Lerp(overEye, w2):Lerp(closeEye, w3)
 			local at = heroAt:Lerp(sideAt, w1):Lerp(overAt, w2):Lerp(start, w3)
-			cam.FieldOfView = 52 + 8 * w1 - 14 * w2 - 10 * w3
-			local shotView = CFrame.lookAt(eye, at)
+			local apex = math.exp(-((u - .28) / .035) ^ 2) -- a quick punch-in at the top of the jump
+			cam.FieldOfView = 52 + 8 * w1 - 14 * w2 - 10 * w3 - 7 * apex * (0.5 + 0.5 * style.k)
+			local roll = math.sin(spin or 0) * 0.14 * sm((u - .14) / .04) * (1 - sm((u - .38) / .05)) * (0.4 + 0.6 * style.k)
+			local shotView = CFrame.lookAt(eye, at) * CFrame.Angles(0, 0, roll)
 			local ease = sm(el / 0.6)
 			return ease >= 1 and shotView or fromView:Lerp(shotView, ease)
 		end
@@ -751,6 +820,13 @@ local function windup(start, mine, payload, shot)
 		-- the spin: the cue sweeps a light disc; every half turn a ring of light and sparks bursts off the body
 		local spinning = u > .14 and u < .42
 		cueTrail.Enabled = spinning
+		if spinning and style.k >= .1 then -- afterimages every 1/8 turn
+			local eighths = math.floor(math.clamp((u - .15) / .25, 0, 1) * 8 * style.turns)
+			if eighths > (beats.ghost or 0) then
+				beats.ghost = eighths
+				afterimage(char, style.legend and Color3.fromHSV((eighths / 12) % 1, .7, 1) or accent, not mine)
+			end
+		end
 		local turns = math.floor(math.clamp((u - .15) / .25, 0, 1) * 2 * style.turns + 0.001)
 		if spinning and turns > (beats.half or 0) then
 			beats.half = turns
@@ -855,6 +931,7 @@ local function windup(start, mine, payload, shot)
 			hardShake(1.2)
 		end
 	end
+	groundCracks(start - Vector3.new(0, R - 0.02, 0), accent, style.k)
 	StrikeFX.Contact(tip,ShotPose.Dir,accent,power,payload.cue)
 	burst(tip,WHITE,16,6)
 	burst(start,accent:Lerp(WHITE,.22),18+math.floor(power*18),12+power*6)
@@ -865,6 +942,7 @@ local function windup(start, mine, payload, shot)
 		skipBtn.Visible=true
 	end
 	task.spawn(function()
+		task.wait(0.06 + 0.08 * style.k) -- hit-stop: the pose holds on the contact frame for a beat
 		local t0 = os.clock()
 		repeat
 			local release

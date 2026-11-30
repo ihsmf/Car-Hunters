@@ -753,6 +753,35 @@ function A.Start(o)
 	coreLight.Color, coreLight.Range, coreLight.Brightness, coreLight.Shadows, coreLight.Parent = hot, 12, 0, false, core
 	local coreHalo = part(folder, V(1, 1, 1), accent, Enum.PartType.Ball, Enum.Material.ForceField)
 	coreHalo.Transparency = 1
+	-- the charge sucks energy in: particles spawn on a sphere around the tip and fly into the core
+	local suck = part(folder, V(9, 9, 9), WHITE, Enum.PartType.Ball)
+	suck.Transparency, suck.CFrame = 1, CFrame.new(tip)
+	local implode = emitter(suck, {
+		Texture = TEX.spark, Color = el.rainbow and RAINBOW or ColorSequence.new(WHITE, accent), LightEmission = 1,
+		Lifetime = NumberRange.new(0.3, 0.4), Speed = NumberRange.new(12, 15),
+		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.15), NumberSequenceKeypoint.new(1, 0.5) }),
+		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.3, 0), NumberSequenceKeypoint.new(1, 0.2) }),
+		Shape = Enum.ParticleEmitterShape.Sphere, ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface,
+		ShapeInOut = Enum.ParticleEmitterShapeInOut.Inward,
+	})
+	-- anime speed lines on the shooter's screen: radial streaks that flicker in the spin and close in for the hit
+	local lines, lineGui = {}, nil
+	if o.mine then
+		local pg = game:GetService("Players").LocalPlayer:FindFirstChildOfClass("PlayerGui")
+		if pg then
+			lineGui = Instance.new("ScreenGui")
+			lineGui.Name, lineGui.IgnoreGuiInset, lineGui.DisplayOrder, lineGui.ResetOnSpawn = "ShotSpeedLines", true, 9, false
+			lineGui.Parent = pg
+			for i = 1, (lite and 22 or 36) do
+				local f = Instance.new("Frame")
+				f.AnchorPoint, f.BorderSizePixel, f.BackgroundColor3 = Vector2.new(0.5, 0.5), 0, i % 3 == 0 and accent:Lerp(WHITE, 0.5) or WHITE
+				f.BackgroundTransparency = 1
+				f.Parent = lineGui
+				lines[i] = { f = f, a = (i / (lite and 22 or 36)) * math.pi * 2 + math.random() * 0.15, w = 2 + math.random() * 3, j = math.random() }
+			end
+			folder.Destroying:Connect(function() if lineGui then lineGui:Destroy() end end)
+		end
+	end
 
 	-- the signature effects of this cue
 	local ctx = { accent = accent, feet = feet, tip = tip, pk = pk, lite = lite, rnd = Random.new(),
@@ -784,9 +813,10 @@ function A.Start(o)
 			hl.OutlineTransparency = 1 - light
 		end
 		ring.Size = ringBase * (0.05 + 0.95 * light + 0.3 * burn) * (1 + 0.05 * math.sin(t * 14))
-		ring.CFrame = CFrame.new(feet + V(0, 0.06, 0)) * CFrame.Angles(0, t * (1.5 + 5 * burn), 0) * (ringIsMesh and CFrame.identity or CFrame.Angles(0, 0, math.pi / 2))
+		ring.CFrame = CFrame.new(feet + V(0, 0.06, 0)) * CFrame.Angles(0, t * (1.5 + 5 * burn) + (S.ringSpin or 0), 0) * (ringIsMesh and CFrame.identity or CFrame.Angles(0, 0, math.pi / 2))
 		local cf = o.root and o.root.CFrame or CFrame.new(feet + V(0, 3 + lift, 0)) -- the root itself jumps now
 		local whirl = smooth(seg(u, 0.13, 0.18)) * (1 - smooth(seg(u, 0.38, 0.44)))
+		S.ringSpin = (S.ringSpin or 0) + whirl * 0.35 -- the floor rune spins up with the player
 		for i, rr in rings do
 			local tilt = i == 1 and 0.35 or -0.35
 			rr.CFrame = CFrame.new(cf.Position + V(0, (i == 1 and -0.6 or 0.9), 0)) * CFrame.Angles(tilt, (i == 1 and 1 or -1) * t * 14, 0)
@@ -814,13 +844,35 @@ function A.Start(o)
 		coreHalo.CFrame = CFrame.new(tip) * CFrame.Angles(t * 3, t * 2, 0)
 		coreHalo.Transparency = 1 - 0.8 * grow
 		for _, fx in sigs do pcall(fx.update, u, t, cf, air, burn, whirl) end
+		-- implosion while the core grows
+		local pull = smooth(seg(u, 0.74, 0.8)) * (1 - smooth(seg(u, 0.97, 1)))
+		implode.Rate = (40 + 120 * k) * pull * pk
+		if lineGui then
+			local charge = smooth(seg(u, 0.72, 0.97))
+			local spinOn = whirl * (0.6 + 0.4 * k)
+			local on = math.max(spinOn, charge)
+			local vp = workspace.CurrentCamera.ViewportSize
+			local R = math.max(vp.X, vp.Y) * 0.5
+			for i, L in lines do
+				local flick = math.sin(t * 37 + i * 2.3) > -0.2
+				local inner = R * (0.62 - 0.32 * charge) + R * 0.08 * math.sin(t * 23 + i)
+				local len = R * (0.45 + 0.4 * L.j)
+				local d = inner + len / 2
+				L.f.Size = UDim2.fromOffset(len, L.w * (1 + charge))
+				L.f.Position = UDim2.new(0.5, math.cos(L.a) * d, 0.5, math.sin(L.a) * d)
+				L.f.Rotation = math.deg(L.a)
+				L.f.BackgroundTransparency = (on > 0.02 and flick) and (1 - 0.55 * on) or 1
+				if style.legend then L.f.BackgroundColor3 = rainbow(t, i / #lines) end
+			end
+		end
 		S.shake = math.max(S.shake * 0.85, ((air > 0.5 and 0.03 or 0) + 0.07 * burn * (u > 0.9 and 0.4 or 1)) * (0.5 + 0.5 * amp) + (style.legend and 0.05 * burn or 0))
 	end
 
 	function S.Release() -- the cue hits: the core explodes
 		if S.released then return end
 		S.released = true
-		flames.Rate, sparks.Rate, element.Rate = 0, 0, 0
+		flames.Rate, sparks.Rate, element.Rate, implode.Rate = 0, 0, 0, 0
+		if lineGui then lineGui:Destroy(); lineGui = nil end
 		trail.Enabled = false
 		sparks.Speed = NumberRange.new(20, 40)
 		sparks.Parent = core

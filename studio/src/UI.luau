@@ -1386,7 +1386,13 @@ local function shoot()
 end
 shootHit.Activated:Connect(shoot)
 UserInputService.InputBegan:Connect(function(input, processed)
-	if not processed and (input.KeyCode == Enum.KeyCode.ButtonX or input.KeyCode == Enum.KeyCode.E) then shoot() end
+	if processed then return end
+	local k = input.KeyCode
+	if k == Enum.KeyCode.F then -- F shoots on PC (also with the UI hidden); the owner camera uses F for its filters
+		local camGui = plr.PlayerGui:FindFirstChild("CameraDirector")
+		if camGui and camGui.Enabled then return end
+		shoot()
+	elseif k == Enum.KeyCode.ButtonX or k == Enum.KeyCode.E then shoot() end
 end)
 
 local shownZone = 0
@@ -1520,6 +1526,7 @@ end)
 
 -- ===== Hide-UI button: one tap hides the whole interface (clean screenshots / videos), a faint eye brings it back
 local uiHidden = false
+local fHintShown = false
 local eyeBtn = new("TextButton", { Name = "HideUI", Text = "", AutoButtonColor = false, Size = UDim2.fromOffset(52, 52), AnchorPoint = Vector2.new(1, 0),
 	BackgroundColor3 = INK, BackgroundTransparency = 0.25, ZIndex = 40, Parent = root }, { corner(26), stroke(3, WHITE) })
 local eyeScale = new("UIScale", { Parent = eyeBtn })
@@ -1542,6 +1549,10 @@ local function setUiHidden(hidden)
 	for _, g in { powerFrame, hint } do g.Visible = not hidden end -- hidden UI: only the SHOOT button stays
 	if hidden then for _, p in panels do p.holder.Visible = false end end
 	slash.Visible = hidden
+	if hidden and UserInputService.KeyboardEnabled and not fHintShown then -- once: PC players shoot with F
+		fHintShown = true
+		toast("UI hidden - press F to shoot", U.Title)
+	end
 	eyeBtn.BackgroundTransparency = hidden and 0.65 or 0.25
 	eyeWhite.BackgroundTransparency = hidden and 0.5 or 0
 	for _, g in { kioskTag, capSign } do if g then g.Enabled = not hidden end end

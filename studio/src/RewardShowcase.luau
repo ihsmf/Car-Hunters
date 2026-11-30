@@ -179,6 +179,23 @@ function Showcase.Show(options)
 		worldPivot = world:GetPivot()
 		worldRadius = math.max(size.X, size.Y, size.Z) * 0.5
 	end
+	-- 3D light rays fanning out behind the prize in the rarity colour (removed with the gui)
+	local rays = {}
+	if world then
+		local rayFolder = Instance.new("Folder")
+		rayFolder.Name = "PrizeRays"
+		rayFolder.Parent = world.Parent or workspace
+		gui.Destroying:Once(function() rayFolder:Destroy() end)
+		for i = 1, 12 do
+			local r = Instance.new("Part")
+			r.Anchored, r.CanCollide, r.CanQuery, r.CanTouch, r.CastShadow = true, false, false, false, false
+			r.Material, r.Color, r.Transparency = Enum.Material.Neon, i % 2 == 0 and accent or accent:Lerp(WHITE, 0.5), 1
+			r.Size = V(0.15, 0.15, 1)
+			r.Parent = rayFolder
+			rays[i] = r
+		end
+	end
+	local confetti, confettiFired = {}, false
 	local fitted = 5
 	if viewport then
 		for i = 0, 12 do fitted = math.max(fitted, fitReward(half, CFrame.Angles(0.055, -0.62 + 1.24 * i / 12, 0), 1.4, math.tan(math.rad(16)) * 0.91)) end
@@ -263,6 +280,44 @@ function Showcase.Show(options)
 			if ct < 1 then oddsScale.Scale = 1.06 end
 		end
 		local finished = time - o0 - 0.25 - OD
+		if finished >= 0 and not confettiFired then -- the counter lands: confetti bursts from the number
+			confettiFired = true
+			local cols = { accent, WHITE, rgb(255, 214, 110), rgb(140, 225, 255), rgb(255, 120, 230) }
+			for i = 1, 46 do
+				local c = make("Frame", root, { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(7 + i % 5 * 2, 4 + i % 3 * 3),
+					BackgroundColor3 = cols[i % #cols + 1], BorderSizePixel = 0, ZIndex = 8, Position = UDim2.fromScale(0.5, ODDS_Y) })
+				local a = math.random() * math.pi * 2
+				local sp = 300 + math.random() * 700
+				confetti[i] = { f = c, x = w * 0.5, y = h * ODDS_Y, vx = math.cos(a) * sp, vy = math.sin(a) * sp * 0.6 - 250, r = math.random() * 360, vr = (math.random() - 0.5) * 900, t0 = time }
+			end
+		end
+		for _, cf in confetti do
+			local dt = 1 / 60
+			cf.vy += 1400 * dt
+			cf.vx *= 0.985
+			cf.x += cf.vx * dt
+			cf.y += cf.vy * dt
+			cf.r += cf.vr * dt
+			cf.f.Position = UDim2.fromOffset(cf.x, cf.y)
+			cf.f.Rotation = cf.r
+			cf.f.BackgroundTransparency = math.clamp((time - cf.t0 - 1.2) / 0.8, 0, 1)
+		end
+		if world and world.Parent then
+			local base = worldPivot.Position
+			local vis = ease((time - 0.2) / 0.8)
+			for i, r in rays do
+				local a = (i / #rays) * math.pi * 2 + time * 0.25
+				local len = (worldRadius * 6 + 4) * (0.8 + 0.2 * math.sin(time * 2 + i))
+				local away = (base - cam.CFrame.Position).Unit
+				local right = away:Cross(V(0, 1, 0)).Unit
+				local up = right:Cross(away).Unit
+				local d = right * math.cos(a) + up * math.sin(a)
+				local c = base + away * (worldRadius * 1.5) + d * (worldRadius * 0.8 + len / 2)
+				r.Size = V(0.12 + worldRadius * 0.12, 0.12 + worldRadius * 0.12, len)
+				r.CFrame = CFrame.lookAt(c, c + d)
+				r.Transparency = 1 - 0.55 * vis
+			end
+		end
 		if finished >= 0 then
 			local b = math.clamp(finished / 0.6, 0, 1)
 			oddsScale.Scale = 1 + 0.35 * math.sin(math.min(1, finished / 0.35) * math.pi) * (1 - b) + 0.03 * math.sin(time * 3)

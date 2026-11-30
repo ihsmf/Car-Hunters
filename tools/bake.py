@@ -15,6 +15,10 @@ import meshdata, studio  # noqa: E402
 CACHE = os.path.join(TOOLS, "mesh_assets.json")
 NEON_SLOTS = {"Glow"}
 NO_NEON = {"LandBridge"}  # its Glow slot is water
+# graphics pass: metals reflect the Future-lit environment, glass is real glass (shader only, no UV needed)
+SHINY = {"Gold": 0.2, "Brass": 0.18, "Chrome": 0.35, "Metal": 0.22, "Copper": 0.18, "Iron": 0.12, "Chain": 0.2,
+         "Pearl": 0.12, "Ice": 0.15, "Crystal": 0.2}
+GLASS = {"Glass", "Frost"}
 ref = [0]
 
 
@@ -53,7 +57,9 @@ def meshpart(name, pos, rot, size, init, mesh_id, color, neon, shadow, attribute
         f'{cframe(pos, rot)}{v3("size", size)}{v3("InitialSize", init)}'
         f'<Content name="MeshId"><url>rbxassetid://{mesh_id}</url></Content>'
         + (f'<Content name="TextureID"><url>rbxassetid://{tex}</url></Content>' if tex else "") +
-        f'<Color3uint8 name="Color3uint8">{col}</Color3uint8><token name="Material">{288 if neon else 272}</token>'
+        f'<Color3uint8 name="Color3uint8">{col}</Color3uint8><token name="Material">{288 if neon else 1568 if name in GLASS else 272}</token>'
+        + (f'<float name="Reflectance">{SHINY[name]}</float>' if name in SHINY and not neon else "")
+        + (f'<float name="Transparency">0.25</float>' if name in GLASS and not neon else "") +
         f'<bool name="Anchored">{str(anchored).lower()}</bool><bool name="CanCollide">false</bool><bool name="CanQuery">false</bool>'
         f'<bool name="CanTouch">false</bool><bool name="CastShadow">{str(shadow).lower()}</bool><bool name="Massless">true</bool>'
         f'<token name="CollisionFidelity">2</token><token name="RenderFidelity">{1 if max(size) < 60 else 0}</token>{a}</Properties></Item>')

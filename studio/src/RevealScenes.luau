@@ -544,11 +544,42 @@ function M.Play(it, ctx)
 	aura.Parent = S.folder
 	local glow = S.emit(aura, { Color = ColorSequence.new(col, WHITE), Rate = 0, Lifetime = NumberRange.new(0.5, 1), Speed = NumberRange.new(8, 20 + 20 * k),
 		SpreadAngle = Vector2.new(180, 180), Size = NumberSequence.new(1, 0), Drag = 3 })
+	local function fade(part, t, props)
+		game:GetService("TweenService"):Create(part, TweenInfo.new(t, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), props):Play()
+		task.delay(t + 0.05, function() if part.Parent then part:Destroy() end end)
+	end
 	function S.boom(p)
 		aura.Position = p
 		glow:Emit(60 + math.floor(120 * k))
 		S.sound("Reward")
 		S.flash(col:Lerp(WHITE, .55), .28 + .18 * k, .22)
+		if S.boomed then return end
+		S.boomed = true
+		-- the drop lands: a light pillar from the sky in the rarity colour, a double shockwave, a camera kick
+		local w = 2.4 + 3 * k
+		local pillar = S.part(V(160, w, w), CFrame.new(p + V(0, 78, 0)) * CFrame.Angles(0, 0, math.pi / 2), col:Lerp(WHITE, .35), Enum.Material.Neon, Enum.PartType.Cylinder)
+		pillar.Transparency = .15
+		fade(pillar, 0.9 + 0.5 * k, { Size = V(160, w * 0.1, w * 0.1), Transparency = 1 })
+		for i = 0, 1 do
+			task.delay(i * 0.1, function()
+				if not S.folder.Parent then return end
+				local ring = S.part(V(0.12, 1, 1), CFrame.new(p) * CFrame.Angles(0, 0, math.pi / 2), i == 0 and col or WHITE, Enum.Material.Neon, Enum.PartType.Cylinder)
+				fade(ring, 0.55, { Size = V(0.12, 22 + 14 * k + i * 8, 22 + 14 * k + i * 8), Transparency = 1 })
+			end)
+		end
+		S.kick = 0.35 + 0.5 * k
+		if k >= 0.55 then -- Legendary and up: a shower of falling light rays around the ball
+			for i = 1, math.floor(8 + 14 * k) do
+				task.delay(i * 0.05, function()
+					if not S.folder.Parent then return end
+					local a = math.random() * math.pi * 2
+					local r = 3 + math.random() * 7
+					local at = p + V(math.cos(a) * r, 0, math.sin(a) * r)
+					local ray = S.part(V(0.25, 9, 0.25), CFrame.new(at + V(0, 30, 0)), col:Lerp(WHITE, math.random() * 0.6), Enum.Material.Neon)
+					fade(ray, 0.45, { CFrame = CFrame.new(at - V(0, 2, 0)), Transparency = 1 })
+				end)
+			end
+		end
 	end
 	local cam = workspace.CurrentCamera
 	local prevType = cam.CameraType
@@ -630,7 +661,12 @@ function M.Play(it, ctx)
                 glow:Emit(22 + math.floor(42 * k))
             end
 			cam.CFrame = CFrame.lookAt(eye, at)
-			cam.FieldOfView = 57 - 7 * u
+			if S.kick and S.kick > 0.01 then -- the landing kick, fading fast
+				local kk = S.kick
+				cam.CFrame *= CFrame.Angles((math.random() - 0.5) * 0.05 * kk, (math.random() - 0.5) * 0.05 * kk, (math.random() - 0.5) * 0.04 * kk)
+				S.kick = kk * math.exp(-dt * 7)
+			end
+			cam.FieldOfView = 57 - 7 * u - 4 * (S.kick or 0)
 			if u >= 1 or ctx.skipped() then break end
 			Run.RenderStepped:Wait()
 		until false
