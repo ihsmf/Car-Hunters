@@ -3,7 +3,7 @@ local C = Color3.fromRGB
 local MapConfig = {}
 
 MapConfig.Seed = 12345
-MapConfig.Version = 21 -- bump when the map changes: a saved older GeneratedMap is rebuilt at server start
+MapConfig.Version = 22 -- bump when the map changes: a saved older GeneratedMap is rebuilt at server start
 MapConfig.MapHalfWidth = 190
 MapConfig.StartZ = -330
 MapConfig.EndZ = 1056 -- recomputed below once every district is placed
@@ -16,9 +16,13 @@ MapConfig.RoadTopY = 0.2
 MapConfig.SidewalkTopY = 0.8
 MapConfig.SidewalkWidth = 6
 MapConfig.TunnelLength = 50
-MapConfig.EntryHalfWidth = 66 -- v23: wide enough for the two plaza speed lanes (x +-58..64)
+MapConfig.EntryHalfWidth = 42.5 -- v26: the fence opening is the arch itself (towers at x +-40, their concrete feet to +-42.5)
 MapConfig.GateHalfWidth = 30
 MapConfig.EntryZ = 74
+-- v26 run start: the arch stands in the fence line; a paved apron runs from the boulevard through the arch onto the
+-- city grass (z1..z2, |x| <= half); the checkered start line lies under the arch from EntryZ (safe-zone edge) on
+MapConfig.ArchZ = MapConfig.EntryZ + 1.5
+MapConfig.RunApron = { half = 48, z1 = 38, z2 = 90 }
 MapConfig.PromenadeHalfWidth = 68
 
 MapConfig.BasePlot = { x = 110, z = 95 }
@@ -34,7 +38,7 @@ MapConfig.BaseRowsZ = { 19, -79, -177, -275 } -- garage row centres (the garage 
 
 -- v23 HUB: one round square in the middle of the garages. Every stand sits on a ring around the fountain, faces the
 -- centre and is placed by angle (degrees, 0 = +X, 90 = +Z towards the arch). The four axis directions stay open:
--- +-X lead to the speed lanes and the garage doors, +Z to the arch, -Z to the car meet.
+-- +-X lead to the garage doors, +Z to the arch, -Z to the car meet.
 -- top = stand floor level (the hub paving the stands stand on).
 MapConfig.Hub = { x = 0, z = -128, r = 54, top = 0.42, island = 11.5 }
 local function onRing(deg, r)
@@ -54,12 +58,8 @@ MapConfig.HubGardens = { onRing(200, 46), onRing(308, 46), onRing(340, 46) } -- 
 
 MapConfig.NoNeon = true -- map decor uses lit materials only where something is a real light source
 
--- Speed lanes: player WalkSpeed boost while standing on them (never cross roads)
+-- base walk speed; v26: no speed lanes any more - the client doubles it anywhere in the safe zone off the garage plots
 MapConfig.WalkSpeed = 18
-MapConfig.LaneSpeed = 48
-MapConfig.LaneWidth = 6 -- each running lane
--- v23 plaza lanes: one two-way lane on each side between the hub and the garage doors, through the entry opening
-MapConfig.PlazaLaneX = 61 -- lane centre (|x|): hub edge 54, garage fronts 70, entry fence opening +-66
 
 -- Route along +Z: plaza -> Tier 1 (4 districts) -> arena -> Tier 2 -> arena -> Tier 3 -> final arena.
 MapConfig.ZoneOrder = {
@@ -305,56 +305,6 @@ function MapConfig.ZoneBlocks(zoneId)
 	return blocks
 end
 
--- rectangles {x1, x2, z1, z2}
--- Running lanes: in the plaza one two-way lane on each side (every garage door opens onto one; they run through the
--- entry opening beside the arch); in every district one central pair (out / back home), stopping before roads.
--- Each lane = { x1, x2, z1, z2, dx, dz, twoWay } where (dx,dz) is the arrow direction; the boost only works while
--- running that way (or its opposite on a two-way lane).
-function MapConfig.SpeedLanes()
-	if MapConfig._lanes then
-		return MapConfig._lanes
-	end
-	local w, g = MapConfig.LaneWidth, 0.5
-	local out = {}
-	local function pairZ(z1, z2)
-		table.insert(out, { -g - w, -g, z1, z2, 0, 1 }) -- left lane: away from the garages
-		table.insert(out, { g, g + w, z1, z2, 0, -1 }) -- right lane: back home
-	end
-	for _, sx in ipairs({ -1, 1 }) do
-		local cx = sx * MapConfig.PlazaLaneX
-		table.insert(out, { cx - w / 2, cx + w / 2, MapConfig.StartZ + 8, MapConfig.EntryZ + 8, 0, 1, true })
-	end
-	for _, zid in ipairs(MapConfig.ZoneOrder) do
-		for _, b in ipairs(MapConfig.ZoneBlocks(zid)) do
-			if b[2] - b[1] > 16 then
-				pairZ(b[1] + 3, b[2] - 3)
-			end
-		end
-	end
-	MapConfig._lanes = out
-	return out
-end
-
--- returns the lane under pos (or nil)
-function MapConfig.LaneAt(pos)
-	for _, r in ipairs(MapConfig.SpeedLanes()) do
-		if pos.X >= r[1] and pos.X <= r[2] and pos.Z >= r[3] and pos.Z <= r[4] then
-			return r
-		end
-	end
-	return nil
-end
-
-function MapConfig.OnSpeedLane(pos)
-	return MapConfig.LaneAt(pos) ~= nil
-end
-
--- does running along md (Vector3 move direction) on this lane get the boost?
-function MapConfig.LaneBoosts(lane, md)
-	local dot = md.X * lane[5] + md.Z * lane[6]
-	return dot > 0.5 or (lane[7] == true and dot < -0.5)
-end
-
 function MapConfig.Validate()
 	local errors = {}
 	for _, r in ipairs(MapConfig.Roads) do
@@ -373,7 +323,7 @@ function MapConfig.Validate()
 			end
 		end
 	end
-	-- v23 hub + plaza lanes: clear of every garage plot, lanes clear of the hub ring and inside the entry opening
+	-- v23 hub: clear of every garage plot and inside the plaza
 	local hub = MapConfig.Hub
 	local PX, PZ = MapConfig.BasePlot.x / 2, MapConfig.BasePlot.z / 2
 	local function rectHitsPlot(x1, x2, z1, z2)
@@ -391,22 +341,17 @@ function MapConfig.Validate()
 	if hub.z - hub.r < MapConfig.StartZ or hub.z + hub.r > MapConfig.EntryZ then
 		table.insert(errors, "Hub outside the plaza")
 	end
-	for _, l in ipairs(MapConfig.SpeedLanes()) do
-		if l[3] < MapConfig.EntryZ then
-			local p = rectHitsPlot(l[1], l[2], l[3], l[4])
-			if p then
-				table.insert(errors, string.format("Plaza lane x %.1f overlaps base %d", (l[1] + l[2]) / 2, p))
-			end
-			-- nearest point of the lane rectangle to the hub centre
-			local nx = math.clamp(hub.x, l[1], l[2])
-			local nz = math.clamp(hub.z, l[3], l[4])
-			if (nx - hub.x) ^ 2 + (nz - hub.z) ^ 2 < hub.r * hub.r then
-				table.insert(errors, string.format("Plaza lane x %.1f crosses the hub", (l[1] + l[2]) / 2))
-			end
-			if l[4] > MapConfig.EntryZ and (math.abs(l[1]) > MapConfig.EntryHalfWidth or math.abs(l[2]) > MapConfig.EntryHalfWidth) then
-				table.insert(errors, string.format("Plaza lane x %.1f hits the entry fence", (l[1] + l[2]) / 2))
-			end
-		end
+	-- v26 run start: the arch opening sits inside the fence opening and the apron stays clear of the garage plots
+	if MapConfig.EntryHalfWidth < 40 then
+		table.insert(errors, "Entry fence opening is narrower than the arch")
+	end
+	local ap = MapConfig.RunApron
+	local ag = rectHitsPlot(-ap.half, ap.half, ap.z1, math.min(ap.z2, MapConfig.EntryZ))
+	if ag then
+		table.insert(errors, "Run apron overlaps base " .. ag)
+	end
+	if ap.z1 >= MapConfig.EntryZ or ap.z2 <= MapConfig.EntryZ + 4 or ap.z2 >= MapConfig.Roads[1].z - MapConfig.Roads[1].width / 2 - MapConfig.SidewalkWidth then
+		table.insert(errors, "Run apron must cross the arch and stop before the first road")
 	end
 	for _, key in ipairs({ "Shop", "DonateStall", "MagnatPodium", "Leaderboard", "Tony" }) do
 		local s = MapConfig[key]

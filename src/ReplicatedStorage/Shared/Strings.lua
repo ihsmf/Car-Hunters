@@ -12,7 +12,7 @@ local en = {
 	btn_teleport = "TELEPORT", btn_go = "GO!", btn_awesome = "AWESOME!", tp_title = "TELEPORT", tp_home = "MY GARAGE",
 	tp_home_desc = "Safe zone. Bank loot, throw parts.", tp_walk = "Carrying loot? Run it home on foot!",
 	hud_risky = "RISKY LOOT %d / %d", wrecked = "WRECKED!", wrecked_lost = "LOST: %s", wrecked_safe = "Cars, money and banked parts are safe",
-	wrecked_back = "Back in %d...", speed_lane = "SPEED LANE",
+	wrecked_back = "Back in %d...",
 	btn_place = "PARK", btn_remove = "REMOVE", btn_upgrade = "UPGRADE", btn_unlock = "UNLOCK", btn_max = "MAX",
 	btn_buyslot = "+ SLOT", btn_sell = "SELL", btn_sure = "SURE?", btn_autopark = "PARK BEST",
 	throw_title = "THROW PARTS", throw_none = "No parts yet",

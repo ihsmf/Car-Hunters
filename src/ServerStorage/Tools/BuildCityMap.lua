@@ -841,7 +841,6 @@ local function buildPlaza(ctx)
 	local len = zE - zS
 	local zm = (zS + zE) / 2
 	local hub = MapConfig.Hub
-	local LX = MapConfig.PlazaLaneX
 	Part(f.Ground, "PlazaGround", Vector3.new(2 * HW, 2, len), CFrame.new(0, -1, zm), P.ground, M.Grass)
 	-- safe-zone floor (v11): light warm stone pavers. Joints are real 0.25-stud gaps over a darker base
 	-- (no coplanar overlays -> no flicker), a slate border along the curbs.
@@ -855,8 +854,10 @@ local function buildPlaza(ctx)
 	for i = 0, nx - 1 do
 		for j = 0, nz - 1 do
 			local cx, cz = -PW + (i + 0.5) * sx, pz0 + (j + 0.5) * sz
-			-- tiles fully under the hub are skipped (the hub discs cover them)
-			if (cx - hub.x) ^ 2 + (cz - hub.z) ^ 2 > (hub.r - 9.5) ^ 2 then
+			-- tiles fully under the hub or the run apron are skipped (the hub discs / the apron slab cover them)
+			local ap = MapConfig.RunApron
+			local underApron = math.abs(cx) + sx / 2 <= ap.half and cz - sz / 2 >= ap.z1 and cz + sz / 2 <= ap.z2
+			if not underApron and (cx - hub.x) ^ 2 + (cz - hub.z) ^ 2 > (hub.r - 9.5) ^ 2 then
 				local edge = i == 0 or i == nx - 1
 				local col = edge and BORDER or (((i + j) % 2 == 0) and STONE1 or STONE2)
 				local gap = edge and 0 or 0.25
@@ -872,7 +873,10 @@ local function buildPlaza(ctx)
 		buildBase(ctx, i)
 	end
 
-	-- entry: Blender finish arch (truss towers, checkered banner, start lights) with a lit sign
+	-- entry (v26): the Blender finish arch (truss towers at x +-40, checkered banner, start lights) stands IN the entry
+	-- fence line, so the fence opening is the arch itself. The run apron leads from the boulevard through it, the
+	-- checkered start line lies under it at the safe-zone edge (EntryZ).
+	local az = MapConfig.ArchZ
 	local function tpl(name, cf, fallback)
 		local m = Prefabs.FromTemplate(name, f.Buildings, cf)
 		if not m and fallback then
@@ -880,19 +884,45 @@ local function buildPlaza(ctx)
 		end
 		return m
 	end
-	tpl("FinishArch", CFrame.new(0, 0.2, zE - 4) * CFrame.Angles(0, math.pi, 0), function()
+	tpl("FinishArch", CFrame.new(0, 0.2, az) * CFrame.Angles(0, math.pi, 0), function()
 		for _, s in ipairs({ -1, 1 }) do
-			Part(f.Buildings, "ArchPillar", Vector3.new(3, 24, 3), CFrame.new(s * 40, 12, zE - 4), C(52, 56, 64), M.Metal)
+			Part(f.Buildings, "ArchPillar", Vector3.new(3, 24, 3), CFrame.new(s * 40, 12, az), C(52, 56, 64), M.Metal)
 		end
-		Part(f.Buildings, "ArchBeam", Vector3.new(83, 3, 3), CFrame.new(0, 24, zE - 4), C(26, 30, 38), M.SmoothPlastic)
-		Prefabs.Checker(f.Buildings, CFrame.new(0, 20.4, zE - 4), 80, 2.4, 2.8)
+		Part(f.Buildings, "ArchBeam", Vector3.new(83, 3, 3), CFrame.new(0, 24, az), C(26, 30, 38), M.SmoothPlastic)
+		Prefabs.Checker(f.Buildings, CFrame.new(0, 20.4, az), 80, 2.4, 2.8)
 	end)
-	-- sign sits on top of the arch (mesh top ~27.6): bottom at 28.0, nothing intersects it
-	local archSign = Part(f.Buildings, "ArchSign", Vector3.new(40, 4.4, 0.8), CFrame.new(0, 30.2, zE - 4), C(20, 24, 34), M.SmoothPlastic)
-	Label(archSign, Enum.NormalId.Back, "CAR HUNTERS", C(255, 210, 63))
-	Label(archSign, Enum.NormalId.Front, "SAFE ZONE", C(255, 255, 255))
+	-- sign sits on top of the arch (mesh top ~27.6): bottom at 28.0, nothing intersects it.
+	-- Front (-Z) looks at the plaza: RUN START; Back (+Z) greets the runners coming home: SAFE ZONE
+	local archSign = Part(f.Buildings, "ArchSign", Vector3.new(40, 4.4, 0.8), CFrame.new(0, 30.2, az), C(20, 24, 34), M.SmoothPlastic)
+	Label(archSign, Enum.NormalId.Front, "RUN START", C(255, 210, 63))
+	Label(archSign, Enum.NormalId.Back, "SAFE ZONE", C(255, 255, 255))
 	for _, s in ipairs({ -1, 1 }) do
-		Part(f.Buildings, "ArchSignFoot", Vector3.new(1.2, 0.4, 0.8), CFrame.new(s * 16, 27.8, zE - 4), C(40, 44, 52), M.Metal)
+		Part(f.Buildings, "ArchSignFoot", Vector3.new(1.2, 0.4, 0.8), CFrame.new(s * 16, 27.8, az), C(40, 44, 52), M.Metal)
+	end
+
+	-- run apron: one wide paved slab from the boulevard through the arch onto the city grass (top 0.3: 0.1 above the
+	-- plaza pavers, 0.3 above the grass), a slate border (top 0.42) and the checkered start line under the arch
+	do
+		local ap = MapConfig.RunApron
+		local AH, alen, azm = ap.half, ap.z2 - ap.z1, (ap.z1 + ap.z2) / 2
+		Part(f.Ground, "RunApron", Vector3.new(2 * AH, 0.6, alen), CFrame.new(0, 0, azm), C(184, 176, 164), M.Pavement, { cast = false })
+		for _, s in ipairs({ -1, 1 }) do
+			Part(f.Ground, "RunApronEdge", Vector3.new(1, 0.3, alen), CFrame.new(s * (AH - 0.5), 0.27, azm), C(120, 116, 110), M.Slate, { cast = false })
+		end
+		-- the edges between the side borders (their side faces touch, tops never overlap)
+		for _, ez in ipairs({ ap.z1 + 0.5, ap.z2 - 0.5 }) do
+			Part(f.Ground, "RunApronEdge", Vector3.new(2 * AH - 2, 0.3, 1), CFrame.new(0, 0.27, ez), C(120, 116, 110), M.Slate, { cast = false })
+		end
+		-- start line: dark band (top 0.4) with white squares (top 0.5), 2 rows, inside the tower feet (+-37.5)
+		local SW, n = 74, 48
+		Part(f.Ground, "StartLine", Vector3.new(SW, 0.2, 3), CFrame.new(0, 0.3, MapConfig.EntryZ + 1.5), C(28, 30, 36), M.SmoothPlastic, { collide = false, cast = false })
+		for i = 0, n - 1 do
+			for row = 0, 1 do
+				if (i + row) % 2 == 0 then
+					Part(f.Ground, "StartLineSquare", Vector3.new(SW / n, 0.2, 1.5), CFrame.new(-SW / 2 + (i + 0.5) * SW / n, 0.4, MapConfig.EntryZ + 0.75 + row * 1.5), C(245, 245, 245), M.SmoothPlastic, { collide = false, cast = false })
+				end
+			end
+		end
 	end
 
 	local function clearOfRows(z, pad)
@@ -922,29 +952,22 @@ local function buildPlaza(ctx)
 	-- the round hub in the middle of the garages (v23)
 	buildHub(ctx, deco)
 
-	-- lane edges (gaps in front of every garage door): street lamps on the garage side, the arm over the lane;
-	-- low planters on the inner side, palms in between them
+	-- plaza edge lamps between the garage doors, the arm reaching over the paving (v26: no lanes, no planter row)
 	local toggle = false
 	for z = zS + 14, zE - 30, 22 do
 		if clearOfRows(z, 10) then
 			toggle = not toggle
-			for _, s in ipairs({ -1, 1 }) do
-				if toggle then
+			if toggle then
+				for _, s in ipairs({ -1, 1 }) do
 					deco.lamp(s * (PW - 1.8), z, s < 0 and 0 or math.pi)
-				end
-				if math.abs(z - hub.z) > hub.r + 6 then
-					if toggle then
-						Prefabs.Planter(f.StreetProps, Vector3.new(s * (LX - 7.5), 0.2, z), C(214, 206, 192))
-					else
-						deco.planter(s * (LX - 7.5), z)
-					end
 				end
 			end
 		end
 	end
 
-	-- NORTH: an open boulevard from the hub to the arch - two tree rows, benches, flower beds; the middle stays clear
-	for z = hub.z + hub.r + 12, zE - 26, 26 do
+	-- NORTH: an open boulevard from the hub to the run apron - two tree rows, benches, flower beds; the middle stays
+	-- clear, and nothing stands on the apron in front of the arch
+	for z = hub.z + hub.r + 12, MapConfig.RunApron.z1 - 8, 26 do
 		for _, s in ipairs({ -1, 1 }) do
 			Prefabs.Tree(f.StreetProps, Vector3.new(s * 26, 0.2, z), ctx.rng, "tree")
 		end
@@ -987,55 +1010,6 @@ local function buildPlaza(ctx)
 	end
 end
 
--- Running lanes: dark asphalt strips, white edge lines, white arrows (double-headed on the two-way plaza lanes).
-local function buildSpeedLanes(ctx)
-	local f = ctx.f
-	local LANE, WHITE = C(54, 56, 62), C(245, 245, 245)
-	for _, r in ipairs(MapConfig.SpeedLanes()) do
-		local w, l = r[2] - r[1], r[4] - r[3]
-		local cx, cz = (r[1] + r[2]) / 2, (r[3] + r[4]) / 2
-		local alongZ = r[5] == 0
-		local y = (cz < MapConfig.EntryZ and math.abs(cx) < MapConfig.PromenadeHalfWidth) and 0.26 or 0.14
-		local lane = Part(f.StreetProps, "RunLane", Vector3.new(w, 0.12, l), CFrame.new(cx, y, cz), LANE, M.SmoothPlastic, { collide = false, cast = false })
-		CollectionService:AddTag(lane, "RunLane")
-		if r[7] then
-			-- bed under the two-way lane where the plaza paving stops (z 70..82), so the lane never floats
-			Part(f.StreetProps, "RunLaneBed", Vector3.new(w, 0.26, 12.06), CFrame.new(cx, 0.07, 76), LANE, M.SmoothPlastic, { collide = false, cast = false })
-		end
-		-- white edge lines
-		for _, s in ipairs({ -1, 1 }) do
-			local size = alongZ and Vector3.new(0.3, 0.1, l) or Vector3.new(w, 0.1, 0.3)
-			local off = alongZ and Vector3.new(s * (w / 2 - 0.25), 0, 0) or Vector3.new(0, 0, s * (l / 2 - 0.25))
-			Part(f.StreetProps, "LaneLine", size, CFrame.new(cx, y + 0.1, cz) + off, WHITE, M.SmoothPlastic, { collide = false, cast = false })
-		end
-		-- arrows: shaft + two head strokes, every 14 studs
-		local dir = Vector3.new(r[5], 0, r[6])
-		local yaw = math.atan2(-dir.X, -dir.Z)
-		local span = alongZ and l or w
-		local n = math.max(1, math.floor(span / 14))
-		for k = 0, n - 1 do
-			local t = (k + 0.5) / n
-			local p = alongZ and Vector3.new(cx, y + 0.1, r[3] + t * l) or Vector3.new(r[1] + t * w, y + 0.1, cz)
-			local acf = CFrame.new(p) * CFrame.Angles(0, yaw, 0) -- local -Z = arrow direction
-			if r[7] then
-				-- two-way lane: one double-headed arrow
-				Part(f.StreetProps, "Arrow", Vector3.new(0.7, 0.1, 5.6), acf, WHITE, M.SmoothPlastic, { collide = false, cast = false })
-				for _, e in ipairs({ -1, 1 }) do
-					local ecf = acf * CFrame.Angles(0, e > 0 and 0 or math.pi, 0)
-					for _, s in ipairs({ -1, 1 }) do
-						Part(f.StreetProps, "ArrowHead", Vector3.new(0.7, s < 0 and 0.16 or 0.22, 2.4), ecf * CFrame.new(s * 0.75, s < 0 and 0.03 or 0.06, -2.2) * CFrame.Angles(0, s * math.rad(40), 0), WHITE, M.SmoothPlastic, { collide = false, cast = false })
-					end
-				end
-			else
-				Part(f.StreetProps, "Arrow", Vector3.new(0.7, 0.1, 4), acf * CFrame.new(0, 0, 0.6), WHITE, M.SmoothPlastic, { collide = false, cast = false })
-				for _, s in ipairs({ -1, 1 }) do
-					Part(f.StreetProps, "ArrowHead", Vector3.new(0.7, s < 0 and 0.16 or 0.22, 2.4), acf * CFrame.new(s * 0.75, s < 0 and 0.03 or 0.06, -1.6) * CFrame.Angles(0, s * math.rad(40), 0), WHITE, M.SmoothPlastic, { collide = false, cast = false })
-				end
-			end
-		end
-	end
-end
-
 local function buildGate(ctx, gate, zone)
 	local f = ctx.f
 	local pal = zone.palette
@@ -1066,6 +1040,10 @@ local function buildEntryFence(ctx, zone)
 	for _, s in ipairs({ -1, 1 }) do
 		Part(f.ZoneGates, "EntryFence", Vector3.new(len, 8, 3), CFrame.new(s * (ow + len / 2), 4, ez + 1.5), pal.curb, M.Metal)
 		Part(f.ZoneGates, "EntryFenceCap", Vector3.new(len, 0.5, 3.4), CFrame.new(s * (ow + len / 2), 8.2, ez + 1.5), C(52, 56, 64), M.Metal, { collide = false })
+		-- v26: a stone post closes the fence against each arch tower foot (feet end at |x| 42.5; the post overlaps
+		-- it by 0.1 and hides the fence end, its top 9.6 clears the fence cap)
+		Part(f.ZoneGates, "EntryPost", Vector3.new(3.6, 9.6, 4.2), CFrame.new(s * 44.2, 4.8, ez + 1.5), C(214, 206, 192), M.Slate)
+		Part(f.ZoneGates, "EntryPostCap", Vector3.new(4.2, 0.6, 4.8), CFrame.new(s * 44.2, 9.9, ez + 1.5), C(232, 226, 214), M.Slate, { collide = false })
 	end
 end
 
@@ -1201,6 +1179,12 @@ local function placeBlock(ctx, blk, pal, zid)
 	local rng = ctx.rng
 	local zA, zB = blk[1], blk[2]
 	local depth = zB - zA
+	-- v26: the first city block (z 84..126, right behind the arch) is the run start: buildings stay at the sides,
+	-- no decor in the middle (|x| < 66) and the path starts where the run apron ends
+	local runStart = zA <= MapConfig.EntryZ + 10
+	local function clearSpot(x)
+		return not (runStart and math.abs(x) < 66)
+	end
 	local rows = {}
 	local rd = math.max(0, math.min(34, (depth - 24) / 2))
 	if rd >= 12 then
@@ -1245,11 +1229,12 @@ local function placeBlock(ctx, blk, pal, zid)
 	end
 
 	local pathCol = (zid == "neon") and C(44, 36, 78) or ((zid == "industrial") and C(150, 142, 128) or pal.sidewalk)
-	Part(f.Ground, "BlockPath", Vector3.new(26, 0.12, depth), CFrame.new(0, 0.06, (zA + zB) / 2), pathCol, M.Concrete, { collide = false })
+	local pA = runStart and math.max(zA, MapConfig.RunApron.z2) or zA
+	Part(f.Ground, "BlockPath", Vector3.new(26, 0.12, zB - pA), CFrame.new(0, 0.06, (pA + zB) / 2), pathCol, M.Concrete, { collide = false })
 	for _, s in ipairs({ -1, 1 }) do
-		Part(f.Ground, "BlockPathEdge", Vector3.new(0.8, 0.16, depth), CFrame.new(s * 13.4, 0.08, (zA + zB) / 2), C(250, 246, 238), M.Concrete, { collide = false, cast = false })
+		Part(f.Ground, "BlockPathEdge", Vector3.new(0.8, 0.16, zB - pA), CFrame.new(s * 13.4, 0.08, (pA + zB) / 2), C(250, 246, 238), M.Concrete, { collide = false, cast = false })
 	end
-	if depth > 50 then
+	if depth > 50 and not runStart then
 		if zid == "city" or zid == "highway" then
 			for _, s in ipairs({ -1, 1 }) do
 				Prefabs.FlowerBed(f.StreetProps, Vector3.new(s * 22, 0, zA + depth * 0.3), 6, 10, rng)
@@ -1273,13 +1258,13 @@ local function placeBlock(ctx, blk, pal, zid)
 	if depth > 38 and zid ~= "neon" then
 		for _, sx in ipairs({ -1, 1 }) do
 			local px, pz = sx * rr(rng, 48, 58), zA + depth * 0.5
-			if not inFootprint(ctx.foot, px, pz, 6) then
+			if clearSpot(px) and not inFootprint(ctx.foot, px, pz, 6) then
 				local kinds = (zid == "industrial") and { "pickup", "truck", "service" } or nil
 				Prefabs.ParkedCar(f.StreetProps, CFrame.new(px, 0.15, pz) * CFrame.Angles(0, math.pi / 2 + (rng() < 0.5 and math.pi or 0), 0), rng, kinds)
 				table.insert(ctx.foot, { x1 = px - 5, x2 = px + 5, z1 = pz - 10, z2 = pz + 10 })
 			end
 			local tx, tz = sx * rr(rng, 30, 40), zA + depth * rr(rng, 0.2, 0.8)
-			if not inFootprint(ctx.foot, tx, tz, 4) then
+			if clearSpot(tx) and not inFootprint(ctx.foot, tx, tz, 4) then
 				Prefabs.TireStack(f.StreetProps, Vector3.new(tx, 0, tz), rng)
 				table.insert(ctx.foot, { x1 = tx - 3, x2 = tx + 3, z1 = tz - 3, z2 = tz + 3 })
 			end
@@ -1290,7 +1275,9 @@ local function placeBlock(ctx, blk, pal, zid)
 	for _ = 1, n do
 		local x = rr(rng, 14, 85) * (rng() < 0.5 and -1 or 1)
 		local z = rr(rng, zA + 6, zB - 6)
-		if zid == "neon" then
+		if not clearSpot(x) then
+			continue
+		elseif zid == "neon" then
 			Prefabs.Lamp(f.StreetProps, Vector3.new(x, 0.4, z), 3, C(255, 200, 140), 0)
 		elseif zid == "industrial" then
 			Prefabs.Barrel(f.StreetProps, Vector3.new(x, 0.4, z), pick(rng, { C(200, 70, 50), C(70, 110, 190) }))
@@ -1299,9 +1286,12 @@ local function placeBlock(ctx, blk, pal, zid)
 		end
 	end
 	for _ = 1, math.floor(depth / 45) do
-		Prefabs.Bench(f.StreetProps, Vector3.new(rr(rng, 16, 70) * (rng() < 0.5 and -1 or 1), 0, rr(rng, zA + 10, zB - 10)), rr(rng, 0, math.pi * 2))
+		local bx = rr(rng, 16, 70) * (rng() < 0.5 and -1 or 1)
+		if clearSpot(bx) then
+			Prefabs.Bench(f.StreetProps, Vector3.new(bx, 0, rr(rng, zA + 10, zB - 10)), rr(rng, 0, math.pi * 2))
+		end
 	end
-	if zid == "city" and depth > 60 then
+	if zid == "city" and depth > 60 and not runStart then
 		Prefabs.Kiosk(f.StreetProps, Vector3.new(rr(rng, 18, 40) * (rng() < 0.5 and -1 or 1), 0, (zA + zB) / 2), 0, pick(rng, pal.buildings), "SNACKS")
 	end
 	if zid == "neon" then
@@ -1650,7 +1640,7 @@ local function buildZone(ctx, zid)
 		end
 	end
 
-	Prefabs.DistrictSign(f.StreetProps, Vector3.new(-45, 0.4, blocks[1][1] + 10), zone.name, pal.accent2 or pal.accent, 0)
+	Prefabs.DistrictSign(f.StreetProps, Vector3.new(-45, 0, blocks[1][1] + 10), zone.name, pal.accent2 or pal.accent, 0)
 	if sty == "industrial" then
 		Prefabs.Crane(f.Buildings, Vector3.new(-(HW + 40), 0, (zone.zMin + zone.zMax) / 2 - 60), 0, pal.accent2)
 		Prefabs.Crane(f.Buildings, Vector3.new(HW + 40, 0, (zone.zMin + zone.zMax) / 2 + 60), math.pi, pal.accent)
@@ -1673,7 +1663,6 @@ function Build.Build(opts)
 		local before = Prefabs.Count
 		if section == "World" then
 			buildWorld(ctx)
-			buildSpeedLanes(ctx)
 		elseif section == "Plaza" then
 			buildPlaza(ctx)
 		elseif ZONE_OF[section] then

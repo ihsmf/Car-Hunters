@@ -1,7 +1,7 @@
 -- First-time tutorial (10 steps) and, afterwards, the "next goal" line. One objective card at the top,
 -- a guide beam + marker in the world, and a pulse on the button you need. Progress is saved on the server
 -- (DataService.TutorialSteps must match DONE - 1).
---   1 run to the City (speed lane, arch)      6 upgrade your platform (skipped if it can't be paid)
+--   1 run to the City (sprint, arch)          6 upgrade your platform (skipped if it can't be paid)
 --   2 grab 3 glowing parts                    7 Big Tony: apply your free gear to a car
 --   3 run home: the safe zone banks the loot  8 open JOBS (HUD button)
 --   4 throw parts at your platform            9 reach a checkpoint
@@ -68,10 +68,10 @@ local function nearestDrop(hrp)
 	return target
 end
 
--- the speed lane on the player's side of the plaza, `dz` studs from the arch
-local function lanePoint(hrp, dz)
-	local lx = MapConfig.PlazaLaneX or 0
-	return Vector3.new((hrp and hrp.Position.X < 0) and -lx or lx, 2, MapConfig.EntryZ + dz)
+-- a point in the arch opening (towers at x +-40) on the player's side, `dz` studs from the safe-zone edge
+local function archPoint(hrp, dz)
+	local ax = 18
+	return Vector3.new((hrp and hrp.Position.X < 0) and -ax or ax, 2, MapConfig.EntryZ + dz)
 end
 
 local function gearTotal(st)
@@ -113,16 +113,16 @@ end
 -- step definitions: title, body, colour, target(st, hrp), done(st, hrp) -> bool, progress(st) -> 0..1, text,
 -- pulse(st) -> toy button (or nil)
 local STEPS = {
-	{ "RUN TO THE CITY", "Use the speed lane beside your garage, then run through the big arch", nil,
-		function(_, hrp) return lanePoint(hrp, 12) end,
+	{ "RUN TO THE CITY", "You sprint in the safe zone: run through the big RUN START arch", nil,
+		function(_, hrp) return archPoint(hrp, 12) end,
 		function(_, hrp) return hrp.Position.Z > MapConfig.EntryZ + 6 end },
 	{ "GRAB 3 GLOWING PARTS", "One hit by a car and you lose what you carry", nil,
 		function(_, hrp) return nearestDrop(hrp) end,
 		function() return K.store.CarriedTotal() >= 3 end,
 		function() return math.min(K.store.CarriedTotal(), 3) / 3, string.format("%d / 3", math.min(K.store.CarriedTotal(), 3)) end },
 	{ "RUN HOME TO BANK THEM", "Back through the arch: the safe zone banks your loot automatically", nil,
-		-- a point on the speed lane on the player's side, just inside the arch
-		function(_, hrp) return lanePoint(hrp, -30) end,
+		-- a point on the run apron on the player's side, inside the safe zone behind the arch
+		function(_, hrp) return archPoint(hrp, -30) end,
 		function() return events.banked end },
 	{ "THROW PARTS AT YOUR PLATFORM", "At your platform open THROW, press ALL, then THROW", nil,
 		function(st) return trapPad(st) end,
