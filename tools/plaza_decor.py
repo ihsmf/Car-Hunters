@@ -115,6 +115,10 @@ def apply(x):
         hide(kiosk)
         if shop is not None:
             hide(shop)
+    # the end of the long table (75 tables x 80 from z 80 -> z 6080): the sealed star gate with SOON (blender/mapend.py),
+    # facing the hall, its steps up to the invisible end wall (z 6084)
+    for mesh in ("MapEndGate", "MapEndPortal"):
+        place(mesh, (0, 0, 6088), yaw_to(0, -1))
     club = child(world, "EmeraldClub")
     face_plaza = yaw_to(0, 1)  # the back wall faces +Z
     for i in list(club.iter("Item")):

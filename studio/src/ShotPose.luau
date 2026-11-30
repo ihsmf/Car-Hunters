@@ -162,8 +162,8 @@ local function smooth(t)
 end
 
 -- the mid-air spin ("вертушка"): two full turns while airborne, eased in and out, done before the landing
-function S.Spin(u)
-	return math.pi * 4 * smooth((u - .15) / .25)
+function S.Spin(u, turns)
+	return math.pi * 2 * (turns or 2) * smooth((u - .15) / .25)
 end
 function S.SpinAbout(pivot, angle)
 	if angle == 0 then return CFrame.identity end
@@ -179,7 +179,9 @@ end
 -- Void Strike timeline (u = Progress): crouch .08-.16, jump .14-.40 (up to 2.6 studs) with the cue swung high
 -- overhead .14-.32, slammed down into the stance .32-.42, the draw .42-.72, the held breath .72-.86, the stroke .86-1.
 -- Returns back, blend, charge, lift, swing.
-function S.Timeline(elapsed, windup, power)
+-- style (ShotAura.Style): jump = apex height in studs, turns = full turns in the air (each cue has its own)
+function S.Timeline(elapsed, windup, power, style)
+	local jump, turns = style and style.jump or 6.5, style and style.turns or 2
 	local approach = S.ApproachTime(windup)
 	local blend = smooth(elapsed / approach)
 	local u = S.Progress(elapsed, windup)
@@ -187,12 +189,12 @@ function S.Timeline(elapsed, windup, power)
 	local lift = 0
 	if u >= .06 and u < .14 then lift = -.6*math.sin((u-.06)/.08*math.pi) end -- crouch
 	local air = (u-.12)/.32
-	if air > 0 and air < 1 then lift += 6.5*math.sin(air*math.pi)^.7 end -- high jump with hang time at the apex
+	if air > 0 and air < 1 then lift += jump*math.sin(air*math.pi)^.7 end -- high jump with hang time at the apex
 	if u >= .44 and u < .52 then lift = -.55*math.sin((u-.44)/.08*math.pi) end -- landing knee bend
 	-- two-handed overhead swing: up .12-.26, hang to .34, whip forward into the stance by .44
 	local swing = 2.4*smooth((u-.12)/.14)*(1-math.clamp((u-.34)/.1,0,1)^2)
 	local charge = smooth((u-.38)/.48)
-	if u<.46 then return 0,blend,charge*.3,lift,swing,S.Spin(u) % (math.pi * 2) end
+	if u<.46 then return 0,blend,charge*.3,lift,swing,S.Spin(u, turns) % (math.pi * 2) end
 	if u<.72 then return draw*smooth((u-.46)/.26),blend,charge,lift,swing end
 	if u<.86 then return draw,blend,1,lift,swing end
 	local stroke=(u-.86)/.14

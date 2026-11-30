@@ -1501,12 +1501,15 @@ def main():
     elif "shot" in sys.argv:  # the Void Strike shot meshes (blender/shot_props.py)
         import shot_props
         sets = shot_props.kit()
+    elif "mapend" in sys.argv:  # the sealed gate at the end of the long table (blender/mapend.py)
+        import mapend
+        sets = mapend.kit()
     elif "reveals" in sys.argv:  # ball-drop scene props (blender/reveal_props*.py), optional table numbers
         import reveal_props
         sets = reveal_props.kit({int(a) for a in sys.argv if a.isdigit()} or None)
     elif "finale" in sys.argv or "hall" in sys.argv or "land" in sys.argv:
         sets = FINALE if "finale" in sys.argv else HALL if "hall" in sys.argv else LAND
-    if "theme" in sys.argv or "plaza" in sys.argv or "club" in sys.argv or "balls" in sys.argv or "ceilings" in sys.argv or "zones" in sys.argv or "reveals" in sys.argv or "shot" in sys.argv or "finale" in sys.argv or "hall" in sys.argv or "land" in sys.argv:  # only these sets, next to the existing meshes
+    if "theme" in sys.argv or "plaza" in sys.argv or "club" in sys.argv or "balls" in sys.argv or "ceilings" in sys.argv or "zones" in sys.argv or "reveals" in sys.argv or "shot" in sys.argv or "mapend" in sys.argv or "finale" in sys.argv or "hall" in sys.argv or "land" in sys.argv:  # only these sets, next to the existing meshes
         for name, fn in sets:
             reset()
             fn()

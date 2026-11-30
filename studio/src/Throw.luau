@@ -633,8 +633,8 @@ local function windup(start, mine, payload, shot)
 	local power = math.clamp(payload.power or .4,0,1)
 	local accent = C.CueAuraColors[payload.dragon and 31 or payload.cue] or def.inlay
 	local drawEnergy = StrikeFX.Draw(prop,accent,C.CueScale,power,payload.cue)
-	local auraFx = ShotAura.Start({ start = start, dir = ShotPose.Dir, root = root, char = char, accent = accent, mine = mine,
-		tier = payload.dragon and 0.6 or math.clamp(((payload.cue or 1) - 1) / math.max(1, #C.Cues - 1), 0, 1) })
+	local style = ShotAura.Style(payload.cue, payload.dragon) -- each cue: its own jump, turns, element and signatures
+	local auraFx = ShotAura.Start({ start = start, dir = ShotPose.Dir, root = root, char = char, accent = accent, mine = mine, style = style })
 	local cueBall = shot.ball
 	if cueBall then cueBall.LocalTransparencyModifier = 1 end -- it is assembled from pieces first
 	local build = assembly(start, payload.gold, accent)
@@ -742,7 +742,7 @@ local function windup(start, mine, payload, shot)
 	if appearance then appearance.Parent = nil end
 	while not shot.cancelled and workspace:GetServerTimeNow() < payload.impactAt do
 		local t = workspace:GetServerTimeNow() - payload.started
-		back, blend, charge, lift, swing, spin = ShotPose.Timeline(t,W,power)
+		back, blend, charge, lift, swing, spin = ShotPose.Timeline(t,W,power,style)
 		lift, swing, spin = lift or 0, swing or 0, spin or 0
 		local u = ShotPose.Progress(t, W)
 		auraFx.Update(u, lift)
@@ -751,29 +751,32 @@ local function windup(start, mine, payload, shot)
 		-- the spin: the cue sweeps a light disc; every half turn a ring of light and sparks bursts off the body
 		local spinning = u > .14 and u < .42
 		cueTrail.Enabled = spinning
-		local turns = math.floor(math.clamp((u - .15) / .25, 0, 1) * 4 + 0.001)
+		local turns = math.floor(math.clamp((u - .15) / .25, 0, 1) * 2 * style.turns + 0.001)
 		if spinning and turns > (beats.half or 0) then
 			beats.half = turns
 			local body = root and root.Position or mid
 			local ring = Instance.new("Part")
 			ring.Shape, ring.Anchored, ring.CanCollide, ring.CanQuery, ring.CanTouch, ring.CastShadow = Enum.PartType.Cylinder, true, false, false, false, false
-			ring.Material, ring.Color, ring.Size = Enum.Material.Neon, accent:Lerp(WHITE, .35), Vector3.new(0.15, 2, 2)
+			ring.Material, ring.Size = Enum.Material.Neon, Vector3.new(0.15, 2, 2)
+			ring.Color = style.legend and Color3.fromHSV((turns / 8) % 1, .7, 1) or accent:Lerp(WHITE, .35)
 			ring.CFrame = CFrame.new(body) * CFrame.Angles(0, 0, math.pi / 2)
 			ring.Parent = workspace
-			tween(ring, .4, { Size = Vector3.new(0.15, 16, 16), Transparency = 1 }, Enum.EasingStyle.Quart)
+			tween(ring, .4, { Size = Vector3.new(0.15, 8 + 10 * style.k, 8 + 10 * style.k), Transparency = 1 }, Enum.EasingStyle.Quart)
 			task.delay(.45, ring.Destroy, ring)
-			burst(body, accent:Lerp(WHITE, .3), 18, 14)
+			burst(body, accent:Lerp(WHITE, .3), 8 + math.floor(16 * style.k), 14)
 			if turns % 2 == 1 then sfx("Spin") end -- one whoosh per full turn
-			if mine then hardShake(.12) end
+			if mine then hardShake(.06 + .1 * style.k) end
 		end
 		if u >= .44 and not beats.land then
 			beats.land = true
 			sfx("Land")
 			local feet = (root and root.Position or mid) - Vector3.new(0, 2.9, 0)
-			shockwave(feet + Vector3.new(0, .1, 0), accent, 20, .5)
-			task.delay(.08, function() shockwave(feet + Vector3.new(0, .15, 0), WHITE, 30, .6) end)
-			burst(feet + Vector3.new(0, .4, 0), accent:Lerp(WHITE, .4), 40, 12)
-			if mine then hardShake(.55) end
+			local sz = 0.55 + 0.45 * style.k
+			shockwave(feet + Vector3.new(0, .1, 0), accent, 20 * sz, .5)
+			if style.k >= .3 then task.delay(.08, function() shockwave(feet + Vector3.new(0, .15, 0), WHITE, 30 * sz, .6) end) end
+			if style.legend then task.delay(.16, function() shockwave(feet + Vector3.new(0, .2, 0), Color3.fromRGB(255, 80, 200), 46, .7) end) end
+			burst(feet + Vector3.new(0, .4, 0), accent:Lerp(WHITE, .4), 12 + math.floor(30 * style.k), 12)
+			if mine then hardShake(.2 + .4 * style.k + (style.legend and .3 or 0)) end
 		end
 		if u >= .46 and not beats.assemble then beats.assemble = true; sfx("Assemble") end
 		local a = math.clamp((u - .45) / .35, 0, 1)
@@ -836,7 +839,21 @@ local function windup(start, mine, payload, shot)
 			shockwave(start - Vector3.new(0, 0.9, 0), accent, 22, 0.45)
 			shockwave(start - Vector3.new(0, 0.9, 0), WHITE, 34, 0.6)
 		end)
-		hardShake(0.6)
+		hardShake(0.35 + 0.3 * style.k)
+		if style.legend then -- Legend: a rainbow strobe, six colour waves and the biggest shake in the game
+			for i = 1, 6 do
+				task.delay(0.1 + i * 0.09, function()
+					local c = Color3.fromHSV((i / 6) % 1, 0.8, 1)
+					doFlash(c, .4, .12)
+					shockwave(start - Vector3.new(0, 0.9, 0), c, 30 + i * 9, 0.55)
+				end)
+			end
+			task.delay(0.12, function()
+				cc.TintColor = Color3.fromRGB(255, 200, 255)
+				tween(cc, 1.2, { TintColor = WHITE })
+			end)
+			hardShake(1.2)
+		end
 	end
 	StrikeFX.Contact(tip,ShotPose.Dir,accent,power,payload.cue)
 	burst(tip,WHITE,16,6)
