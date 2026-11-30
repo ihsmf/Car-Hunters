@@ -3172,9 +3172,13 @@ function S.Animator(char, slot, origin)
         end
 	end
 	local ball = S.Ball(slot)
-	return function(back, blend, lift, swing)
-		lift, swing = lift or 0, swing or 0
+	return function(back, blend, lift, swing, spin)
+		lift, swing, spin = lift or 0, swing or 0, spin or 0
+		local hrp = char.HumanoidRootPart.CFrame
+		-- the spin turns the whole pose (body, hands, feet, the cue) about the vertical axis through the root
+		local turn = S.SpinAbout(hrp.Position, spin)
 		local cueCf, grip = S.CuePose(ball, back, lift, swing)
+		cueCf, grip = turn * cueCf, turn * grip
 		-- airborne: hips rise by lift, the feet tuck up (knees bend), the bridge hand joins the right hand on the cue
 		local both = S.Both(swing)
 		local up = Vector3.new(0, lift, 0)
@@ -3182,10 +3186,10 @@ function S.Animator(char, slot, origin)
 		-- two-handed grip: the left hand closes just above the right on the butt of the cue
 		local leftHand = (bridge + up):Lerp(grip + cueCf.UpVector * 0.55, both)
 		local pose = Rig.Solve(joints, char.HumanoidRootPart.CFrame, {
-			root = CFrame.new(0, lift, 0) * rootAngle:Lerp(CFrame.Angles(0.15, 0, 0), both), waist = waist:Lerp(CFrame.Angles(-0.25, 0, 0), both),
+			root = CFrame.new(0, lift, 0) * CFrame.Angles(0, spin, 0) * rootAngle:Lerp(CFrame.Angles(0.15, 0, 0), both), waist = waist:Lerp(CFrame.Angles(-0.25, 0, 0), both),
 			neck = neck:Lerp(CFrame.Angles(0.2, 0, 0), both), rightHand = grip, leftHand = leftHand,
-			rightFoot = right + tuck, leftFoot = left + tuck,
-			rightPole = Vector3.new(-.4,.2,-1).Unit, leftPole = Vector3.new(1,.6,0).Unit,
+			rightFoot = turn * (right + tuck), leftFoot = turn * (left + tuck),
+			rightPole = turn:VectorToWorldSpace(Vector3.new(-.4,.2,-1).Unit), leftPole = turn:VectorToWorldSpace(Vector3.new(1,.6,0).Unit),
 		})
 		for name, transform in pose do pose[name] = CFrame.identity:Lerp(transform, blend) end
 		Rig.Apply(joints, pose)
@@ -3202,6 +3206,15 @@ end
 local function smooth(t)
 	t = math.clamp(t,0,1)
 	return t*t*(3-2*t)
+end
+
+-- the mid-air spin ("вертушка"): two full turns while airborne, eased in and out, done before the landing
+function S.Spin(u)
+	return math.pi * 4 * smooth((u - .15) / .25)
+end
+function S.SpinAbout(pivot, angle)
+	if angle == 0 then return CFrame.identity end
+	return CFrame.new(pivot) * CFrame.Angles(0, angle, 0) * CFrame.new(-pivot)
 end
 
 -- progress after the approach (0..1): the shared clock of the pose, the aura, the ball assembly and the camera
@@ -3226,7 +3239,7 @@ function S.Timeline(elapsed, windup, power)
 	-- two-handed overhead swing: up .12-.26, hang to .34, whip forward into the stance by .44
 	local swing = 2.4*smooth((u-.12)/.14)*(1-math.clamp((u-.34)/.1,0,1)^2)
 	local charge = smooth((u-.38)/.48)
-	if u<.46 then return 0,blend,charge*.3,lift,swing end
+	if u<.46 then return 0,blend,charge*.3,lift,swing,S.Spin(u) % (math.pi * 2) end
 	if u<.72 then return draw*smooth((u-.46)/.26),blend,charge,lift,swing end
 	if u<.86 then return draw,blend,1,lift,swing end
 	local stroke=(u-.86)/.14
@@ -106306,7 +106319,7 @@ local function windup(start, mine, payload, shot)
 	if cueBall then cueBall.LocalTransparencyModifier = 1 end -- it is assembled from pieces first
 	local build = assembly(start, payload.gold, accent)
 	local built = false
-	local back, blend, charge, lift, swing = 0, 0, 0, 0, 0
+	local back, blend, charge, lift, swing, spin = 0, 0, 0, 0, 0, 0
 	local hidden = false
 	local started = false
 	local conn
@@ -106347,7 +106360,7 @@ local function windup(start, mine, payload, shot)
 	shot.cleanPose = cleanup
 	if animate then
 		conn = RunService.PreSimulation:Connect(function()
-			if char.Parent and hum.Health > 0 and started then animate(back, blend, lift, swing) end
+			if char.Parent and hum.Health > 0 and started then animate(back, blend, lift, swing, spin) end
 		end)
 	end
 	if mine then
@@ -106379,6 +106392,7 @@ local function windup(start, mine, payload, shot)
 	local function place(release)
 		if not appearance then return end
 		local cf = ShotPose.CuePose(start, back, lift, swing)
+		if spin ~= 0 and root then cf = ShotPose.SpinAbout(root.Position, spin) * cf end -- the cue turns with the body
 		prop.CFrame=cf
 		drawEnergy(cf,workspace:GetServerTimeNow(),charge,release or 0)
 		if native then
@@ -106392,8 +106406,8 @@ local function windup(start, mine, payload, shot)
 	if appearance then appearance.Parent = nil end
 	while not shot.cancelled and workspace:GetServerTimeNow() < payload.impactAt do
 		local t = workspace:GetServerTimeNow() - payload.started
-		back, blend, charge, lift, swing = ShotPose.Timeline(t,W,power)
-		lift, swing = lift or 0, swing or 0
+		back, blend, charge, lift, swing, spin = ShotPose.Timeline(t,W,power)
+		lift, swing, spin = lift or 0, swing or 0, spin or 0
 		local u = ShotPose.Progress(t, W)
 		auraFx.Update(u, lift)
 		-- sound beats + the landing
@@ -106403,6 +106417,8 @@ local function windup(start, mine, payload, shot)
 		end
 		if u >= .12 and not beats.jump then beats.jump = true; sfx("Jump") end
 		if u >= .34 and not beats.swing then beats.swing = true; sfx("Swing") end
+		if u >= .17 and not beats.spin1 then beats.spin1 = true; sfx("Swing") end -- a whoosh per turn of the spin
+		if u >= .27 and not beats.spin2 then beats.spin2 = true; sfx("Swing") end
 		if u >= .45 and not beats.assemble then beats.assemble = true; sfx("Assemble") end
 		if u >= .44 and not beats.land then
 			beats.land = true
@@ -106444,7 +106460,7 @@ local function windup(start, mine, payload, shot)
 		build.Finish()
 		if cueBall and cueBall.Parent then cueBall.LocalTransparencyModifier = 0 end
 	end
-	back, blend, charge, lift, swing = -.30, 1, .16, 0, 0
+	back, blend, charge, lift, swing, spin = -.30, 1, .16, 0, 0, 0
 	if not hidden and appearance then
 		if real and real.Parent then real:SetAttribute("LocalCueHidden", true) end
 		appearance.Parent = prop

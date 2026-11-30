@@ -104,9 +104,13 @@ function S.Animator(char, slot, origin)
         end
 	end
 	local ball = S.Ball(slot)
-	return function(back, blend, lift, swing)
-		lift, swing = lift or 0, swing or 0
+	return function(back, blend, lift, swing, spin)
+		lift, swing, spin = lift or 0, swing or 0, spin or 0
+		local hrp = char.HumanoidRootPart.CFrame
+		-- the spin turns the whole pose (body, hands, feet, the cue) about the vertical axis through the root
+		local turn = S.SpinAbout(hrp.Position, spin)
 		local cueCf, grip = S.CuePose(ball, back, lift, swing)
+		cueCf, grip = turn * cueCf, turn * grip
 		-- airborne: hips rise by lift, the feet tuck up (knees bend), the bridge hand joins the right hand on the cue
 		local both = S.Both(swing)
 		local up = Vector3.new(0, lift, 0)
@@ -114,10 +118,10 @@ function S.Animator(char, slot, origin)
 		-- two-handed grip: the left hand closes just above the right on the butt of the cue
 		local leftHand = (bridge + up):Lerp(grip + cueCf.UpVector * 0.55, both)
 		local pose = Rig.Solve(joints, char.HumanoidRootPart.CFrame, {
-			root = CFrame.new(0, lift, 0) * rootAngle:Lerp(CFrame.Angles(0.15, 0, 0), both), waist = waist:Lerp(CFrame.Angles(-0.25, 0, 0), both),
+			root = CFrame.new(0, lift, 0) * CFrame.Angles(0, spin, 0) * rootAngle:Lerp(CFrame.Angles(0.15, 0, 0), both), waist = waist:Lerp(CFrame.Angles(-0.25, 0, 0), both),
 			neck = neck:Lerp(CFrame.Angles(0.2, 0, 0), both), rightHand = grip, leftHand = leftHand,
-			rightFoot = right + tuck, leftFoot = left + tuck,
-			rightPole = Vector3.new(-.4,.2,-1).Unit, leftPole = Vector3.new(1,.6,0).Unit,
+			rightFoot = turn * (right + tuck), leftFoot = turn * (left + tuck),
+			rightPole = turn:VectorToWorldSpace(Vector3.new(-.4,.2,-1).Unit), leftPole = turn:VectorToWorldSpace(Vector3.new(1,.6,0).Unit),
 		})
 		for name, transform in pose do pose[name] = CFrame.identity:Lerp(transform, blend) end
 		Rig.Apply(joints, pose)
@@ -134,6 +138,15 @@ end
 local function smooth(t)
 	t = math.clamp(t,0,1)
 	return t*t*(3-2*t)
+end
+
+-- the mid-air spin ("вертушка"): two full turns while airborne, eased in and out, done before the landing
+function S.Spin(u)
+	return math.pi * 4 * smooth((u - .15) / .25)
+end
+function S.SpinAbout(pivot, angle)
+	if angle == 0 then return CFrame.identity end
+	return CFrame.new(pivot) * CFrame.Angles(0, angle, 0) * CFrame.new(-pivot)
 end
 
 -- progress after the approach (0..1): the shared clock of the pose, the aura, the ball assembly and the camera
@@ -158,7 +171,7 @@ function S.Timeline(elapsed, windup, power)
 	-- two-handed overhead swing: up .12-.26, hang to .34, whip forward into the stance by .44
 	local swing = 2.4*smooth((u-.12)/.14)*(1-math.clamp((u-.34)/.1,0,1)^2)
 	local charge = smooth((u-.38)/.48)
-	if u<.46 then return 0,blend,charge*.3,lift,swing end
+	if u<.46 then return 0,blend,charge*.3,lift,swing,S.Spin(u) % (math.pi * 2) end
 	if u<.72 then return draw*smooth((u-.46)/.26),blend,charge,lift,swing end
 	if u<.86 then return draw,blend,1,lift,swing end
 	local stroke=(u-.86)/.14

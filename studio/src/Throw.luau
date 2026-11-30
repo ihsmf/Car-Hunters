@@ -639,7 +639,7 @@ local function windup(start, mine, payload, shot)
 	if cueBall then cueBall.LocalTransparencyModifier = 1 end -- it is assembled from pieces first
 	local build = assembly(start, payload.gold, accent)
 	local built = false
-	local back, blend, charge, lift, swing = 0, 0, 0, 0, 0
+	local back, blend, charge, lift, swing, spin = 0, 0, 0, 0, 0, 0
 	local hidden = false
 	local started = false
 	local conn
@@ -680,7 +680,7 @@ local function windup(start, mine, payload, shot)
 	shot.cleanPose = cleanup
 	if animate then
 		conn = RunService.PreSimulation:Connect(function()
-			if char.Parent and hum.Health > 0 and started then animate(back, blend, lift, swing) end
+			if char.Parent and hum.Health > 0 and started then animate(back, blend, lift, swing, spin) end
 		end)
 	end
 	if mine then
@@ -712,6 +712,7 @@ local function windup(start, mine, payload, shot)
 	local function place(release)
 		if not appearance then return end
 		local cf = ShotPose.CuePose(start, back, lift, swing)
+		if spin ~= 0 and root then cf = ShotPose.SpinAbout(root.Position, spin) * cf end -- the cue turns with the body
 		prop.CFrame=cf
 		drawEnergy(cf,workspace:GetServerTimeNow(),charge,release or 0)
 		if native then
@@ -725,8 +726,8 @@ local function windup(start, mine, payload, shot)
 	if appearance then appearance.Parent = nil end
 	while not shot.cancelled and workspace:GetServerTimeNow() < payload.impactAt do
 		local t = workspace:GetServerTimeNow() - payload.started
-		back, blend, charge, lift, swing = ShotPose.Timeline(t,W,power)
-		lift, swing = lift or 0, swing or 0
+		back, blend, charge, lift, swing, spin = ShotPose.Timeline(t,W,power)
+		lift, swing, spin = lift or 0, swing or 0, spin or 0
 		local u = ShotPose.Progress(t, W)
 		auraFx.Update(u, lift)
 		-- sound beats + the landing
@@ -736,6 +737,8 @@ local function windup(start, mine, payload, shot)
 		end
 		if u >= .12 and not beats.jump then beats.jump = true; sfx("Jump") end
 		if u >= .34 and not beats.swing then beats.swing = true; sfx("Swing") end
+		if u >= .17 and not beats.spin1 then beats.spin1 = true; sfx("Swing") end -- a whoosh per turn of the spin
+		if u >= .27 and not beats.spin2 then beats.spin2 = true; sfx("Swing") end
 		if u >= .45 and not beats.assemble then beats.assemble = true; sfx("Assemble") end
 		if u >= .44 and not beats.land then
 			beats.land = true
@@ -777,7 +780,7 @@ local function windup(start, mine, payload, shot)
 		build.Finish()
 		if cueBall and cueBall.Parent then cueBall.LocalTransparencyModifier = 0 end
 	end
-	back, blend, charge, lift, swing = -.30, 1, .16, 0, 0
+	back, blend, charge, lift, swing, spin = -.30, 1, .16, 0, 0, 0
 	if not hidden and appearance then
 		if real and real.Parent then real:SetAttribute("LocalCueHidden", true) end
 		appearance.Parent = prop
