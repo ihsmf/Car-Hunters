@@ -107,27 +107,34 @@ function Fx.Start(storeModule)
 			mood.sat = mood.sat + (target.sat - mood.sat) * a
 			mood.tint = mood.tint:Lerp(target.tint, a)
 			mood.amb = mood.amb:Lerp(target.amb, a)
-			local now = os.clock()
-			if written.clock == nil or (math.abs(mood.clock - written.clock) > 0.01 and now - lastClockWrite >= CLOCK_EVERY) then
-				written.clock = mood.clock
-				lastClockWrite = now
-				Lighting.ClockTime = mood.clock
-			end
-			if written.bright == nil or math.abs(mood.bright - written.bright) > 0.005 then
-				written.bright = mood.bright
-				Lighting.Brightness = mood.bright
-			end
-			if written.amb == nil or colorDiff(mood.amb, written.amb) > 0.002 then
-				written.amb = mood.amb
-				Lighting.OutdoorAmbient = mood.amb
-			end
-			if written.tint == nil or colorDiff(mood.tint, written.tint) > 0.002 then
-				written.tint = mood.tint
-				tintFx.TintColor = mood.tint
-			end
-			if written.sat == nil or math.abs(mood.sat - written.sat) > 0.002 then
-				written.sat = mood.sat
-				tintFx.Saturation = mood.sat
+			if Lighting:GetAttribute("VoidHold") then
+				-- the void cinematic (VoidStage) holds Lighting black: write nothing now, everything once it lets go
+				if next(written) then
+					written = {}
+				end
+			else
+				local now = os.clock()
+				if written.clock == nil or (math.abs(mood.clock - written.clock) > 0.01 and now - lastClockWrite >= CLOCK_EVERY) then
+					written.clock = mood.clock
+					lastClockWrite = now
+					Lighting.ClockTime = mood.clock
+				end
+				if written.bright == nil or math.abs(mood.bright - written.bright) > 0.005 then
+					written.bright = mood.bright
+					Lighting.Brightness = mood.bright
+				end
+				if written.amb == nil or colorDiff(mood.amb, written.amb) > 0.002 then
+					written.amb = mood.amb
+					Lighting.OutdoorAmbient = mood.amb
+				end
+				if written.tint == nil or colorDiff(mood.tint, written.tint) > 0.002 then
+					written.tint = mood.tint
+					tintFx.TintColor = mood.tint
+				end
+				if written.sat == nil or math.abs(mood.sat - written.sat) > 0.002 then
+					written.sat = mood.sat
+					tintFx.Saturation = mood.sat
+				end
 			end
 		end
 		local t = os.clock()

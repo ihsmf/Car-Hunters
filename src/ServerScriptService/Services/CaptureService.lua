@@ -188,7 +188,7 @@ function Capture.ThrowBatch(player, counts, merge, chosen)
 		end
 		Net.Get("ThrowResult"):FireClient(player, {
 			partId = r.partId, typeId = r.typeId, uid = r.uid, rarity = r.rarity, slot = r.slot, isNew = r.isNew, bonus = r.bonus,
-			merged = r.merged, sold = r.sold, pityUsed = anyPity, points = points, parts = total,
+			merged = r.merged, sold = r.sold, pityUsed = anyPity, points = points, parts = total, plan = plan, -- plan: the void throw shows these parts
 			animTime = animTime, speed = EconomyConfig.ThrowAnimTime / animTime,
 		})
 	else
