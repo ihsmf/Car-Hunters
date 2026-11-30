@@ -1020,7 +1020,7 @@ def materials():
         "LensClear": glassy("W203_Lens_Clear", (0.92, 0.94, 0.95, 1)),
         "LensRed": principled("W203_Lens_Red", (0.20, 0.004, 0.005, 1), rough=0.08, coat=1.0, coat_rough=0.01),
         "LensAmber": principled("W203_Lens_Amber", (0.55, 0.20, 0.012, 1), rough=0.1, coat=1.0, coat_rough=0.01),
-        "Tire": principled("W203_Tyre", (0.022, 0.022, 0.024, 1), rough=0.78),
+        "Tire": principled("W203_Tyre", (0.012, 0.012, 0.013, 1), rough=0.86),
         "Rim": principled("W203_Rim_Alloy", (0.62, 0.63, 0.64, 1), metal=1.0, rough=0.22),
         "DarkMetal": principled("W203_DarkMetal", (0.12, 0.12, 0.12, 1), metal=1.0, rough=0.45),
         "Interior": principled("W203_Interior", (0.03, 0.03, 0.032, 1), rough=0.75),
@@ -1124,8 +1124,28 @@ def studio():
     sc.view_settings.exposure = 0.0
     w = bpy.data.worlds.new("studio")
     w.use_nodes = True
-    w.node_tree.nodes["Background"].inputs[0].default_value = (0.012, 0.013, 0.015, 1)
-    w.node_tree.nodes["Background"].inputs[1].default_value = 1.0
+    # soft gradient environment (bright overhead, dark below) seen only in reflections; camera rays see the dark studio
+    nt = w.node_tree
+    bg = nt.nodes["Background"]
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].position = 0.45
+    ramp.color_ramp.elements[0].color = (0.006, 0.006, 0.007, 1)
+    ramp.color_ramp.elements[1].position = 0.75
+    ramp.color_ramp.elements[1].color = (0.30, 0.31, 0.33, 1)
+    mr = nt.nodes.new("ShaderNodeMapRange")
+    mr.inputs["From Min"].default_value = -1.0
+    lp = nt.nodes.new("ShaderNodeLightPath")
+    mix = nt.nodes.new("ShaderNodeMixRGB")
+    mix.inputs["Color2"].default_value = (0.012, 0.013, 0.015, 1)
+    nt.links.new(tc.outputs["Generated"], sep.inputs[0])
+    nt.links.new(sep.outputs["Z"], mr.inputs["Value"])
+    nt.links.new(mr.outputs["Result"], ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs["Color"], mix.inputs["Color1"])
+    nt.links.new(lp.outputs["Is Camera Ray"], mix.inputs["Fac"])
+    nt.links.new(mix.outputs["Color"], bg.inputs["Color"])
+    bg.inputs[1].default_value = 1.0
     sc.world = w
     # cyclorama: floor sweeping up into the back wall (camera looks toward +Y)
     prof = [(-40.0, 0.0), (5.0, 0.0)]
@@ -1199,7 +1219,7 @@ VIEW_SET = {
     # name: (car yaw deg, camera distance, camera height, look-at height, lens)
     "fq": (-138, 8.3, 1.55, 0.62, 50),
     "rq": (138, 8.3, 1.55, 0.62, 50),
-    "side": (180, 9.2, 0.92, 0.66, 50),
+    "side": (180, 8.0, 0.92, 0.66, 50),
     "front": (-90, 7.6, 1.05, 0.66, 55),
     "cfront": (-128, 5.4, 1.25, 0.7, 50),   # debug close-ups
     "crear": (128, 5.4, 1.35, 0.75, 50),
