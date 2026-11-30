@@ -96,10 +96,10 @@ CROWN = Curve([(2.06, 0.0), (1.96, 0.016), (1.7, 0.03), (1.0, 0.036), (0.8, 0.03
 WF = Curve([(0.0, 0.795), (0.04, 0.828), (0.10, 0.848), (0.30, 0.860), (0.55, 0.863), (0.75, 0.863), (0.855, 0.8635), (0.875, 0.858),
             (0.92, 0.848), (0.96, 0.834), (0.985, 0.820), (1.0, 0.806)])
 SIDE_F = [0.0, 0.04, 0.10, 0.20, 0.32, 0.45, 0.58, 0.70, 0.79, 0.835, 0.858, 0.88, 0.92, 0.96, 0.985, 1.0]
-BOT_A = [0.0, 0.5, 0.85]
+BOT_A = [0.0, 0.85]
 TOP_B = [("o", 0.07), ("o", 0.28), ("o", 0.6), ("o", 1.0), ("c", 0.0), ("c", -0.035), ("i", 0.33), ("i", 0.68), ("i", 1.0)]
 ROWS = [("bot", a) for a in BOT_A] + [("side", f) for f in SIDE_F] + [("top", b) for b in TOP_B]
-NCOL = 84
+NCOL = 60
 
 
 def plan(x, z):
@@ -353,7 +353,7 @@ def body_face_mat(c, nrm):
         xw = lerp(XCOWL, XA, (ay / max(yg(x), 0.1)) ** 2)
         xb = lerp(XDECK, XC, (ay / max(yg(x), 0.1)) ** 2)
         if xb + 0.01 < x < xw - 0.01:
-            return "Interior"
+            return None      # hidden under the greenhouse: replaced by a flat interior deck
     return "Paint"
 
 
@@ -362,11 +362,13 @@ def split_into_geo(ob, matfn):
     for p in me.polygons:
         c = p.center
         m = matfn(c, p.normal)
+        if m is None:
+            continue
         add(m, [me.vertices[v].co.copy() for v in p.vertices], [tuple(range(len(p.vertices)))])
 
 
 # ---------------------------------------------------------------- greenhouse (pillars, roof, glass)
-NRIB = (12, 26, 14)
+NRIB = (10, 22, 12)
 
 
 def rib_params():
@@ -454,7 +456,7 @@ def build_greenhouse():
     for p in loop:
         n = Vector((0, 1, 0.25)).normalized()
         nrm.append(n)
-    tube(loop, nrm, 0.014, 0.004, "Chrome", closed=True, mirror=True)
+    tube(loop, nrm, 0.014, 0.004, "Chrome", closed=True, mirror=True, prof=[(-0.5, 0.0), (-0.3, 1.0), (0.3, 1.0), (0.5, 0.0)])
     # belt chrome strip on the body below the glass (front door to quarter)
     return ribs
 
@@ -553,7 +555,7 @@ def orient(verts, faces, want):
     return out
 
 
-def patch(view, outline, mat, off=0.004, dome=0.0, rings=(1.0, 0.75, 0.5, 0.25), skirt="Trim", mirror=False, step=0.032,
+def patch(view, outline, mat, off=0.004, dome=0.0, rings=(1.0, 0.6, 0.25), skirt="Trim", mirror=False, step=0.04,
           tilt=None):
     """surface patch inside a 2-D outline, raised `off` (+ dome at the centre) along the body normal, with a skirt down to
     the body. tilt(a, b) -> extra offset (for slanted lens faces)."""
@@ -627,7 +629,7 @@ def strip(view, poly, mat, width=0.005, off=0.0012, closed=False, mirror=False, 
     """raised strip (gap line, trim, slat) following a 2-D polyline projected onto the body; thin gap lines are flat
     ribbons hovering 1 mm above the paint"""
     gap = width <= 0.006
-    pl = resample(poly, step or (0.04 if gap else 0.025), closed=closed)
+    pl = resample(poly, step or (0.05 if gap else 0.04), closed=closed)
     pts, nrms = [], []
     for a, b in pl:
         loc, nn = hit(view, a, b)
@@ -722,7 +724,7 @@ def build_rear():
         patch("rear", rrect(sgn * 0.70, 0.43, 0.10, 0.025, 0.01, 2), "LensRed", off=0.004, rings=(1.0, 0.4), skirt=None)
     # exhaust tip (twin oval) under the right side of the bumper
     for y in (-0.50, -0.60):
-        exhaust_tip(Vector((-2.262, y, 0.235)))
+        exhaust_tip(Vector((-2.20, y, 0.235)))
     # plate recess (blank, no characters)
     patch("rear", rrect(0.0, 0.80, 0.53, 0.125, 0.015, 3), "Trim", off=0.0015, rings=(1.0, 0.5), skirt=None)
 
@@ -743,17 +745,17 @@ def exhaust_tip(c):
 
 def build_side():
     # door shut lines
-    strip("side", [(0.725, 0.935), (0.735, 0.80), (0.76, 0.62), (0.80, 0.48), (0.84, 0.31)], "Trim", width=0.005, mirror=True)
-    strip("side", [(-0.245, 0.958), (-0.25, 0.70), (-0.255, 0.31)], "Trim", width=0.005, mirror=True)
-    strip("side", [(-0.985, 0.975), (-0.985, 0.62), (-0.975, 0.45), (-0.96, 0.31)], "Trim", width=0.005, mirror=True)
-    strip("side", [(0.84, 0.31), (0.3, 0.305), (-0.3, 0.305), (-0.96, 0.31)], "Trim", width=0.005, mirror=True)
+    strip("side", [(0.725, 0.935), (0.735, 0.80), (0.76, 0.62), (0.80, 0.48), (0.84, 0.31)], "Trim", width=0.005, mirror=True, step=0.12)
+    strip("side", [(-0.245, 0.958), (-0.25, 0.70), (-0.255, 0.31)], "Trim", width=0.005, mirror=True, step=0.12)
+    strip("side", [(-0.985, 0.975), (-0.985, 0.62), (-0.975, 0.45), (-0.96, 0.31)], "Trim", width=0.005, mirror=True, step=0.12)
+    strip("side", [(0.84, 0.31), (0.3, 0.305), (-0.3, 0.305), (-0.96, 0.31)], "Trim", width=0.005, mirror=True, step=0.12)
     # bumper / fender splits
-    strip("side", [(1.71, 0.60), (1.9, 0.592), (2.06, 0.585)], "Trim", width=0.005, mirror=True)
-    strip("side", [(-1.74, 0.665), (-2.0, 0.665), (-2.25, 0.665)], "Trim", width=0.005, mirror=True)
+    strip("side", [(1.71, 0.60), (1.9, 0.592), (2.06, 0.585)], "Trim", width=0.005, mirror=True, step=0.12)
+    strip("side", [(-1.74, 0.665), (-2.0, 0.665), (-2.25, 0.665)], "Trim", width=0.005, mirror=True, step=0.12)
     # protective door moulding with chrome insert
     mold = [(0.92, 0.505), (0.3, 0.502), (-0.3, 0.500), (-0.93, 0.498)]
-    strip("side", mold, "Trim", width=0.034, off=0.007, mirror=True)
-    strip("side", mold, "Chrome", width=0.007, off=0.0095, mirror=True)
+    strip("side", mold, "Trim", width=0.034, off=0.007, mirror=True, step=0.12)
+    strip("side", mold, "Chrome", width=0.007, off=0.0095, mirror=True, step=0.12)
     # door handles (body colour pull handles in a dark recess)
     for x, z in ((0.035, 0.862), (-0.80, 0.878)):
         patch("side", rrect(x, z, 0.215, 0.052, 0.022, 3), "Trim", off=0.0015, rings=(1.0, 0.5), skirt=None, mirror=True)
@@ -834,6 +836,21 @@ def build_interior():
             box("Interior", (x0, y, hb + 0.06), (0.12, 0.46 if y else 0.3, 0.16), mirror=bool(y))
             box("Interior", (x0 - 0.02, y, hb + 0.22), (0.10, 0.24 if y else 0.18, 0.13), mirror=bool(y))
     box("Interior", (0.48, 0.0, 1.0), (0.32, 1.38, 0.08))
+    # flat cabin floor at belt height closing the body under the greenhouse
+    deck = []
+    for k in range(9):
+        t = k / 8
+        y = yg(0) * (1 - t)
+        deck.append(Vector((lerp(XCOWL, XA, (y / yg(0)) ** 2) + 0.02, y, 0.93)))
+    for k in range(9):
+        t = k / 8
+        y = yg(0) * t
+        deck.append(Vector((lerp(XDECK, XC, (y / yg(0)) ** 2) - 0.02, y, 0.93)))
+    pts = deck + [Vector((v.x, -v.y, v.z)) for v in reversed(deck)]
+    cen = sum(pts, Vector()) / len(pts)
+    vv = pts + [cen]
+    ff = [(i, (i + 1) % len(pts), len(pts)) for i in range(len(pts))]
+    add("Interior", vv, orient(vv, ff, Vector((0, 0, 1))))
     # steering wheel (left-hand drive)
     n = 20
     verts, faces = [], []
@@ -872,32 +889,32 @@ def lathe(mat, prof, center, segs, mirror_side=1, closed_ring=True):
 
 def build_wheel(cx, side):
     c = Vector((cx, side * TRACK_Y, WHEEL_R))
-    tire = [(-0.090, 0.207), (-0.100, 0.238), (-0.1045, 0.272), (-0.102, 0.298), (-0.092, 0.311), (-0.07, 0.3165), (0.0, 0.318),
-            (0.07, 0.3165), (0.092, 0.311), (0.102, 0.298), (0.1045, 0.272), (0.100, 0.238), (0.090, 0.207)]
-    v, f = lathe("Tire", tire, c, 32, side)
+    tire = [(-0.090, 0.207), (-0.102, 0.250), (-0.102, 0.298), (-0.085, 0.314), (0.0, 0.318),
+            (0.085, 0.314), (0.102, 0.298), (0.102, 0.250), (0.090, 0.207)]
+    v, f = lathe("Tire", tire, c, 30, side)
     want = [((v[f_[0]] - c) - Vector((0, (v[f_[0]] - c).y, 0))) * 0 + (sum((v[k] for k in f_), Vector()) / 4 - c) for f_ in f]
     # tyre faces outward from the wheel centre (torus-like)
     f = orient(v, f, want)
     add("Tire", v, f)
     # rim barrel + lip
-    rim = [(-0.085, 0.192), (0.06, 0.192), (0.078, 0.196), (0.086, 0.205), (0.092, 0.207), (0.093, 0.201), (0.088, 0.190)]
-    v, f = lathe("Rim", rim, c, 32, side)
+    rim = [(-0.085, 0.192), (0.07, 0.192), (0.088, 0.206), (0.093, 0.201), (0.088, 0.190)]
+    v, f = lathe("Rim", rim, c, 30, side)
     def radial(f_):
         m_ = sum((v[k] for k in f_), Vector()) / len(f_) - c
         return Vector((m_.x, 0, m_.z))
     f = orient(v, f, [radial(f_) * (-1 if f_[0] % len(rim) == 0 else 1) for f_ in f])
     add("Rim", v, f)
     # dark inner barrel + brake disc + caliper
-    v, f = lathe("DarkMetal", [(-0.08, 0.188), (0.05, 0.188)], c, 32, side)
+    v, f = lathe("DarkMetal", [(-0.08, 0.188), (0.05, 0.188)], c, 20, side)
     f = orient(v, f, [-radial(f_) for f_ in f])
     add("DarkMetal", v, f)
-    v, f = lathe("DarkMetal", [(0.0, 0.05), (0.0, 0.155), (-0.026, 0.155), (-0.026, 0.05)], c + Vector((0, side * 0.0, 0)), 32, side)
+    v, f = lathe("DarkMetal", [(0.0, 0.05), (0.0, 0.155), (-0.026, 0.155), (-0.026, 0.05)], c + Vector((0, side * 0.0, 0)), 20, side)
     add("DarkMetal", v, orient(v, f, [Vector((0, side, 0))] * len(f)))
     box("Trim", c + Vector((-0.11 if cx > 0 else 0.11, side * 0.0, 0.08)), (0.07, 0.05, 0.13))
     # five-spoke face, slightly concave, each spoke with a raised centre rib; blank centre cap
     face_w = 0.074
-    rings = [0.0, 0.035, 0.058, 0.075]
-    n = 40
+    rings = [0.0, 0.035, 0.075]
+    n = 20
     verts, faces = [], []
 
     def fp(r, a, w):
@@ -917,7 +934,7 @@ def build_wheel(cx, side):
     for sp in range(5):
         a0 = 2 * math.pi * sp / 5 + math.pi / 2
         verts, faces = [], []
-        rs = [0.068, 0.09, 0.115, 0.14, 0.165, 0.187]
+        rs = [0.068, 0.1, 0.135, 0.165, 0.187]
         cols = [-1.0, -0.55, 0.0, 0.55, 1.0]
         for r in rs:
             half = (0.030 + 0.012 * (r - 0.068) / 0.12) / r
@@ -942,6 +959,7 @@ def build_wheel(cx, side):
             outward = (verts[j] - verts[m // 2])
             add("Rim", sv, orient(sv, sf, [outward] * len(sf)))
     # outer face ring connecting spokes to the lip
+    n = 30
     verts, faces = [], []
     for k in range(n):
         a = 2 * math.pi * k / n

@@ -24,6 +24,17 @@ local Cine = require(script.Parent:WaitForChild("CineFx"))
 local Perf = require(script.Parent:WaitForChild("Perf"))
 local CarPreload = require(script.Parent:WaitForChild("CarPreload"))
 
+-- camera zoom kicks respect the "FOV effects" setting
+local function zoom(fov, t, style)
+	local ok, opt = pcall(function()
+		return game:GetService("Players").LocalPlayer:GetAttribute("Opt_fov")
+	end)
+	if ok and opt == false then
+		fov = math.clamp(fov, 66, 80)
+	end
+	Cine.Zoom(fov, t, style)
+end
+
 local VS = {}
 
 local C = Color3.fromRGB
@@ -34,7 +45,7 @@ local SMOKE = "rbxasset://textures/particles/smoke_main.dds"
 local FIRE = "rbxasset://textures/particles/fire_main.dds"
 
 -- far above the plaza (z < EntryZ): the zone mood (WorldFx) and the weather (ZoneFx) follow the camera's z and stay calm
-local ORIGIN = Vector3.new(0, 3000, -500)
+local ORIGIN = Vector3.new(0, 3000, -128) -- above the hub: traffic pools of the nearest roads stay loaded
 local ACTOR = ORIGIN + Vector3.new(-9, 0, 0) -- the player's feet; faces +X, towards the podium
 local PODIUM = ORIGIN + Vector3.new(6, 0, 0) -- centre of the podium foot, on the stage floor
 local POD_R = 5.5
@@ -332,6 +343,9 @@ local function releaseLighting(st)
 	pcall(function()
 		Lighting:SetAttribute("VoidHold", nil)
 	end)
+	if Perf.ApplyLighting then
+		pcall(Perf.ApplyLighting) -- a quality change during the void must win over the restored snapshot
+	end
 end
 
 -- ---------------------------------------------------------------- builders
@@ -581,16 +595,10 @@ local function buildRoad(parent, x0, lanes, ahead, behind)
 		local row = { z = ORIGIN.Z + (j - lanes / 2) * LANE_W, span = count * period, segs = {} }
 		for s = 1, count do
 			local x = x0 - behind + (s - 1) * period
-			local p = block({ Name = "Line", Size = Vector3.new(len, 0.2, edge and 0.6 or 0.45), Transparency = 1, CFrame = CFrame.new(x, y, row.z) }, m)
-			local g = new("SurfaceGui", {
-				Face = Enum.NormalId.Top,
-				LightInfluence = 0,
-				SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud,
-				PixelsPerStud = 6,
-				ResetOnSpawn = false,
-			}, p)
-			local fr = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, BorderSizePixel = 0 }, g)
-			table.insert(row.segs, { p = p, x = x, fr = fr, tr = 0 })
+			-- self-lit white dash (Neon reads pure white on the black stage; one plain part, no SurfaceGui per dash = cheap on phones)
+			local p = block({ Name = "Line", Size = Vector3.new(len, 0.2, edge and 0.6 or 0.45), Color = WHITE, Material = Enum.Material.Neon,
+				CFrame = CFrame.new(x, y, row.z) }, m)
+			table.insert(row.segs, { p = p, x = x, tr = 0 })
 		end
 		table.insert(rows, row)
 	end
@@ -606,7 +614,7 @@ local function buildRoad(parent, x0, lanes, ahead, behind)
 				local tr = math.clamp((s.x - carX - fadeFrom) / 120, 0, 1)
 				if math.abs(tr - s.tr) > 0.04 or (tr == 0 and s.tr ~= 0) then
 					s.tr = tr
-					s.fr.BackgroundTransparency = tr
+					s.p.Transparency = tr
 				end
 			end
 		end
@@ -899,7 +907,7 @@ function VS.Play(res, ctx, opts)
 	st.cam.fn = throwCam
 	st.cam.snap = true
 	st.cam.rate = 3
-	Cine.Zoom(70, 0.05)
+	zoom(70, 0.05)
 	wait(0.06)
 	Cine.Darken(0, 0.35)
 	wait(0.35 * math.max(k, 0.7))
@@ -1140,7 +1148,7 @@ function VS.Play(res, ctx, opts)
 	st.cam.fn = nil
 	st.cam.want = CFrame.lookAt(camB, PODIUM + Vector3.new(0, 2.6, 0))
 	st.cam.snap = true
-	Cine.Zoom(60, 0.12)
+	zoom(60, 0.12)
 	local p0 = PODIUM + Vector3.new(0, POD_TOP - car.H * 0.5, 0)
 	local p1 = PODIUM + Vector3.new(0, POD_TOP + 0.4, 0)
 	local p2 = camB + dirB * 1.5 - Vector3.new(0, 2.4, 0)
@@ -1157,7 +1165,7 @@ function VS.Play(res, ctx, opts)
 			if not rushing then
 				rushing = true
 				sfx("whoosh")
-				Cine.Zoom(100, rushT, Enum.EasingStyle.Quad)
+				zoom(100, rushT, Enum.EasingStyle.Quad)
 			end
 			local a = math.min(1, (t - popT) / rushT)
 			pos, pitch = p1:Lerp(p2, a ^ 2.2) + Vector3.new(0, math.sin(a * math.pi) * 1.2, 0), 0.25 - 0.18 * a
@@ -1220,7 +1228,7 @@ function VS.Play(res, ctx, opts)
 		return CFrame.lookAt(base + off, Vector3.new(carPos.X, ORIGIN.Y, carPos.Z) + look)
 	end
 	st.cam.snap = true
-	Cine.Zoom(78, 0.05)
+	zoom(78, 0.05)
 	sfx("drive")
 	wait(0.04)
 	Cine.Darken(0, 0.2)
@@ -1243,7 +1251,7 @@ function VS.Play(res, ctx, opts)
 	end
 	st.cam.want = st.cam.fn()
 	st.cam.snap = true
-	Cine.Zoom(66, 0.05)
+	zoom(66, 0.05)
 	local passed = false
 	addTask(function()
 		if not passed and carPos.X > camC.X - 6 then
@@ -1291,7 +1299,7 @@ function VS.Teardown(ctx, camBack)
 	if not ok then
 		warn("VoidStage lighting restore: " .. tostring(err))
 	end
-	Cine.Zoom(70, 0.05)
+	zoom(70, 0.05)
 	local cam = Workspace.CurrentCamera
 	if cam and camBack and cam.CFrame.Position.Y > ORIGIN.Y - 1000 then
 		cam.CFrame = camBack -- never leave the camera in the empty void

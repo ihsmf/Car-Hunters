@@ -304,4 +304,7 @@ function Perf.Start()
 	end)
 end
 
+-- re-apply the lighting budget (after a cinematic restored Lighting)
+Perf.ApplyLighting = applyLighting
+
 return Perf
