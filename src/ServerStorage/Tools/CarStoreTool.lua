@@ -28,10 +28,10 @@ Tool.Candidates = {
 	kia_soal = { 3825123259, 17354859552, 4461667186 },
 	hyunday_elantro = { 3781334527, 15795666461, 16199951681 },
 	skodda_oktavia = { 4782998363, 14543674593, 3468009642 },
-	shevy_spork = { 110188707393448, 9854985826, 3864018536 },
+	shevy_spork = { 9854985826, 110188707393448, 3864018536 }, -- brand strip swap: no grille bowtie
 	volvoo_240 = { 16317978924, 8651913823, 12766089627 },
 	toyoda_takoma = { 16618504690, 15783188346, 3631732489 },
-	furd_brongo = { 1347328851, 9040766098, 2830914971 },
+	furd_brongo = { 9040766098, 2830914971, 1347328851 }, -- brand strip swap: no oval in the grille
 	hunda_akkord = { 9104808136, 13168066800, 3721631739 },
 	volksvagen_bitle = { 136697663661166, 5202507457, 8091992065 },
 	awdi_tt = { 17387944029, 5182430700, 15046501880 },
@@ -42,7 +42,7 @@ Tool.Candidates = {
 	kadillak_eskalade = { 85724115853594, 17583780803, 123373084236456 },
 	toyoda_landkruiser = { 116150803764919, 17300567937, 16431614375 },
 	shelbi_kobra = { 17630914968, 1944900459, 17247353591 },
-	pontiak_firebyrd = { 13032299607, 5193928724, 15623579806 },
+	pontiak_firebyrd = { 15623579806, 5193928724, 13032299607 }, -- brand strip swap: no hood bird decal
 	porshe_kayen = { 6724192900, 11065956984, 11051340414 },
 	mursides_amg = { 5530022267, 17502702727, 14610943608 },
 	porshe_taykun = { 10941247427, 8623478043, 17458737315 },
@@ -78,7 +78,7 @@ Tool.Candidates = {
 	fiat_500 = { 1446854762, 4055888782, 10975634300 },
 	mini_kooper = { 5617171401, 2741110996, 14465164281 },
 	volksvagen_gulf = { 16006083480, 10295038865, 12542198125 },
-	hunda_civik = { 1915618441, 2571079042, 10139279759 },
+	hunda_civik = { 2571079042, 1915618441, 10139279759 }, -- brand strip swap: no grille badge
 	jeap_rangler = { 2748312119, 122764043739196, 2927641114 },
 	mazta_miyata = { 9118871604, 5095053688, 2699421199 },
 	subaroo_wrx = { 2301685918, 10122044621, 1953105410 },
@@ -200,6 +200,7 @@ end
 local fidelityOk = nil
 local function sanitize(car)
 	local parts = 0
+	local strip = Tool.StripBrand(car) -- before the class filter, so the GUIs it drops are counted
 	for _, d in ipairs(car:GetDescendants()) do
 		if not keep(d) then
 			d:Destroy()
@@ -236,7 +237,7 @@ local function sanitize(car)
 			end
 		end
 	end
-	return parts
+	return parts, strip
 end
 
 -- stray parts (v25): a single visible part that alone stretches the car's box by > 35 % on some axis (a ground
@@ -384,6 +385,136 @@ function Tool.DetectWheels(car)
 	return "baked", 0 -- one-piece body mesh (wheels modelled into it)
 end
 
+---------------------------------------------------------------- brand strip (badges, emblems, licence plates)
+-- Store cars carry real brand badges and plate text. Removed at install: every GUI (plate / brand text), decals and
+-- textures on emblem- or plate-sized parts, and small badge parts named like one. Large body textures (paint,
+-- carbon, liveries) stay; wheels, lights and glass keep their decals unless the decal itself is named like a logo.
+-- A logo baked into a body texture cannot be found here: tools/car_sheet.py is the eye check for those.
+local BRAND = { "logo", "badge", "emblem", "plate", "brand", "decal", "sticker", "license", "licence", "number" }
+-- real makes: a decal named after one ("Ferrari", "dodge logo") on a part up to twice the emblem size is a badge.
+-- Not used on part names: mesh names often carry the model name ("Meshes/2005 pagani zonda f_Plane.030").
+local MAKES = { "ferrari", "porsche", "lamborghini", "bmw", "mercedes", "benz", "amg", "toyota", "honda", "nissan",
+	"ford", "dodge", "chevrolet", "chevy", "tesla", "mazda", "subaru", "mitsubishi", "lexus", "jaguar", "maserati",
+	"bentley", "rolls", "mclaren", "bugatti", "koenigsegg", "pagani", "rimac", "aston", "volkswagen", "hyundai",
+	"skoda", "volvo", "jeep", "cadillac", "shelby", "pontiac", "fiat", "abarth", "acura", "infiniti", "alfa romeo" }
+local KEEP_PART = { "light", "lamp", "glass", "window", "windshield", "lens", "indicator", "signal", "mirror" }
+Tool.SmallFraction = 0.12 -- "emblem / plate sized": largest side <= 12 % of the car length
+Tool.StripStats = {} -- carId -> { decals, guis, parts, meshes } of the last successful install
+
+local function anyIn(n, list, skip)
+	n = string.lower(n)
+	for _, w in ipairs(list) do
+		if w ~= skip and string.find(n, w, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+local function brandName(n)
+	return anyIn(n, BRAND)
+end
+
+-- a decal's own name: the default "Decal" / "Texture" names say nothing, so the word "decal" is not used here
+local function brandDecalName(n)
+	return anyIn(n, BRAND, "decal")
+end
+
+local function makeName(n)
+	n = string.lower(n)
+	if string.find(n, "%f[%a]audi") and not string.find(n, "%f[%a]audio") then
+		return true
+	end
+	for _, w in ipairs(MAKES) do
+		if string.find(n, "%f[%a]" .. w) then
+			return true
+		end
+	end
+	return false
+end
+
+-- wheels (named, or an unnamed disc in the lower half like DetectWheels' "mesh" wheels), lights and glass
+local function protectedPart(p, floorY, height)
+	if WheelKit.IsWheelName(p.Name) or wheelName(p.Name) or anyIn(p.Name, KEEP_PART) then
+		return true
+	end
+	local x, y, z = p.Size.X, p.Size.Y, p.Size.Z
+	local a, b = math.max(x, y, z), math.min(x, y, z)
+	local c = x + y + z - a - b
+	local cf = p.CFrame
+	return a >= 1.2 and c / a > 0.9 and b / a < 0.6 and cf.Position.Y < floorY + height * 0.5
+end
+
+local function longest(p)
+	return math.max(p.Size.X, p.Size.Y, p.Size.Z)
+end
+
+local function hasPartDescendant(d)
+	return d:FindFirstChildWhichIsA("BasePart", true) ~= nil
+end
+
+function Tool.StripBrand(car)
+	local stats = { decals = 0, guis = 0, parts = 0, meshes = 0 }
+	-- GUIs first (plate numbers, brand text); a TextLabel outside a SurfaceGui / BillboardGui counts on its own
+	for _, d in ipairs(car:GetDescendants()) do
+		if d.Parent and (d:IsA("SurfaceGui") or d:IsA("BillboardGui") or d:IsA("TextLabel")) then
+			stats.guis = stats.guis + 1
+			d:Destroy()
+		end
+	end
+	-- the car length from the visible parts, clamped so a stray baseplate cannot make the body count as "small"
+	local mn, mx = nil, nil
+	for _, d in ipairs(car:GetDescendants()) do
+		if d:IsA("BasePart") and d.Transparency < 0.99 then
+			local a, b = worldBox(d)
+			mn = mn and Vector3.new(math.min(mn.X, a.X), math.min(mn.Y, a.Y), math.min(mn.Z, a.Z)) or a
+			mx = mx and Vector3.new(math.max(mx.X, b.X), math.max(mx.Y, b.Y), math.max(mx.Z, b.Z)) or b
+		end
+	end
+	local len = mn and math.max(mx.X - mn.X, mx.Z - mn.Z) or 16
+	local floorY, height = mn and mn.Y or 0, mn and (mx.Y - mn.Y) or 6
+	local small = math.clamp(len * Tool.SmallFraction, 0.8, 3.5)
+	-- small parts named like a badge / plate: gone (a holder that carries other parts only loses its looks)
+	for _, d in ipairs(car:GetDescendants()) do
+		if d.Parent and d:IsA("BasePart") and longest(d) <= small and brandName(d.Name) then
+			if hasPartDescendant(d) then
+				for _, c in ipairs(d:GetChildren()) do
+					if c:IsA("Decal") or c:IsA("SurfaceAppearance") then -- Decal covers Texture
+						stats.decals = stats.decals + 1
+						c:Destroy()
+					end
+				end
+				if d:IsA("MeshPart") then
+					pcall(function()
+						d.TextureID = ""
+					end)
+					stats.meshes = stats.meshes + 1
+				end
+			else
+				stats.parts = stats.parts + 1
+				d:Destroy()
+			end
+		end
+	end
+	-- decals / textures: on emblem- or plate-sized parts, named like a logo, or on a mid-sized part named like a plate
+	-- or named after a real make
+	for _, d in ipairs(car:GetDescendants()) do
+		if d.Parent and d:IsA("Decal") then
+			local p = d.Parent
+			local strip = brandDecalName(d.Name)
+			if not strip and p:IsA("BasePart") and not protectedPart(p, floorY, height) then
+				local l = longest(p)
+				strip = l <= small or ((brandName(p.Name) or makeName(d.Name)) and l <= small * 2)
+			end
+			if strip then
+				stats.decals = stats.decals + 1
+				d:Destroy()
+			end
+		end
+	end
+	return stats
+end
+
 ---------------------------------------------------------------- wheels (see Shared/WheelKit.lua)
 local function ensureWheels(car, forward, known)
 	return WheelKit.Ensure(car, forward, known)
@@ -425,7 +556,7 @@ function Tool.Install(carId, assetId, yaw)
 			end
 		end
 	end
-	local parts = sanitize(car)
+	local parts, strip = sanitize(car)
 	if parts == 0 then
 		holder:Destroy()
 		warn(string.format("[CarStore] %s: asset %s has no visible parts", carId, tostring(assetId)))
@@ -488,7 +619,8 @@ function Tool.Install(carId, assetId, yaw)
 	if holder ~= car then
 		holder:Destroy()
 	end
-	print(string.format("[CarStore] %-22s <- asset %s  (%d parts, own wheels: %s %d)", carId, tostring(assetId), parts, wheelSource, wheelCount))
+	Tool.StripStats[carId] = strip
+	print(string.format("[CarStore] %-22s <- asset %s  (%d parts, own wheels: %s %d; stripped %d decals, %d guis, %d badge parts)", carId, tostring(assetId), parts, wheelSource, wheelCount, strip.decals, strip.guis, strip.parts))
 	return true
 end
 

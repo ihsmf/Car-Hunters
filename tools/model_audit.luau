@@ -5,6 +5,7 @@
 --   * a model is installed (no procedural fallback body)
 --   * no visible MeshPart without a mesh (the "textured cube": legacy MeshID lost when baking)
 --   * the proportions pass (CarStoreTool.ProportionsOk)
+--   * no SurfaceGui / BillboardGui / TextLabel is left (CarStoreTool.StripBrand), strip counts per car + totals
 -- Prints one line per car and exits 1 when any car fails.
 local fs = require("@lune/fs")
 local luau = require("@lune/luau")
@@ -175,6 +176,7 @@ local function meshOf(p)
 	return ""
 end
 local failed = 0
+local totals, stripped = {}, 0
 local cars = Tool.AllCars()
 cm = RS:FindFirstChild("CarModels")
 for _, def in cars do
@@ -201,6 +203,22 @@ for _, def in cars do
 			table.insert(problems, string.format("bad proportions %.0fx%.0fx%.0f", size.Z, size.X, size.Y))
 		end
 		info = string.format("%s  %d visible, %.0fx%.0fx%.0f", installedBefore[def.id] and "place model" or ("asset " .. tostring(m:GetAttribute("StoreAssetId"))), vis, size.Z, size.X, size.Y)
+		local st = Tool.StripStats and Tool.StripStats[def.id]
+		if st then
+			info ..= string.format("  stripped %d decals, %d guis, %d badge parts", st.decals, st.guis, st.parts)
+			if st.meshes > 0 then
+				info ..= string.format(", %d badge textures", st.meshes)
+			end
+			for k, v in st do
+				totals[k] = (totals[k] or 0) + v
+			end
+			stripped += 1
+		end
+		-- the strip must leave no plate / brand text behind
+		local gui = m:FindFirstChildWhichIsA("SurfaceGui", true) or m:FindFirstChildWhichIsA("BillboardGui", true) or m:FindFirstChildWhichIsA("TextLabel", true)
+		if gui then
+			table.insert(problems, "GUI left after strip: " .. gui:GetFullName())
+		end
 	end
 	if #problems > 0 then
 		failed += 1
@@ -209,5 +227,6 @@ for _, def in cars do
 		print(string.format("[audit] ok   %-22s %s", def.id, info))
 	end
 end
+print(string.format("[audit] brand strip over %d store cars: %d decals/textures, %d guis, %d badge parts, %d badge textures", stripped, totals.decals or 0, totals.guis or 0, totals.parts or 0, totals.meshes or 0))
 print(string.format("[audit] %d cars, %d failing", #cars, failed))
 process.exit(failed == 0 and 0 or 1)
