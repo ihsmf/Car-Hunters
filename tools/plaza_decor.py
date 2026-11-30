@@ -70,11 +70,9 @@ def club_layout():
             L.append(("ClubColumn", (side * 100.6, 0, z), yaw(-side, 0), 1.0))
         for x in (24, 60, 94):  # and on the front wall either side of the entrance
             L.append(("ClubColumn", (side * x, 0, 79.4), yaw(0, -1), 1.0))
-    L.append(("ClubPortal", (0, 0.03, 67.5), yaw(0, -1), 0.8))
     for xb in (-73.1, -24.4, 24.4, 73.1):  # every base: rug under the table, billiard lamp over it, light arch at the gate
         L.append(("ClubBaseRug", (xb, 0.47, 5.0), 0.0, 1.0))
         L.append(("ClubPendant", (xb, 29.3, 0.0), 0.0, 1.0))
-        L.append(("ClubBayArch", (xb, 0.45, 29.5), yaw(0, 1), 1.0))
     return L
 
 

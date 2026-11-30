@@ -33,7 +33,7 @@ for k, id in C.Sounds do
 end
 sounds.Music.Looped = true
 sounds.Music:Play()
-local levels={Hit=.40,Break=.32,Ball1=.20,Ball2=.18,Ball3=.17,Cushion=.13,Pocket=.28,TrainingRep=.13,CuePurchase=.32,Click=.22,Reward=.32}
+local levels={Jump=.5,Swing=.45,Assemble=.45,Impact=.6,VoidIn=.5,Hit=.40,Break=.32,Ball1=.20,Ball2=.18,Ball3=.17,Cushion=.13,Pocket=.28,TrainingRep=.13,CuePurchase=.32,Click=.22,Reward=.32}
 local pitches={Break=.89,Ball1=1.10,Ball2=1.02,Ball3=1.17,Cushion=.72,TrainingRep=.82}
 for key,volume in levels do
  sounds[key].Volume=volume
@@ -55,7 +55,7 @@ task.spawn(function()
  library.ChildAdded:Connect(bind)
  for _,recording in library:GetChildren() do bind(recording) end
 end)
-sounds.Music.Volume=.30
+sounds.Music.Volume=.70 -- calm lounge jazz under the game (x the 0.5 music group = 0.35)
 local playedAt={}
 _G.PlaySfx=function(k)
  local sound=sounds[k]
@@ -511,8 +511,6 @@ local badges = {}
 local open -- forward
 
 -- shot area: live preview, power bar, SHOOT
-local previewHolder, previewBody = box({ Size = UDim2.fromOffset(460, 56), Position = UDim2.fromOffset(320, 0), AnchorPoint = Vector2.new(0.5, 0), Parent = shotBar }, rgb(255, 227, 138), rgb(255, 184, 48), 28, 4)
-local previewLabel = text("TABLE 1", 32, nil, { Size = UDim2.fromScale(1, 1), Parent = previewBody })
 local powerFrame = new("Frame", { Size = UDim2.fromOffset(640, 44), Position = UDim2.fromOffset(0, 66), BackgroundColor3 = INK, Parent = shotBar }, { corner(22), stroke(4) })
 local powerFill = new("Frame", { Size = UDim2.new(0, 0, 1, -12), Position = UDim2.fromOffset(6, 6), BackgroundColor3 = WHITE, Parent = powerFrame }, {
 	corner(16), new("UIGradient", { Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, rgb(90, 220, 90)), ColorSequenceKeypoint.new(0.6, rgb(255, 220, 40)), ColorSequenceKeypoint.new(1, rgb(255, 60, 60)) }) }),
@@ -1360,13 +1358,7 @@ do
 end
 -- The needle starts when the player crosses the line, and a single activation samples it.
 local power, elapsed, inZone = 0, 0, false
-local function preview(p)
-	if not state then return end
-	local zone = C.ZoneOf(C.Distance(p,state.d,state.passes))
-	local rar = C.Rarities[zone]
-	previewLabel.Text = string.format("→ TABLE %d • %s",zone,string.upper(rar[1]))
-	
-end
+local function preview(_) end -- the player never sees which table the ball will reach
 local function shoot()
 	if not inZone or sending or not shotBar.Visible or _G.ThrowBusy or workspace:GetServerTimeNow() < (_G.ShotReadyAt or 0) then return end
 	sending = true
@@ -1530,7 +1522,7 @@ local function setUiHidden(hidden)
 	uiHidden = hidden
 	hud.Visible = not hidden and not _G.ThrowBusy
 	shotHost.Visible = not _G.ThrowBusy
-	for _, g in { previewHolder, powerFrame, hint } do g.Visible = not hidden end -- hidden UI: only the SHOOT button stays
+	for _, g in { powerFrame, hint } do g.Visible = not hidden end -- hidden UI: only the SHOOT button stays
 	if hidden then for _, p in panels do p.holder.Visible = false end end
 	slash.Visible = hidden
 	eyeBtn.BackgroundTransparency = hidden and 0.65 or 0.25

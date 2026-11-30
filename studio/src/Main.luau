@@ -566,8 +566,8 @@ function actions.Throw(plr, s, power)
 	end)
 	local it = { id = rarity, section=zone, design=drawDesign(s.d,zone), v = C.RollVariant(rng:NextNumber(),L) }
 	throwCounter += 1
-	it.eq = equippedCount(s.d) < C.Spots(s.d)
-	it.tid = it.eq and throwCounter or nil
+	it.eq = false -- the player places new balls on the base from the inventory
+	it.tid = nil
 	table.insert(s.d.inv, it)
 	s.d.found[C.DiscoveryKey(it)] = true
 	if zone == #C.Tables then s.auraAt = os.clock() + 30 end -- the super aura lights up once the grand finale has played

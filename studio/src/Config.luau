@@ -26,13 +26,20 @@ C.UI = {
 }
 
 C.Sounds = { -- Roblox library audio; swap for your own IDs if any are unavailable
-	Music = "rbxassetid://1837849285",
+	Music = "rbxassetid://124906842503621", -- calm lounge jazz (ElevenLabs, tools/audio.py)
 	Hit = "rbxassetid://9119720940",
 	Pocket = "rbxassetid://9118823101",
 	Click = "rbxassetid://6895079853",
 	Reward = "rbxassetid://9125402735",
 }
 
+-- Void Strike shot SFX (ElevenLabs, tools/audio.py)
+C.Sounds.Charge = "rbxassetid://92442465654583"
+C.Sounds.Jump = "rbxassetid://96661146303742"
+C.Sounds.Swing = "rbxassetid://71953381245803"
+C.Sounds.Assemble = "rbxassetid://126099286232857"
+C.Sounds.Impact = "rbxassetid://123550943889810"
+C.Sounds.VoidIn = "rbxassetid://98299220214069"
 C.Sounds.Break = C.Sounds.Hit
 C.Sounds.Ball1 = C.Sounds.Hit
 C.Sounds.Ball2 = C.Sounds.Hit
@@ -354,7 +361,7 @@ end
 
 -- Cinematics: full show for Epic+ pulls that are near your best ever, the rest get the short version
 C.FullCinematicRarity = 4
-C.Anim = { Full = { Windup = 5.4, Slide = 0.8 }, Short = { Windup = 3.0, Slide = 0.38 } }
+C.Anim = { Full = { Windup = 6.0, Slide = 0.8 }, Short = { Windup = 3.4, Slide = 0.38 } }
 function C.AnimOf(full) return full and C.Anim.Full or C.Anim.Short end
 function C.RollTime(dist, full) return full and 2.5 + dist / 300 or 1.95 + dist / 700 end
 function C.ThrowTime(dist, full) -- until the ball is pocketed

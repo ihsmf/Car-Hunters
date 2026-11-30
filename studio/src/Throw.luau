@@ -419,6 +419,15 @@ local function returnToPlayer(context, _, card, aura, viewport, tint)
 	-- The scenes are thousands of studs apart. Match-cut under the light while keeping the same prize on-screen.
 	if context.stage then context.stage.Parent=nil end
  if context.restoreLighting then context.restoreLighting() end
+	-- straight home: the player lands at their own base (the client owns its character, the move replicates)
+	local base = workspace:FindFirstChild("World") and workspace.World:FindFirstChild("Base" .. tostring(context.slot or 0))
+	local spawnPoint = base and base:FindFirstChild("SpawnPoint")
+	local myChar = plr.Character
+	local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+	if spawnPoint and myRoot and not myRoot.Anchored then
+		myChar:PivotTo(spawnPoint.CFrame * CFrame.new(0, 3, 0))
+		myRoot.AssemblyLinearVelocity = Vector3.zero
+	end
 	local home=homePose(context,0)
 	if not home then return end
 	cam.CFrame=home
@@ -464,7 +473,7 @@ end
 -- ===== Void Strike helpers =====
 -- The void: everything near the shot spot is switched off for the shooter (LocalTransparencyModifier) and an
 -- inside-out black neon dome surrounds them, so only the glowing player is left on screen.
-local VOID_R = 17
+local VOID_R = 24 -- room for the 6.5-stud jump and the pulled-back side camera
 local voidParts
 task.defer(function() -- one pass over the world in the background: the parts around the (fixed) shot spot
 	local spot = ShotPose.Ball(1)
@@ -481,10 +490,13 @@ end)
 
 local function enterVoid(center, char, extra)
 	local undo, guis = {}, {}
+	local open = true
 	local dome = MeshBuilder.Create("ShotVoid", CFrame.new(center), nil, VOID_R * 2)
-	if dome then
+	if dome then -- fades in like the world dimming around the player
 		dome.CastShadow = false
+		dome.Transparency = 1
 		dome.Parent = workspace
+		tween(dome, 0.5, { Transparency = 0 }, Enum.EasingStyle.Sine)
 	end
 	local function hide(p)
 		if p.LocalTransparencyModifier < 1 then
@@ -495,17 +507,19 @@ local function enterVoid(center, char, extra)
 			if (g:IsA("SurfaceGui") or g:IsA("BillboardGui")) and g.Enabled then guis[#guis + 1] = g; g.Enabled = false end
 		end
 	end
-	for _, p in voidParts or {} do
-		if p.Parent and not (char and p:IsDescendantOf(char)) then hide(p) end
-	end
-	for _, pl in Players:GetPlayers() do
-		local c = pl.Character
-		if c and c ~= char then
-			for _, d in c:GetDescendants() do if d:IsA("BasePart") then hide(d) end end
+	task.delay(dome and 0.42 or 0, function() -- switch the surroundings off once the dome is (almost) opaque
+		if not open then return end
+		for _, p in voidParts or {} do
+			if p.Parent and not (char and p:IsDescendantOf(char)) then hide(p) end
 		end
-	end
-	for _, p in extra or {} do if p and p.Parent then hide(p) end end
-	local open = true
+		for _, pl in Players:GetPlayers() do
+			local c = pl.Character
+			if c and c ~= char then
+				for _, d in c:GetDescendants() do if d:IsA("BasePart") then hide(d) end end
+			end
+		end
+		for _, p in extra or {} do if p and p.Parent then hide(p) end end
+	end)
 	return function() -- leave the void (under the impact flash)
 		if not open then return end
 		open = false
@@ -630,13 +644,20 @@ local function windup(start, mine, payload, shot)
 	local started = false
 	local conn
 	local leaveVoid
+	local beats = {}
+	local chargeSound
+	if mine and C.Sounds.Charge then -- a looped energy hum that rises with the charge
+		chargeSound = Instance.new("Sound")
+		chargeSound.SoundId, chargeSound.Looped, chargeSound.Volume = C.Sounds.Charge, true, 0.15
+		chargeSound.SoundGroup = game:GetService("SoundService"):FindFirstChild("SFX")
+		chargeSound.Parent = game:GetService("SoundService")
+		chargeSound:Play()
+	end
 	local mid = start - ShotPose.Dir * 4.1
 	if mine then
 		-- the screen goes black for a blink; under it the void goes up around the player, then the veil lifts
-		local veil = frame({ Name = "VoidVeil", BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0, ZIndex = 9 })
-		leaveVoid = enterVoid(mid + Vector3.new(0, 2, 0), char, rack)
-		task.delay(0.12, function() if veil.Parent then tween(veil, 0.45, { BackgroundTransparency = 1 }, Enum.EasingStyle.Sine).Completed:Once(function() veil:Destroy() end) end end)
-		shot.voidVeil = veil
+		leaveVoid = enterVoid(mid + Vector3.new(0, 4, 0), char, rack)
+		sfx("VoidIn")
 	end
 
 	local function revealReal()
@@ -647,6 +668,7 @@ local function windup(start, mine, payload, shot)
 		if resetPose and char and char.Parent then resetPose() end
 		if not auraFx.released then auraFx.Stop() end
 		if leaveVoid then leaveVoid() end
+		if chargeSound then chargeSound:Destroy(); chargeSound = nil end
 		build.Stop()
 		if cueBall and cueBall.Parent then cueBall.LocalTransparencyModifier = 0 end
 		if shot.voidVeil and shot.voidVeil.Parent then shot.voidVeil:Destroy() end
@@ -665,13 +687,15 @@ local function windup(start, mine, payload, shot)
 		-- four shots, blended: low hero angle -> side tracking shot of the jump -> over the shoulder for the draw and
 		-- the ball assembly -> close-up on the ball for the stroke
 		local function sm(x) x=math.clamp(x,0,1) return x*x*(3-2*x) end
+		local fromView = cam.CFrame -- the gameplay view: the cinema eases out of it, no cut
 		camFn = function()
 			local el = workspace:GetServerTimeNow() - payload.started
 			local u = ShotPose.Progress(el, W)
 			local heroEye = start + Vector3.new(side * 2.3, 0.8, 1.7)
 			local heroAt = mid + Vector3.new(0, 2.3, 0)
-			local sideEye = mid + Vector3.new(side * 8.6, 2.8 + lift * 0.6, 1.4)
-			local sideAt = mid + Vector3.new(0, 1.9 + lift, 0)
+			-- the jump: pulled back and raised with the body so the player is in frame head to feet
+			local sideEye = mid + Vector3.new(side * (10 + lift * 0.6), 3 + lift * 0.75, 1.6)
+			local sideAt = mid + Vector3.new(0, 1.6 + lift * 0.85, 0)
 			local push = sm((u - .45) / .37)
 			local overEye = (mid + Vector3.new(side * 2.8, 3.8, -4.4)):Lerp(mid + Vector3.new(side * 2.0, 3.1, -2.8), push)
 			local overAt = start + Vector3.new(0, .4, 0)
@@ -679,8 +703,10 @@ local function windup(start, mine, payload, shot)
 			local w1, w2, w3 = sm((u - .1) / .08), sm((u - .41) / .09), sm((u - .82) / .06)
 			local eye = heroEye:Lerp(sideEye, w1):Lerp(overEye, w2):Lerp(closeEye, w3)
 			local at = heroAt:Lerp(sideAt, w1):Lerp(overAt, w2):Lerp(start, w3)
-			cam.FieldOfView = 52 + 6 * w1 - 12 * w2 - 10 * w3
-			return CFrame.lookAt(eye, at)
+			cam.FieldOfView = 52 + 8 * w1 - 14 * w2 - 10 * w3
+			local shotView = CFrame.lookAt(eye, at)
+			local ease = sm(el / 0.6)
+			return ease >= 1 and shotView or fromView:Lerp(shotView, ease)
 		end
 	end
 	local function place(release)
@@ -703,6 +729,21 @@ local function windup(start, mine, payload, shot)
 		lift, swing = lift or 0, swing or 0
 		local u = ShotPose.Progress(t, W)
 		auraFx.Update(u, lift)
+		-- sound beats + the landing
+		if mine and chargeSound then
+			chargeSound.Volume = 0.15 + 0.6 * math.clamp(u / 0.86, 0, 1)
+			chargeSound.PlaybackSpeed = 0.85 + 0.5 * math.clamp(u / 0.86, 0, 1)
+		end
+		if u >= .12 and not beats.jump then beats.jump = true; sfx("Jump") end
+		if u >= .34 and not beats.swing then beats.swing = true; sfx("Swing") end
+		if u >= .45 and not beats.assemble then beats.assemble = true; sfx("Assemble") end
+		if u >= .44 and not beats.land then
+			beats.land = true
+			local feet = (root and root.Position or mid) - Vector3.new(0, 2.9, 0)
+			shockwave(feet + Vector3.new(0, .1, 0), accent, 16, .5)
+			burst(feet + Vector3.new(0, .4, 0), accent:Lerp(WHITE, .4), 26, 9)
+			if mine then hardShake(.4) end
+		end
 		local a = math.clamp((u - .45) / .35, 0, 1)
 		if not built then
 			build.Update(a)
@@ -710,7 +751,6 @@ local function windup(start, mine, payload, shot)
 				built = true
 				build.Finish()
 				if cueBall and cueBall.Parent then cueBall.LocalTransparencyModifier = 0 end
-				sfx("Ball1")
 				if mine then doFlash(WHITE, .18, .12) end
 			end
 		end
@@ -745,6 +785,8 @@ local function windup(start, mine, payload, shot)
 	place(1)
 	local tip = start - ShotPose.Dir * R
 	sfx("Hit")
+	sfx("Impact")
+	if chargeSound then chargeSound:Destroy(); chargeSound = nil end
 	auraFx.Release()
 	if mine then -- impact frame (stark black-and-white), the white flash covers leaving the void, colour snaps back
 		cc.Saturation, cc.Contrast, cc.Brightness, cc.TintColor = -1, 1.2, 0.15, WHITE
@@ -819,6 +861,7 @@ local function playThrow(p, context)
 	local start = ShotPose.Ball(slot)
 	local b = ball(p.gold and GOLD or WHITE, R * 2, CFrame.new(start))
 	context.ball = b
+	context.slot = slot
 	local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
 	a0.Position, a1.Position, a0.Parent, a1.Parent = Vector3.new(0, 0.7, 0), Vector3.new(0, -0.7, 0), b, b
 	local trail = Instance.new("Trail")

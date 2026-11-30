@@ -18,12 +18,15 @@ function S.Cue(ball, back)
 	return cf, grip
 end
 
--- The cue raised with the jump (lift, studs) and swung up about the grip (swing, radians: the tip rises).
+-- The cue raised with the jump (lift, studs) and swung about the grip (swing, radians: the tip rises and goes back
+-- over the head). While swinging, both hands lift the grip above the head and pull it in toward the body.
+function S.Both(swing) return math.clamp(((swing or 0) - 0.08) / 0.3, 0, 1) end
 function S.CuePose(ball, back, lift, swing)
 	local cf, grip = S.Cue(ball, back)
 	lift, swing = lift or 0, swing or 0
 	if lift == 0 and swing == 0 then return cf, grip end
-	local pivot = grip + Vector3.new(0, lift, 0)
+	local both = S.Both(swing)
+	local pivot = grip + Vector3.new(0, lift + 2.3 * both, -0.7 * both)
 	return CFrame.new(pivot) * CFrame.fromAxisAngle(Vector3.xAxis, -swing) * CFrame.new(-grip) * cf, pivot
 end
 
@@ -105,10 +108,11 @@ function S.Animator(char, slot, origin)
 		lift, swing = lift or 0, swing or 0
 		local cueCf, grip = S.CuePose(ball, back, lift, swing)
 		-- airborne: hips rise by lift, the feet tuck up (knees bend), the bridge hand joins the right hand on the cue
-		local both = math.clamp((swing - 0.08) / 0.3, 0, 1)
+		local both = S.Both(swing)
 		local up = Vector3.new(0, lift, 0)
-		local tuck = Vector3.new(0, math.max(0, lift) * 0.55, 0)
-		local leftHand = (bridge + up):Lerp(grip + cueCf.UpVector * 1.4, both)
+		local tuck = Vector3.new(0, math.max(0, lift) * 0.9, 0) -- knees pulled up in the air
+		-- two-handed grip: the left hand closes just above the right on the butt of the cue
+		local leftHand = (bridge + up):Lerp(grip + cueCf.UpVector * 0.55, both)
 		local pose = Rig.Solve(joints, char.HumanoidRootPart.CFrame, {
 			root = CFrame.new(0, lift, 0) * rootAngle:Lerp(CFrame.Angles(0.15, 0, 0), both), waist = waist:Lerp(CFrame.Angles(-0.25, 0, 0), both),
 			neck = neck:Lerp(CFrame.Angles(0.2, 0, 0), both), rightHand = grip, leftHand = leftHand,
@@ -147,13 +151,15 @@ function S.Timeline(elapsed, windup, power)
 	local u = S.Progress(elapsed, windup)
 	local draw = .9 + math.clamp(power or 0,0,1)*.75
 	local lift = 0
-	if u >= .08 and u < .16 then lift = -.45*math.sin((u-.08)/.08*math.pi) end
-	local air = (u-.14)/.26
-	if air > 0 and air < 1 then lift += 2.6*math.sin(air*math.pi) end
-	local swing = 1.45*smooth((u-.14)/.12)*(1-math.clamp((u-.32)/.1,0,1)^2)
+	if u >= .06 and u < .14 then lift = -.6*math.sin((u-.06)/.08*math.pi) end -- crouch
+	local air = (u-.12)/.32
+	if air > 0 and air < 1 then lift += 6.5*math.sin(air*math.pi)^.7 end -- high jump with hang time at the apex
+	if u >= .44 and u < .52 then lift = -.55*math.sin((u-.44)/.08*math.pi) end -- landing knee bend
+	-- two-handed overhead swing: up .12-.26, hang to .34, whip forward into the stance by .44
+	local swing = 2.4*smooth((u-.12)/.14)*(1-math.clamp((u-.34)/.1,0,1)^2)
 	local charge = smooth((u-.38)/.48)
-	if u<.42 then return 0,blend,charge*.3,lift,swing end
-	if u<.72 then return draw*smooth((u-.42)/.3),blend,charge,lift,swing end
+	if u<.46 then return 0,blend,charge*.3,lift,swing end
+	if u<.72 then return draw*smooth((u-.46)/.26),blend,charge,lift,swing end
 	if u<.86 then return draw,blend,1,lift,swing end
 	local stroke=(u-.86)/.14
 	return draw+(-.30-draw)*stroke^2,blend,1-stroke*.42,0,0
