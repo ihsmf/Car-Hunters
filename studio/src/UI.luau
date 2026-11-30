@@ -1562,4 +1562,20 @@ _G.SetHudVisible = function(on)
 	updateTutorial()
 end
 
+-- "CUE SHOP" on every base booth: real text on the sign plate (tools/plaza_decor.py ShopSignFace), never mirrored
+task.spawn(function()
+	local deco = workspace:WaitForChild("World"):WaitForChild("PlazaDecor", 30)
+	if not deco then return end
+	for _, face in deco:GetChildren() do
+		if face.Name == "ShopSignFace" and face:IsA("BasePart") then
+			local sg = new("SurfaceGui", { Face = Enum.NormalId.Right, SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud, PixelsPerStud = 40,
+				LightInfluence = 0, MaxDistance = 140, Adornee = face, Parent = face })
+			local l = new("TextLabel", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "CUE SHOP", TextScaled = true,
+				FontFace = C.UI.Font, TextColor3 = WHITE, Parent = sg })
+			new("UIGradient", { Rotation = 90, Color = ColorSequence.new(rgb(255, 236, 150), rgb(255, 170, 40)), Parent = l })
+			new("UIStroke", { Thickness = 4, Color = rgb(60, 20, 10), Parent = l })
+		end
+	end
+end)
+
 Request:InvokeServer("Sync")

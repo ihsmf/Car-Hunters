@@ -104,18 +104,18 @@ def marble_walk():
         box((W - 2, 0.05, 0.35), (0, 0.14, s * (D / 2 - 1.6)), M["Gold"], 0)
         box((W - 2, 0.05, 0.15), (0, 0.14, s * (D / 2 - 2.4)), M["Gold"], 0)
     # medallion: green felt disc, gold rings, 8-ball, 3D lettering laid flat
-    cyl(24, 0.06, (0, 0.14, 0), M["Gold"], verts=72)
-    cyl(23, 0.08, (0, 0.16, 0), M["Green"], verts=72)
+    cyl(24, 0.05, (0, 0.15, 0), M["Gold"], verts=72)  # stacked discs, each clearly above the one below (no z-fight)
+    cyl(23, 0.06, (0, 0.21, 0), M["Green"], verts=72)
     torus(17, 0.35, (0, 0.2, 0), M["Gold"])
     torus(22.2, 0.25, (0, 0.2, 0), M["Gold"])
-    cyl(9, 0.12, (0, 0.2, 0), M["Dark"], verts=48)
-    cyl(4.2, 0.14, (0, 0.24, 0), M["White"], verts=40)
-    t = text3d("8", (0, 0.3, 0), 3.2, M["Dark"], 0.06, 0.02, facing="Z")
+    cyl(9, 0.06, (0, 0.275, 0), M["Dark"], verts=48)
+    cyl(4.2, 0.08, (0, 0.35, 0), M["White"], verts=40)
+    t = text3d("8", (0, 0.42, 0), 3.2, M["Dark"], 0.06, 0.02, facing="Z")
     t.rotation_euler = (0, 0, math.pi)
-    t.location = (0, 0, 0.32)
+    t.location = (0, 0, 0.42)
     for k in range(16):  # gold star points around the medallion
         a = k * math.pi / 8
-        o = box((0.5, 0.05, 2.0 if k % 2 == 0 else 1.2), (math.cos(a) * 10.2, 0.22, math.sin(a) * 10.2), M["Gold"], 0)
+        o = box((0.5, 0.05, 2.0 if k % 2 == 0 else 1.2), (math.cos(a) * 10.2, 0.28, math.sin(a) * 10.2), M["Gold"], 0)
         rot(o, ry=-math.degrees(a) + 90)
 
 
@@ -225,17 +225,24 @@ def base_rug():
 
 
 def pendant():
-    """Billiard lamp over a base table: a brass bar with 3 green glass shades and warm bulbs on two rods.
-    Origin at the ceiling mount; hangs 14 studs down, 18 long (along Z)."""
-    M = mats(Brass=GOLD, Shade=(20, 120, 70), Glow=(255, 230, 170), Dark=INK)
+    """Billiard lamp over a base table: a brass bar with 3 green glass shades, gilt rims, frosted glowing diffusers and
+    warm bulbs, hung on two chains with ceiling roses. Origin at the ceiling mount; hangs 14 studs down, 18 long (Z)."""
+    M = mats(Brass=GOLD, Shade=(20, 120, 70), Glow=(255, 230, 170), Dark=INK, Frost=(255, 245, 215))
     for z in (-6, 6):
-        cyl(0.18, 12.5, (0, -6.25, z), M["Brass"], verts=8)
-        cyl(1.0, 0.3, (0, -0.15, z), M["Brass"], verts=12)
-    box((0.5, 0.4, 18.5), (0, -12.6, 0), M["Brass"], 0.08)
+        lathe([(1.2, 0), (1.1, -0.3), (0.5, -0.5), (0.01, -0.55)], (0, 0, z), M["Brass"], 20)  # ceiling rose
+        for k in range(14):  # chain links, alternating orientation
+            o = torus(0.55, 0.12, (0, -1.0 - k * 0.82, z), M["Brass"], axis="X")
+            if k % 2:
+                rot(o, ry=90)
+    box((0.6, 0.45, 18.5), (0, -12.6, 0), M["Brass"], 0.1)
+    for z in (-9.25, 9.25):
+        sphere(0.8, (0, -12.6, z), M["Brass"], 12, 8)
     for z in (-6.2, 0, 6.2):
-        lathe([(0.3, -12.8), (1.0, -13.1), (2.4, -14.2), (2.6, -14.4), (0.01, -14.4)], (0, 0, z), M["Shade"], 24)
-        torus(5.2, 0.16, (0, -14.4, z), M["Brass"])
-        sphere(1.2, (0, -14.3, z), M["Glow"], 14, 8)
+        cyl(0.5, 0.6, (0, -12.95, z), M["Brass"], verts=12)
+        lathe([(0.35, -13.2), (1.1, -13.45), (2.4, -14.35), (2.7, -14.6), (0.01, -14.6)], (0, 0, z), M["Shade"], 28)
+        torus(5.5, 0.18, (0, -14.6, z), M["Brass"])
+        cyl(4.6, 0.06, (0, -14.66, z), M["Frost"], verts=28)  # diffuser under the shade
+        sphere(1.1, (0, -14.2, z), M["Glow"], 14, 8)
 
 
 def bay_arch():

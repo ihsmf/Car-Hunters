@@ -18,6 +18,15 @@ function S.Cue(ball, back)
 	return cf, grip
 end
 
+-- The cue raised with the jump (lift, studs) and swung up about the grip (swing, radians: the tip rises).
+function S.CuePose(ball, back, lift, swing)
+	local cf, grip = S.Cue(ball, back)
+	lift, swing = lift or 0, swing or 0
+	if lift == 0 and swing == 0 then return cf, grip end
+	local pivot = grip + Vector3.new(0, lift, 0)
+	return CFrame.new(pivot) * CFrame.fromAxisAngle(Vector3.xAxis, -swing) * CFrame.new(-grip) * cf, pivot
+end
+
 local function targets(char, slot, forced)
 	local J = Rig.Joints(char)
 	local humanoid, root = char:FindFirstChildOfClass("Humanoid"), char:FindFirstChild("HumanoidRootPart")
@@ -92,11 +101,18 @@ function S.Animator(char, slot, origin)
         end
 	end
 	local ball = S.Ball(slot)
-	return function(back, blend)
-		local _, grip = S.Cue(ball, back)
+	return function(back, blend, lift, swing)
+		lift, swing = lift or 0, swing or 0
+		local cueCf, grip = S.CuePose(ball, back, lift, swing)
+		-- airborne: hips rise by lift, the feet tuck up (knees bend), the bridge hand joins the right hand on the cue
+		local both = math.clamp((swing - 0.08) / 0.3, 0, 1)
+		local up = Vector3.new(0, lift, 0)
+		local tuck = Vector3.new(0, math.max(0, lift) * 0.55, 0)
+		local leftHand = (bridge + up):Lerp(grip + cueCf.UpVector * 1.4, both)
 		local pose = Rig.Solve(joints, char.HumanoidRootPart.CFrame, {
-			root = rootAngle, waist = waist, neck = neck, rightHand = grip, leftHand = bridge,
-			rightFoot = right, leftFoot = left,
+			root = CFrame.new(0, lift, 0) * rootAngle:Lerp(CFrame.Angles(0.15, 0, 0), both), waist = waist:Lerp(CFrame.Angles(-0.25, 0, 0), both),
+			neck = neck:Lerp(CFrame.Angles(0.2, 0, 0), both), rightHand = grip, leftHand = leftHand,
+			rightFoot = right + tuck, leftFoot = left + tuck,
 			rightPole = Vector3.new(-.4,.2,-1).Unit, leftPole = Vector3.new(1,.6,0).Unit,
 		})
 		for name, transform in pose do pose[name] = CFrame.identity:Lerp(transform, blend) end
@@ -116,22 +132,31 @@ local function smooth(t)
 	return t*t*(3-2*t)
 end
 
+-- progress after the approach (0..1): the shared clock of the pose, the aura, the ball assembly and the camera
+function S.Progress(elapsed, windup)
+	local approach = S.ApproachTime(windup)
+	return math.clamp((elapsed-approach)/(windup-approach),0,1)
+end
+
+-- Void Strike timeline (u = Progress): crouch .08-.16, jump .14-.40 (up to 2.6 studs) with the cue swung high
+-- overhead .14-.32, slammed down into the stance .32-.42, the draw .42-.72, the held breath .72-.86, the stroke .86-1.
+-- Returns back, blend, charge, lift, swing.
 function S.Timeline(elapsed, windup, power)
 	local approach = S.ApproachTime(windup)
 	local blend = smooth(elapsed / approach)
-	local u = math.clamp((elapsed-approach)/(windup-approach),0,1)
-	local draw = .77 + math.clamp(power or 0,0,1)*.69
-	if u<.31 then
-		local rehearsal=math.sin(u/.31*math.pi)
-		return .20*rehearsal,blend,.14*rehearsal
-	end
-	if u<.74 then
-		local eased=smooth((u-.31)/.43)
-		return draw*eased,blend,eased
-	end
-	if u<.84 then return draw,blend,1 end
-	local stroke=(u-.84)/.16
-	return draw+(-.30-draw)*stroke^2,blend,1-stroke*.42
+	local u = S.Progress(elapsed, windup)
+	local draw = .9 + math.clamp(power or 0,0,1)*.75
+	local lift = 0
+	if u >= .08 and u < .16 then lift = -.45*math.sin((u-.08)/.08*math.pi) end
+	local air = (u-.14)/.26
+	if air > 0 and air < 1 then lift += 2.6*math.sin(air*math.pi) end
+	local swing = 1.45*smooth((u-.14)/.12)*(1-math.clamp((u-.32)/.1,0,1)^2)
+	local charge = smooth((u-.38)/.48)
+	if u<.42 then return 0,blend,charge*.3,lift,swing end
+	if u<.72 then return draw*smooth((u-.42)/.3),blend,charge,lift,swing end
+	if u<.86 then return draw,blend,1,lift,swing end
+	local stroke=(u-.86)/.14
+	return draw+(-.30-draw)*stroke^2,blend,1-stroke*.42,0,0
 end
 
 function S.FollowThrough(elapsed)

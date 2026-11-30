@@ -54,15 +54,23 @@ def cue_shop():
     for z in (-5.8, 5.8):
         cyl(0.5, 10, (2.8, 5, z), M["WoodDark"], verts=12)
         cyl(0.9, 0.5, (2.8, 10.1, z), M["Gold"], verts=12)
-    for k in range(10):
-        o = box((5.0, 0.25, 1.25), (0.5, 9.4, -5.65 + k * 1.25), M["Red"] if k % 2 else M["White"], 0.05)
+    # awning: one white canopy with red stripes standing 0.05 proud of it on both sides (no shared faces)
+    o = box((5.0, 0.2, 12.5), (0.5, 9.4, -0.025), M["White"], 0.04)
+    rot(o, rz=-14)
+    for k in range(1, 10, 2):
+        o = box((5.04, 0.3, 1.21), (0.5, 9.4, -5.65 + k * 1.25), M["Red"], 0.04)
         rot(o, rz=-14)
     for k in range(10):
         sphere(0.36, (3.3, 8.3 - 0.4 * math.sin(k / 9 * math.pi), -5.4 + k * 1.2), M["Bulb"], 8, 6)
     # sign: backplate, 3D "CUE SHOP", a giant cue over an 8-ball
     box((0.6, 3.2, 12.5), (-1.2, 12.3, 0), M["Accent"], 0.4)
     box((0.7, 2.6, 11.9), (-1.1, 12.3, 0), M["Red"], 0.35)
-    text3d("CUE SHOP", (-0.65, 12.3, 0), 2.3, M["Gold"], 0.35, 0.08)
+    # the "CUE SHOP" lettering is a SurfaceGui in game (tools/plaza_decor.py ShopSignFace + UI.luau): crisp, never
+    # mirrored; the red plate carries a gold frame for it
+    for zz in (-5.75, 5.75):
+        box((0.2, 2.3, 0.18), (-0.72, 12.3, zz), M["Gold"], 0.04)
+    for yy in (11.05, 13.55):
+        box((0.2, 0.18, 11.68), (-0.72, yy, 0), M["Gold"], 0.04)
     sphere(2.6, (-1.0, 15.1, 0), M["Accent"], 24, 16)  # sits on the sign plate
     cyl(1.3, 0.3, (0.25, 15.1, 0), M["White"], axis="X", verts=20)
     text3d("8", (0.45, 15.1, 0), 1.2, M["Accent"], 0.12, 0.02)

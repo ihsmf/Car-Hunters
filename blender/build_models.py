@@ -102,14 +102,14 @@ def pool_table(L=12.0):
         Wood=(96, 48, 22), WoodDark=(62, 30, 14), Felt=(18, 120, 72), Cushion=(14, 100, 60), Brass=(225, 175, 80),
         Pocket=(16, 12, 12), Leather=(60, 36, 22), Pearl=(250, 246, 232)).items()}
     W, top, cush, rail = 6.0, 3.0, 0.3, 0.62
-    box((W, 0.16, L), (0, top - 0.08, 0), M["Felt"], 0.01)
+    box((W - 0.03, 0.16, L - 0.03), (0, top - 0.08, 0), M["Felt"], 0.01)  # a hair inside the rails: no shared faces
     box((W + 0.3, 0.3, L + 0.3), (0, top - 0.3, 0), M["WoodDark"], 0)
     gap = 0.34  # pocket mouths: corners and the middle of the long sides
     for s in (-1, 1):  # cushions (felt-covered, slightly lighter) and the wooden rails around them
         for k in (-1, 1):
             z0, z1 = k * gap, k * (L / 2 - gap)
-            box((cush, 0.2, abs(z1 - z0)), (s * (W / 2 - cush / 2 + 0.02), top + 0.1, (z0 + z1) / 2), M["Cushion"], 0.08)
-        box((W - 2 * gap, 0.2, cush), (0, top + 0.1, s * (L / 2 - cush / 2 + 0.02)), M["Cushion"], 0.08)
+            box((cush, 0.2, abs(z1 - z0)), (s * (W / 2 - cush / 2 + 0.02), top + 0.13, (z0 + z1) / 2), M["Cushion"], 0.08)
+        box((W - 2 * gap, 0.2, cush), (0, top + 0.13, s * (L / 2 - cush / 2 + 0.02)), M["Cushion"], 0.08)  # cushions float 0.03 over the felt
         box((rail, 0.34, L + 2 * rail), (s * (W / 2 + rail / 2), top + 0.03, 0), M["Wood"], 0.12)
         box((W, 0.34, rail), (0, top + 0.03, s * (L / 2 + rail / 2)), M["Wood"], 0.12)
         for k in (-3, -2, -1, 1, 2, 3):  # diamond sights
@@ -1498,12 +1498,15 @@ def main():
         import ceilings, zones
         only = {int(a) for a in sys.argv if a.isdigit()} or None
         sets = (ceilings.kit(only) if "ceilings" in sys.argv else []) + (zones.kit(only) if "zones" in sys.argv else [])
+    elif "shot" in sys.argv:  # the Void Strike shot meshes (blender/shot_props.py)
+        import shot_props
+        sets = shot_props.kit()
     elif "reveals" in sys.argv:  # ball-drop scene props (blender/reveal_props*.py), optional table numbers
         import reveal_props
         sets = reveal_props.kit({int(a) for a in sys.argv if a.isdigit()} or None)
     elif "finale" in sys.argv or "hall" in sys.argv or "land" in sys.argv:
         sets = FINALE if "finale" in sys.argv else HALL if "hall" in sys.argv else LAND
-    if "theme" in sys.argv or "plaza" in sys.argv or "club" in sys.argv or "balls" in sys.argv or "ceilings" in sys.argv or "zones" in sys.argv or "reveals" in sys.argv or "finale" in sys.argv or "hall" in sys.argv or "land" in sys.argv:  # only these sets, next to the existing meshes
+    if "theme" in sys.argv or "plaza" in sys.argv or "club" in sys.argv or "balls" in sys.argv or "ceilings" in sys.argv or "zones" in sys.argv or "reveals" in sys.argv or "shot" in sys.argv or "finale" in sys.argv or "hall" in sys.argv or "land" in sys.argv:  # only these sets, next to the existing meshes
         for name, fn in sets:
             reset()
             fn()

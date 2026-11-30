@@ -49,6 +49,7 @@ def child(parent, name):
     return next((c for c in parent.findall("Item") if nm(c) == name), None)
 
 
+OLD_LAMPS = {"Enamel shade", "Lamp glass", "Fixture rod", "Fixture crossbar"}
 CLUB_HIDE = {"Walkway rug border", "Walkway rug field", "Rug selvedge", "Woven diamond", "Diamond field"}
 
 
@@ -65,13 +66,10 @@ def club_layout():
     for x in (-40, 40):
         L.append(("ClubStatue", (x, 0.03, 48), yaw(0, -1), 1.0))
     for side in (-1, 1):
-        L.append(("ClubLounge", (side * 86, 0.03, 48), yaw(-side, 0), 1.0))
         for z in (40, 58, 74):  # neon columns on the side walls
             L.append(("ClubColumn", (side * 100.6, 0, z), yaw(-side, 0), 1.0))
         for x in (24, 60, 94):  # and on the front wall either side of the entrance
             L.append(("ClubColumn", (side * x, 0, 79.4), yaw(0, -1), 1.0))
-    for x in (-44, -50):
-        L.append(("ClubArcade", (x, 0.03, 76), yaw(0, -1), 1.0))
     L.append(("ClubPortal", (0, 0.03, 67.5), yaw(0, -1), 0.8))
     for xb in (-73.1, -24.4, 24.4, 73.1):  # every base: rug under the table, billiard lamp over it, light arch at the gate
         L.append(("ClubBaseRug", (xb, 0.47, 5.0), 0.0, 1.0))
@@ -107,6 +105,9 @@ def apply(x):
         L = math.hypot(*d)
         f = (d[0] / L, d[1] / L)
         place("PlazaCueShop", (cp[0] - f[0] * 1.6, 0.25, cp[2] - f[1] * 1.6), yaw_to(*f))
+        # the sign's lettering: a SurfaceGui (UI.luau) on this invisible face, on the Right (+X = customer) side
+        sx0, sz0 = cp[0] - f[0] * 1.6 - f[0] * 0.6, cp[2] - f[1] * 1.6 - f[1] * 0.6
+        hall.part(deco, (0.05, 2.2, 11.2), hall.cf(sx0, 0.25 + 12.3, sz0, yaw_to(*f)), (255, 255, 255), transparency=1, name="ShopSignFace")
         # table capacity sign left of the table, facing the walkway; CapFace<n> carries the client's SurfaceGui
         felt = next(i for i in table.iter("Item") if nm(i) == "Felt")
         tp = pos(felt)
@@ -140,8 +141,16 @@ def apply(x):
     for i in list(club.iter("Item")):  # club v2 lays marble over the walkway rugs
         if i.get("class") == "Part" and nm(i) in CLUB_HIDE:
             hide(i)
+    arch = child(world, "PlazaArchitecture")  # the old base lamps: the ClubPendant replaces them (lights stay)
+    for i in list(arch.iter("Item")) if arch is not None else []:
+        if i.get("class") == "Part" and nm(i) in OLD_LAMPS:
+            hide(i)
     for mesh, at, yw, sc in club_layout():
         place(mesh, at, yw, sc)
+    for xb in (-73.1, -24.4, 24.4, 73.1):  # the base pendants: a soft warm light under each of the three shades
+        for zs in (-6.2, 0.0, 6.2):
+            lp = hall.part(deco, (0.3, 0.3, 0.3), hall.cf(xb, 14.2, zs), (255, 230, 170), transparency=1, name="PendantLight")
+            hall.I("PointLight", "Light", lp, color=(255, 226, 170), range=13, brightness=0.9)
     for x0 in (-48, 0, 48):  # warm light under each chandelier + slow golden dust motes over the walkway
         lamp = hall.part(deco, (0.4, 0.4, 0.4), hall.cf(x0, 21.5, 48), (255, 220, 160), transparency=1, name="ChandelierLight")
         hall.I("PointLight", "Light", lamp, color=(255, 214, 160), range=46, brightness=1.1)

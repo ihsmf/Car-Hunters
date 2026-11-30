@@ -8,19 +8,20 @@ local Map = { Bases = {} }
 -- round owner photo + name floating above the base
 local function ownerBoard(anchor)
 	local bb = Instance.new("BillboardGui") -- sized in studs: shrinks with distance like a real sign
-	bb.Name, bb.Size, bb.AlwaysOnTop, bb.MaxDistance, bb.LightInfluence = "Owner", UDim2.fromScale(9, 11.6), false, 260, 0
-	bb.StudsOffsetWorldSpace = Vector3.new(0, 11.6 * .2, 0)
+	-- compact (5 x 6.4 studs), above and behind the table so it clears the billiard lamp
+	bb.Name, bb.Size, bb.AlwaysOnTop, bb.MaxDistance, bb.LightInfluence = "Owner", UDim2.fromScale(5, 6.4), false, 180, 0
+	bb.StudsOffsetWorldSpace = Vector3.new(0, 6.5, -6)
 	local photo = Instance.new("ImageLabel")
 	photo.Name, photo.Size, photo.BackgroundColor3 = "Photo", UDim2.fromScale(1, 9 / 11.6), C.UI.Panel
 	Instance.new("UICorner", photo).CornerRadius = UDim.new(1, 0)
 	local st = Instance.new("UIStroke")
-	st.Thickness, st.Color, st.Parent = 5, Color3.new(1, 1, 1), photo
+	st.Thickness, st.Color, st.Parent = 3, Color3.new(1, 1, 1), photo
 	photo.Parent = bb
 	local name = Instance.new("TextLabel")
 	name.Name, name.Size, name.Position, name.BackgroundTransparency = "Label", UDim2.fromScale(1.4, 2.2 / 11.6), UDim2.fromScale(-0.2, 9.3 / 11.6), 1
 	name.FontFace, name.TextScaled, name.TextColor3 = C.UI.Font, true, Color3.new(1, 1, 1)
 	local ns = Instance.new("UIStroke")
-	ns.Thickness, ns.Color, ns.Parent = 3, C.UI.Ink, name
+	ns.Thickness, ns.Color, ns.Parent = 2, C.UI.Ink, name
 	name.Parent, bb.Parent = bb, anchor
 	return bb
 end

@@ -270,13 +270,14 @@ local function makeBall(it, spot)
 	rarityFx(m, cf, ball.rarity, r[2], size)
 
 	local bb = Instance.new("BillboardGui")
-	bb.Size, bb.StudsOffset, bb.AlwaysOnTop, bb.MaxDistance = UDim2.fromOffset(200, 56), Vector3.new(0, size / 2 + 1.4, 0), false, 32
+	bb.Size, bb.StudsOffset, bb.AlwaysOnTop, bb.MaxDistance = UDim2.fromOffset(150, 40), Vector3.new(0, size / 2 + 1.9, 0), false, 18
+	bb.LightInfluence = 0
 	for i, t in { { C.ItemName(it), V.color or Color3.new(1, 1, 1) }, { r[1] .. "  $" .. C.Short(C.ItemIncome(it)) .. "/s", r[2] } } do
 		local l = Instance.new("TextLabel")
 		l.Size, l.Position, l.BackgroundTransparency = UDim2.fromScale(1, 0.5), UDim2.fromScale(0, (i - 1) * 0.5), 1
 		l.FontFace, l.TextScaled, l.Text, l.TextColor3 = C.UI.Font, true, t[1], t[2]
 		local st = Instance.new("UIStroke")
-		st.Thickness, st.Color, st.Parent = 2.5, C.UI.Ink, l
+		st.Thickness, st.Color, st.Parent = 1.6, C.UI.Ink, l
 		l.Parent = bb
 	end
 	bb.Parent = p

@@ -56,7 +56,7 @@ def meshpart(name, pos, rot, size, init, mesh_id, color, neon, shadow, attribute
         f'<Color3uint8 name="Color3uint8">{col}</Color3uint8><token name="Material">{288 if neon else 272}</token>'
         f'<bool name="Anchored">{str(anchored).lower()}</bool><bool name="CanCollide">false</bool><bool name="CanQuery">false</bool>'
         f'<bool name="CanTouch">false</bool><bool name="CastShadow">{str(shadow).lower()}</bool><bool name="Massless">true</bool>'
-        f'<token name="CollisionFidelity">2</token><token name="RenderFidelity">0</token>{a}</Properties></Item>')
+        f'<token name="CollisionFidelity">2</token><token name="RenderFidelity">{1 if max(size) < 60 else 0}</token>{a}</Properties></Item>')
 
 
 def load():

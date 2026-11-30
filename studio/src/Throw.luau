@@ -183,6 +183,60 @@ local function breakRack(power)
  end)
 end
 
+-- The rack escorts the cue ball: after the break its 15 balls fan out in front of it and ride along down the long
+-- table; near the end they run ahead to the target table and drop into its two pockets one after another, so the
+-- cue ball is always the last one in.
+local function escortRack(zoneIndex)
+	local list = rack
+	if not list then return nil end
+	rack = nil
+	sfx("Break")
+	local zc = T.StartZ + (zoneIndex - 0.5) * zoneLen
+	local maxZ = T.StartZ + T.Length - RR
+	local E = {}
+	local balls = {}
+	for i, bp in list do
+		local row = (i - 1) // 5
+		local col = (i - 1) % 5
+		balls[i] = { b = bp, from = bp.Position, x = (col - 2) * (T.Width / 2 - 1.2) / 2.2 + (row % 2) * 0.5, ahead = 2.4 + row * 2.1 + (col % 2) * 0.7,
+			side = i % 2 == 0 and -1 or 1, dropAt = 0.7 + (i - 1) * 0.016, phase = i * 0.7, done = false }
+	end
+	local t0 = os.clock()
+	function E.Update(t, cueZ)
+		local spread = math.clamp((os.clock() - t0) / 0.35, 0, 1)
+		for i, o in balls do
+			if not o.done then
+				local fx, fz = o.x, math.min(cueZ + o.ahead, maxZ)
+				local hop = math.abs(math.sin(os.clock() * 7 + o.phase)) * 0.35
+				local pos = Vector3.new(fx, FELT_Y + RR + hop, fz)
+				pos = o.from:Lerp(pos, spread * spread * (3 - 2 * spread))
+				if t >= o.dropAt then
+					if not o.run then o.run, o.runFrom = t, pos end
+					local k = math.clamp((t - o.run) / 0.07, 0, 1)
+					local target = Vector3.new(o.side * pocketX, FELT_Y + RR, zc)
+					pos = o.runFrom:Lerp(target, k * k * (3 - 2 * k)) + Vector3.new(0, math.sin(k * math.pi) * 1.2, 0)
+					if k >= 1 then
+						o.done = true
+						drop(o.b, target, i % 4 ~= 1)
+						continue
+					end
+				end
+				o.b.CFrame = CFrame.new(pos) * CFrame.Angles(os.clock() * 9 + i, i, os.clock() * 5)
+			end
+		end
+	end
+	function E.Finish() -- everything still out drops now (skip / the end of the roll)
+		for i, o in balls do
+			if not o.done then
+				o.done = true
+				drop(o.b, Vector3.new(o.side * pocketX, FELT_Y + RR, zc), i % 4 ~= 1)
+			end
+		end
+		task.delay(1.2, buildRack)
+	end
+	return E
+end
+
 -- ===== Screen effects =====
 local fxGui = Instance.new("ScreenGui")
 fxGui.Name, fxGui.IgnoreGuiInset, fxGui.ResetOnSpawn, fxGui.DisplayOrder = "CinemaFx", true, false, 10
@@ -359,7 +413,7 @@ local function returnToPlayer(context, _, card, aura, viewport, tint)
 		if node:IsA("TextButton") then tween(node,.22,{BackgroundTransparency=1}); node.Active=false end
 	end
 	tween(veil,.27,{BackgroundTransparency=.02},Enum.EasingStyle.Sine)
-	tween(viewport,.34,{ImageTransparency=.35},Enum.EasingStyle.Sine)
+	if viewport then tween(viewport,.34,{ImageTransparency=.35},Enum.EasingStyle.Sine) end
 	pause(.25)
 	if context.cancelled then return end
 	-- The scenes are thousands of studs apart. Match-cut under the light while keeping the same prize on-screen.
@@ -370,7 +424,7 @@ local function returnToPlayer(context, _, card, aura, viewport, tint)
 	cam.CFrame=home
 	cam.FieldOfView=math.clamp((context.homeFov or 70)+7,30,93)
 	tween(veil,.44,{BackgroundTransparency=1},Enum.EasingStyle.Sine)
-	tween(viewport,.40,{ImageTransparency=1,Size=UDim2.fromOffset(viewport.AbsoluteSize.X*.64,viewport.AbsoluteSize.Y*.64)},Enum.EasingStyle.Sine)
+	if viewport then tween(viewport,.40,{ImageTransparency=1,Size=UDim2.fromOffset(viewport.AbsoluteSize.X*.64,viewport.AbsoluteSize.Y*.64)},Enum.EasingStyle.Sine) end
 	tween(blur,.47,{Size=0},Enum.EasingStyle.Sine)
 	local begun=os.clock()
 	repeat
@@ -392,15 +446,11 @@ local function presentReward(it, context, stagePrize, restoreLighting)
 	clearShotEffects()
  context.restoreLighting=restoreLighting
 	skipBtn.Visible = false
-	if stagePrize and stagePrize.Parent then
-		for _, obj in stagePrize:GetDescendants() do
-			if obj:IsA("BasePart") then obj.LocalTransparencyModifier=1 end
-			if obj:IsA("ParticleEmitter") then obj.Enabled=false; obj:Clear() end
-		end
-	end
-	-- These subtle world-only effects leave colour and exposure untouched.
-	tween(blur, .36, {Size=7})
+	local worldPrize = stagePrize and stagePrize.Parent and stagePrize or nil
+	-- the prize stays in the lit 3D scene (no blur on it); only the viewport fallback gets the soft blur
+	if not worldPrize then tween(blur, .36, {Size=7}) end
 	Showcase.Show({
+		worldPrize=worldPrize,
 		config=C, item=it, ballArt=BallArt, renderStep=RunService.RenderStepped,
 		playerGui=fxGui.Parent,
 		onGui=function(g) context.card=g end,
@@ -409,6 +459,143 @@ local function presentReward(it, context, stagePrize, restoreLighting)
 	})
 	context.card=nil
 	context.presented=true
+end
+
+-- ===== Void Strike helpers =====
+-- The void: everything near the shot spot is switched off for the shooter (LocalTransparencyModifier) and an
+-- inside-out black neon dome surrounds them, so only the glowing player is left on screen.
+local VOID_R = 17
+local voidParts
+task.defer(function() -- one pass over the world in the background: the parts around the (fixed) shot spot
+	local spot = ShotPose.Ball(1)
+	local list, n = {}, 0
+	for _, d in workspace:GetDescendants() do
+		n += 1
+		if n % 2500 == 0 then task.wait() end
+		if d:IsA("BasePart") and (d.Position - spot).Magnitude < VOID_R + 8 + d.Size.Magnitude * 0.5 then
+			list[#list + 1] = d
+		end
+	end
+	voidParts = list
+end)
+
+local function enterVoid(center, char, extra)
+	local undo, guis = {}, {}
+	local dome = MeshBuilder.Create("ShotVoid", CFrame.new(center), nil, VOID_R * 2)
+	if dome then
+		dome.CastShadow = false
+		dome.Parent = workspace
+	end
+	local function hide(p)
+		if p.LocalTransparencyModifier < 1 then
+			undo[#undo + 1] = { p, p.LocalTransparencyModifier }
+			p.LocalTransparencyModifier = 1
+		end
+		for _, g in p:GetChildren() do
+			if (g:IsA("SurfaceGui") or g:IsA("BillboardGui")) and g.Enabled then guis[#guis + 1] = g; g.Enabled = false end
+		end
+	end
+	for _, p in voidParts or {} do
+		if p.Parent and not (char and p:IsDescendantOf(char)) then hide(p) end
+	end
+	for _, pl in Players:GetPlayers() do
+		local c = pl.Character
+		if c and c ~= char then
+			for _, d in c:GetDescendants() do if d:IsA("BasePart") then hide(d) end end
+		end
+	end
+	for _, p in extra or {} do if p and p.Parent then hide(p) end end
+	local open = true
+	return function() -- leave the void (under the impact flash)
+		if not open then return end
+		open = false
+		if dome then
+			tween(dome, 0.35, { Size = dome.Size * 3, Transparency = 1 }, Enum.EasingStyle.Quad)
+			task.delay(0.4, dome.Destroy, dome)
+		end
+		for _, e in undo do if e[1].Parent then e[1].LocalTransparencyModifier = e[2] end end
+		for _, g in guis do if g.Parent then g.Enabled = true end end
+	end
+end
+
+-- The cue ball assembles from eight shell octants (Blender "ShotOctant") and a swarm of shards around a growing core.
+local OCTANTS = {}
+for i = 0, 3 do OCTANTS[#OCTANTS + 1] = CFrame.Angles(0, i * math.pi / 2, 0) end
+for i = 0, 3 do OCTANTS[#OCTANTS + 1] = CFrame.Angles(math.pi, 0, 0) * CFrame.Angles(0, i * math.pi / 2, 0) end
+local function assembly(center, gold, accent)
+	local folder = Instance.new("Folder")
+	folder.Name = "BallAssembly"
+	folder.Parent = workspace
+	local shellColor = gold and GOLD or Color3.fromRGB(250, 248, 240)
+	local seam = gold and Color3.fromRGB(255, 210, 110) or accent:Lerp(WHITE, 0.5)
+	local rnd = Random.new()
+	local pieces = {}
+	for i, r in OCTANTS do
+		local base = CFrame.new(center) * r
+		local p = MeshBuilder.Create("ShotOctant", base, { Shell = shellColor, Glow = seam }, R * 2)
+		local off
+		if p then
+			p.CastShadow = false
+			p.Parent = folder
+			off = base:ToObjectSpace(p.CFrame)
+		else -- no mesh: a small ball segment stand-in
+			p = Instance.new("Part")
+			p.Shape, p.Size, p.Color, p.Material = Enum.PartType.Ball, Vector3.one * R, shellColor, Enum.Material.SmoothPlastic
+			p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = true, false, false, false, false
+			p.Parent = folder
+			off = CFrame.new(r:VectorToWorldSpace(Vector3.new(1, 1, 1).Unit * R * 0.5))
+		end
+		local d = rnd:NextUnitVector()
+		pieces[i] = { p = p, r = r, off = off, dir = Vector3.new(d.X, math.abs(d.Y) * 0.8 + 0.3, d.Z).Unit, spin = rnd:NextUnitVector(), delay = (i - 1) * 0.035 }
+	end
+	local shards = {}
+	for i = 1, 14 do
+		local q = Instance.new("Part")
+		q.Size = Vector3.one * rnd:NextNumber(0.18, 0.34)
+		q.Material, q.Color = Enum.Material.Neon, i % 3 == 0 and WHITE or seam
+		q.Anchored, q.CanCollide, q.CanQuery, q.CanTouch, q.CastShadow = true, false, false, false, false
+		q.Transparency = 1
+		q.Parent = folder
+		local d = rnd:NextUnitVector()
+		shards[i] = { p = q, dir = d, r = rnd:NextNumber(4, 8), a = rnd:NextNumber(0, 6.28) }
+	end
+	local core = Instance.new("Part")
+	core.Shape, core.Material, core.Color, core.Size = Enum.PartType.Ball, Enum.Material.Neon, seam, Vector3.one * 0.1
+	core.Anchored, core.CanCollide, core.CanQuery, core.CanTouch, core.CastShadow = true, false, false, false, false
+	core.Parent = folder
+	local light = Instance.new("PointLight")
+	light.Color, light.Range, light.Brightness, light.Parent = seam, 10, 0, core
+	local A = {}
+	function A.Update(a) -- 0..1
+		local now = os.clock()
+		for _, pc in pieces do
+			local t = math.clamp((a - pc.delay) / 0.72, 0, 1)
+			local e = 1 - (1 - t) ^ 3
+			local ang = (1 - e) * 5
+			local out = CFrame.Angles(0, ang, 0):VectorToWorldSpace(pc.dir) * (7 * (1 - e))
+			local spin = CFrame.fromAxisAngle(pc.spin, (1 - e) * 9)
+			pc.p.CFrame = CFrame.new(center + out) * spin * pc.r * pc.off
+			pc.p.Transparency = t <= 0 and 1 or 0
+		end
+		for i, sh in shards do
+			local t = math.clamp((a - 0.1 - i * 0.02) / 0.6, 0, 1)
+			local e = 1 - (1 - t) ^ 2
+			local ang = sh.a + (1 - e) * 6
+			sh.p.CFrame = CFrame.new(center + CFrame.Angles(0, ang, 0):VectorToWorldSpace(sh.dir) * sh.r * (1 - e)) * CFrame.Angles(now * 3, now * 2, 0)
+			sh.p.Transparency = (t > 0 and t < 1) and 0 or 1
+		end
+		local g = math.clamp(a / 0.9, 0, 1)
+		core.Size = Vector3.one * (0.1 + R * 1.6 * g) * (1 + 0.1 * math.sin(now * 30))
+		core.CFrame = CFrame.new(center)
+		light.Brightness = 5 * g
+	end
+	function A.Finish()
+		burst(center, seam, 30, 10)
+		shockwave(center - Vector3.new(0, R, 0), seam, 9, 0.35)
+		folder:Destroy()
+	end
+	function A.Stop() if folder.Parent then folder:Destroy() end end
+	return A
 end
 
 -- The same timeline poses the real avatar on every client. Contact releases the cue ball.
@@ -432,13 +619,25 @@ local function windup(start, mine, payload, shot)
 	local power = math.clamp(payload.power or .4,0,1)
 	local accent = C.CueAuraColors[payload.dragon and 31 or payload.cue] or def.inlay
 	local drawEnergy = StrikeFX.Draw(prop,accent,C.CueScale,power,payload.cue)
-	-- signature shot: the aura charges up through the windup and explodes on contact (ShotAura)
-	local auraFx = ShotAura.Start({ start = start, dir = ShotPose.Dir, root = root, accent = accent, mine = mine,
+	local auraFx = ShotAura.Start({ start = start, dir = ShotPose.Dir, root = root, char = char, accent = accent, mine = mine,
 		tier = payload.dragon and 0.6 or math.clamp(((payload.cue or 1) - 1) / math.max(1, #C.Cues - 1), 0, 1) })
-	local back, blend, charge = 0, 0, 0
+	local cueBall = shot.ball
+	if cueBall then cueBall.LocalTransparencyModifier = 1 end -- it is assembled from pieces first
+	local build = assembly(start, payload.gold, accent)
+	local built = false
+	local back, blend, charge, lift, swing = 0, 0, 0, 0, 0
 	local hidden = false
 	local started = false
 	local conn
+	local leaveVoid
+	local mid = start - ShotPose.Dir * 4.1
+	if mine then
+		-- the screen goes black for a blink; under it the void goes up around the player, then the veil lifts
+		local veil = frame({ Name = "VoidVeil", BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0, ZIndex = 9 })
+		leaveVoid = enterVoid(mid + Vector3.new(0, 2, 0), char, rack)
+		task.delay(0.12, function() if veil.Parent then tween(veil, 0.45, { BackgroundTransparency = 1 }, Enum.EasingStyle.Sine).Completed:Once(function() veil:Destroy() end) end end)
+		shot.voidVeil = veil
+	end
 
 	local function revealReal()
 		if real and real.Parent then real:SetAttribute("LocalCueHidden", nil) end
@@ -447,6 +646,10 @@ local function windup(start, mine, payload, shot)
 		if conn then conn:Disconnect(); conn = nil end
 		if resetPose and char and char.Parent then resetPose() end
 		if not auraFx.released then auraFx.Stop() end
+		if leaveVoid then leaveVoid() end
+		build.Stop()
+		if cueBall and cueBall.Parent then cueBall.LocalTransparencyModifier = 0 end
+		if shot.voidVeil and shot.voidVeil.Parent then shot.voidVeil:Destroy() end
 		revealReal()
 		if appearance and not appearance.Parent then appearance:Destroy() end
 		prop:Destroy()
@@ -455,64 +658,63 @@ local function windup(start, mine, payload, shot)
 	shot.cleanPose = cleanup
 	if animate then
 		conn = RunService.PreSimulation:Connect(function()
-			if char.Parent and hum.Health > 0 and started then animate(back, blend) end
+			if char.Parent and hum.Health > 0 and started then animate(back, blend, lift, swing) end
 		end)
 	end
 	if mine then
-		-- four shots blended smoothly: a low hero angle from the table up at the player, a wide orbit while the
-		-- aura builds, a dive behind the cue for the implosion, an extreme close-up on the tip for the hit
-		local mid=start-ShotPose.Dir*4.1
-		local a0=math.atan2(-3.1,side*8.8)
+		-- four shots, blended: low hero angle -> side tracking shot of the jump -> over the shoulder for the draw and
+		-- the ball assembly -> close-up on the ball for the stroke
 		local function sm(x) x=math.clamp(x,0,1) return x*x*(3-2*x) end
 		camFn = function()
-			local t = math.clamp((workspace:GetServerTimeNow() - payload.started) / W,0,1)
-			local h=sm(t/.24)
-			local heroEye=start+Vector3.new(side*(2.6-1.2*h),0.9+0.5*h,1.9+0.6*h)
-			local heroAt=mid+Vector3.new(0,2.2+0.3*h,0)
-			local o=sm((t-.2)/.42)
-			local a=a0-side*.85*o
-			local r=9.4-1.6*o
-			local orbitEye=mid+Vector3.new(math.cos(a)*r,4.6-1.2*o,math.sin(a)*r)
-			local orbitAt=mid+Vector3.new(0,.6,0)
-			local diveEye=start+Vector3.new(side*3.75,1.43,-4.8)
-			local diveAt=start-ShotPose.Dir*.32
-			local closeEye=start+Vector3.new(side*1.5,0.6,-2.3)
-			local w1,w2,w3=sm((t-.2)/.12),sm((t-.62)/.16),sm((t-.86)/.07)
-			local eye=heroEye:Lerp(orbitEye,w1):Lerp(diveEye,w2):Lerp(closeEye,w3)
-			local at=heroAt:Lerp(orbitAt,w1):Lerp(diveAt,w2):Lerp(start,w3)
-			cam.FieldOfView=(50+10*w1-12*w2-10*w3)*(1-0.06*math.sin(t*math.pi*8)*w1*(1-w2))
-			return CFrame.lookAt(eye,at)
+			local el = workspace:GetServerTimeNow() - payload.started
+			local u = ShotPose.Progress(el, W)
+			local heroEye = start + Vector3.new(side * 2.3, 0.8, 1.7)
+			local heroAt = mid + Vector3.new(0, 2.3, 0)
+			local sideEye = mid + Vector3.new(side * 8.6, 2.8 + lift * 0.6, 1.4)
+			local sideAt = mid + Vector3.new(0, 1.9 + lift, 0)
+			local push = sm((u - .45) / .37)
+			local overEye = (mid + Vector3.new(side * 2.8, 3.8, -4.4)):Lerp(mid + Vector3.new(side * 2.0, 3.1, -2.8), push)
+			local overAt = start + Vector3.new(0, .4, 0)
+			local closeEye = start + Vector3.new(side * 1.5, 0.6, -2.3)
+			local w1, w2, w3 = sm((u - .1) / .08), sm((u - .41) / .09), sm((u - .82) / .06)
+			local eye = heroEye:Lerp(sideEye, w1):Lerp(overEye, w2):Lerp(closeEye, w3)
+			local at = heroAt:Lerp(sideAt, w1):Lerp(overAt, w2):Lerp(start, w3)
+			cam.FieldOfView = 52 + 6 * w1 - 12 * w2 - 10 * w3
+			return CFrame.lookAt(eye, at)
 		end
 	end
 	local function place(release)
 		if not appearance then return end
-		local cf = ShotPose.Cue(start, back)
-  prop.CFrame=cf
-        drawEnergy(cf,workspace:GetServerTimeNow(),charge,release or 0)
+		local cf = ShotPose.CuePose(start, back, lift, swing)
+		prop.CFrame=cf
+		drawEnergy(cf,workspace:GetServerTimeNow(),charge,release or 0)
 		if native then
 			local template = RS.ImportedArt:FindFirstChild(key)
 			appearance.CFrame = cf * CFrame.new((template:GetAttribute("Center") or Vector3.zero) * C.CueScale)
 		else
 			appearance:PivotTo(cf)
-   Art.PoseCue(appearance,os.clock(),charge)
+			Art.PoseCue(appearance,os.clock(),charge)
 		end
 	end
 	if appearance then appearance.Parent = nil end
 	while not shot.cancelled and workspace:GetServerTimeNow() < payload.impactAt do
 		local t = workspace:GetServerTimeNow() - payload.started
-		back, blend, charge = ShotPose.Timeline(t,W,power)
-		local u = math.clamp(t / W, 0, 1)
-		auraFx.Update(u)
-		if mine then -- time stops: the world drains of colour while the shot charges, almost grey in the implosion
-			local f = math.clamp(u / 0.2, 0, 1)
-			f = f * f * (3 - 2 * f)
-			local storm, implode = auraFx.storm or 0, auraFx.implode or 0
-			cc.Saturation = -0.45 * f - 0.47 * implode
-			cc.Contrast = 0.1 * f + 0.15 * storm + 0.1 * implode
-			cc.Brightness = -0.06 * storm - 0.06 * implode
-			cc.TintColor = WHITE:Lerp(accent, 0.12 * storm * (1 - implode))
-			hardShake(auraFx.shake or 0)
+		back, blend, charge, lift, swing = ShotPose.Timeline(t,W,power)
+		lift, swing = lift or 0, swing or 0
+		local u = ShotPose.Progress(t, W)
+		auraFx.Update(u, lift)
+		local a = math.clamp((u - .45) / .35, 0, 1)
+		if not built then
+			build.Update(a)
+			if a >= 1 then
+				built = true
+				build.Finish()
+				if cueBall and cueBall.Parent then cueBall.LocalTransparencyModifier = 0 end
+				sfx("Ball1")
+				if mine then doFlash(WHITE, .18, .12) end
+			end
 		end
+		if mine then hardShake(auraFx.shake or 0) end
 		started = t >= 0
 		if t >= approach then
 			if not hidden then
@@ -530,7 +732,12 @@ local function windup(start, mine, payload, shot)
 		RunService.RenderStepped:Wait()
 	end
 	if shot.cancelled then cleanup(); return end
-	back, blend, charge = -.30, 1, .16
+	if not built then
+		built = true
+		build.Finish()
+		if cueBall and cueBall.Parent then cueBall.LocalTransparencyModifier = 0 end
+	end
+	back, blend, charge, lift, swing = -.30, 1, .16, 0, 0
 	if not hidden and appearance then
 		if real and real.Parent then real:SetAttribute("LocalCueHidden", true) end
 		appearance.Parent = prop
@@ -539,21 +746,24 @@ local function windup(start, mine, payload, shot)
 	local tip = start - ShotPose.Dir * R
 	sfx("Hit")
 	auraFx.Release()
-	if mine then -- impact frame (a flash of stark black-and-white), then the colour snaps back over-saturated
+	if mine then -- impact frame (stark black-and-white), the white flash covers leaving the void, colour snaps back
 		cc.Saturation, cc.Contrast, cc.Brightness, cc.TintColor = -1, 1.2, 0.15, WHITE
+		doFlash(WHITE, .65, .32)
+		task.delay(0.06, function() if leaveVoid then leaveVoid() end end)
 		task.delay(0.08, function()
-			cc.Saturation, cc.Contrast, cc.Brightness = 0.5, 0.1, 0.08
+			cc.Saturation, cc.Contrast, cc.Brightness = 0.45, 0.1, 0.06
 			tween(cc, 0.8, { Saturation = 0, Contrast = 0, Brightness = 0 })
 		end)
-		shockwave(start - Vector3.new(0, 0.9, 0), accent, 22, 0.45)
-		task.delay(0.1, function() shockwave(start - Vector3.new(0, 0.9, 0), WHITE, 34, 0.6) end)
+		task.delay(0.1, function()
+			shockwave(start - Vector3.new(0, 0.9, 0), accent, 22, 0.45)
+			shockwave(start - Vector3.new(0, 0.9, 0), WHITE, 34, 0.6)
+		end)
 		hardShake(0.6)
 	end
 	StrikeFX.Contact(tip,ShotPose.Dir,accent,power,payload.cue)
 	burst(tip,WHITE,16,6)
 	burst(start,accent:Lerp(WHITE,.22),18+math.floor(power*18),12+power*6)
 	if mine then
-		doFlash(accent:Lerp(WHITE,.7),.35,.22)
 		hardShake(.12)
 		shot.contactView=cam.CFrame
 		shot.contactFov=cam.FieldOfView
@@ -669,6 +879,7 @@ local function playThrow(p, context)
 	local impactZ = RACK_Z - R - RR
 	local aimAtRack = rack ~= nil and endZ >= impactZ
 	local broke, lastZone = false, 1
+	local escort
 	local rot, lastX, lastZ = CFrame.new(), x, start.Z
 	if mine then
 		camFn = function()
@@ -710,8 +921,10 @@ local function playThrow(p, context)
 		b.CFrame = CFrame.new(ballX, start.Y, z) * rot
 		if aimAtRack and not broke and z >= impactZ then
 			broke = true
-			breakRack(math.max(power, 0.3))
+			escort = escortRack(zone)
+			if not escort then breakRack(math.max(power, 0.3)) end
 		end
+		if escort then escort.Update(t, z) end
 		if mine then -- live luck: grows smoothly between the server's per-table values as the ball moves
 			luckTarget = math.max(luckTarget, C.LuckAt(1, math.min(z - T.StartZ, dist))) -- the tables' fixed ranges
 			luckStep(skip and 99 or nil)
@@ -737,6 +950,7 @@ local function playThrow(p, context)
 		end
 		RunService.RenderStepped:Wait()
 	until t >= 1 or context.cancelled
+	if escort then escort.Finish() end
  if context.cancelled then return end
 	local tableL = C.LuckAt(1, dist)
 	local finalL = math.min(C.MaxLuck, tableL * (p.luck0 or 1)) -- the cue multiplies the table luck when the ball drops
