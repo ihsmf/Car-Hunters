@@ -646,18 +646,34 @@ local function windup(start, mine, payload, shot)
 	local leaveVoid
 	local beats = {}
 	local chargeSound
-	if mine and C.Sounds.Charge then -- a looped energy hum that rises with the charge
+	if mine and C.Sounds.AuraBuild then -- one long power-up that builds through the whole windup to the hit
 		chargeSound = Instance.new("Sound")
-		chargeSound.SoundId, chargeSound.Looped, chargeSound.Volume = C.Sounds.Charge, true, 0.15
+		chargeSound.SoundId, chargeSound.Looped, chargeSound.Volume = C.Sounds.AuraBuild, false, 0.75
+		chargeSound.PlaybackSpeed = math.clamp(6 / math.max(1, W), 1, 1.6) -- the short shot plays it faster
 		chargeSound.SoundGroup = game:GetService("SoundService"):FindFirstChild("SFX")
 		chargeSound.Parent = game:GetService("SoundService")
 		chargeSound:Play()
 	end
 	local mid = start - ShotPose.Dir * 4.1
+	local stanceCf = typeof(payload.stance) == "CFrame" and payload.stance or (root and root.CFrame) or CFrame.new(mid)
+	-- the cue sweeps a glowing disc while the player spins: a neon trail from tip to butt
+	local cueTrail
+	do
+		local half = ShotPose.CueLength * 0.5
+		local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
+		a0.Position, a1.Position = Vector3.new(0, half, 0), Vector3.new(0, -half * 0.6, 0) -- tip .. butt
+		a0.Parent, a1.Parent = prop, prop
+		cueTrail = Instance.new("Trail")
+		cueTrail.Attachment0, cueTrail.Attachment1 = a0, a1
+		cueTrail.Lifetime, cueTrail.LightEmission, cueTrail.FaceCamera = 0.28, 1, false
+		cueTrail.Color = ColorSequence.new(accent:Lerp(WHITE, 0.5), accent)
+		cueTrail.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.15), NumberSequenceKeypoint.new(1, 1) })
+		cueTrail.Enabled = false
+		cueTrail.Parent = prop
+	end
 	if mine then
 		-- the screen goes black for a blink; under it the void goes up around the player, then the veil lifts
 		leaveVoid = enterVoid(mid + Vector3.new(0, 4, 0), char, rack)
-		sfx("VoidIn")
 	end
 
 	local function revealReal()
@@ -694,7 +710,7 @@ local function windup(start, mine, payload, shot)
 			local heroEye = start + Vector3.new(side * 2.3, 0.8, 1.7)
 			local heroAt = mid + Vector3.new(0, 2.3, 0)
 			-- the jump: pulled back and raised with the body so the player is in frame head to feet
-			local sideEye = mid + Vector3.new(side * (10 + lift * 0.6), 3 + lift * 0.75, 1.6)
+			local sideEye = mid + Vector3.new(side * (12 + lift * 0.6), 3.2 + lift * 0.8, 1.6)
 			local sideAt = mid + Vector3.new(0, 1.6 + lift * 0.85, 0)
 			local push = sm((u - .45) / .37)
 			local overEye = (mid + Vector3.new(side * 2.8, 3.8, -4.4)):Lerp(mid + Vector3.new(side * 2.0, 3.1, -2.8), push)
@@ -711,8 +727,8 @@ local function windup(start, mine, payload, shot)
 	end
 	local function place(release)
 		if not appearance then return end
-		local cf = ShotPose.CuePose(start, back, lift, swing)
-		if spin ~= 0 and root then cf = ShotPose.SpinAbout(root.Position, spin) * cf end -- the cue turns with the body
+		-- the cue rides with the body (the same jump + spin Delta as the avatar)
+		local cf = ShotPose.Delta(stanceCf, lift, spin) * ShotPose.CuePose(start, back, 0, swing)
 		prop.CFrame=cf
 		drawEnergy(cf,workspace:GetServerTimeNow(),charge,release or 0)
 		if native then
@@ -731,22 +747,35 @@ local function windup(start, mine, payload, shot)
 		local u = ShotPose.Progress(t, W)
 		auraFx.Update(u, lift)
 		-- sound beats + the landing
-		if mine and chargeSound then
-			chargeSound.Volume = 0.15 + 0.6 * math.clamp(u / 0.86, 0, 1)
-			chargeSound.PlaybackSpeed = 0.85 + 0.5 * math.clamp(u / 0.86, 0, 1)
-		end
 		if u >= .12 and not beats.jump then beats.jump = true; sfx("Jump") end
-		if u >= .34 and not beats.swing then beats.swing = true; sfx("Swing") end
-		if u >= .17 and not beats.spin1 then beats.spin1 = true; sfx("Swing") end -- a whoosh per turn of the spin
-		if u >= .27 and not beats.spin2 then beats.spin2 = true; sfx("Swing") end
-		if u >= .45 and not beats.assemble then beats.assemble = true; sfx("Assemble") end
+		-- the spin: the cue sweeps a light disc; every half turn a ring of light and sparks bursts off the body
+		local spinning = u > .14 and u < .42
+		cueTrail.Enabled = spinning
+		local turns = math.floor(math.clamp((u - .15) / .25, 0, 1) * 4 + 0.001)
+		if spinning and turns > (beats.half or 0) then
+			beats.half = turns
+			local body = root and root.Position or mid
+			local ring = Instance.new("Part")
+			ring.Shape, ring.Anchored, ring.CanCollide, ring.CanQuery, ring.CanTouch, ring.CastShadow = Enum.PartType.Cylinder, true, false, false, false, false
+			ring.Material, ring.Color, ring.Size = Enum.Material.Neon, accent:Lerp(WHITE, .35), Vector3.new(0.15, 2, 2)
+			ring.CFrame = CFrame.new(body) * CFrame.Angles(0, 0, math.pi / 2)
+			ring.Parent = workspace
+			tween(ring, .4, { Size = Vector3.new(0.15, 16, 16), Transparency = 1 }, Enum.EasingStyle.Quart)
+			task.delay(.45, ring.Destroy, ring)
+			burst(body, accent:Lerp(WHITE, .3), 18, 14)
+			if turns % 2 == 1 then sfx("Spin") end -- one whoosh per full turn
+			if mine then hardShake(.12) end
+		end
 		if u >= .44 and not beats.land then
 			beats.land = true
+			sfx("Land")
 			local feet = (root and root.Position or mid) - Vector3.new(0, 2.9, 0)
-			shockwave(feet + Vector3.new(0, .1, 0), accent, 16, .5)
-			burst(feet + Vector3.new(0, .4, 0), accent:Lerp(WHITE, .4), 26, 9)
-			if mine then hardShake(.4) end
+			shockwave(feet + Vector3.new(0, .1, 0), accent, 20, .5)
+			task.delay(.08, function() shockwave(feet + Vector3.new(0, .15, 0), WHITE, 30, .6) end)
+			burst(feet + Vector3.new(0, .4, 0), accent:Lerp(WHITE, .4), 40, 12)
+			if mine then hardShake(.55) end
 		end
+		if u >= .46 and not beats.assemble then beats.assemble = true; sfx("Assemble") end
 		local a = math.clamp((u - .45) / .35, 0, 1)
 		if not built then
 			build.Update(a)
@@ -789,7 +818,11 @@ local function windup(start, mine, payload, shot)
 	local tip = start - ShotPose.Dir * R
 	sfx("Hit")
 	sfx("Impact")
-	if chargeSound then chargeSound:Destroy(); chargeSound = nil end
+	if chargeSound then -- the power-up fades under the impact instead of cutting off
+		local cs = chargeSound
+		chargeSound = nil
+		tween(cs, 0.35, { Volume = 0 }).Completed:Once(function() cs:Destroy() end)
+	end
 	auraFx.Release()
 	if mine then -- impact frame (stark black-and-white), the white flash covers leaving the void, colour snaps back
 		cc.Saturation, cc.Contrast, cc.Brightness, cc.TintColor = -1, 1.2, 0.15, WHITE

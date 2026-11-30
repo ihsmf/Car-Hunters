@@ -26,7 +26,7 @@ function S.CuePose(ball, back, lift, swing)
 	lift, swing = lift or 0, swing or 0
 	if lift == 0 and swing == 0 then return cf, grip end
 	local both = S.Both(swing)
-	local pivot = grip + Vector3.new(0, lift + 2.3 * both, -0.7 * both)
+	local pivot = grip + Vector3.new(0, lift + 2.3 * both, -0.7 * both) -- (Throw passes lift 0: the body Delta lifts it)
 	return CFrame.new(pivot) * CFrame.fromAxisAngle(Vector3.xAxis, -swing) * CFrame.new(-grip) * cf, pivot
 end
 
@@ -75,57 +75,78 @@ function S.Origin(char, slot)
 	return cf
 end
 
+-- The whole body jumps and spins: the (server-anchored) HumanoidRootPart is moved locally on every client by
+-- S.Delta(stance, lift, spin), so R6 and R15 avatars, heads and accessories all go up and turn. The R15 pose is
+-- solved as in the stance and carried by the same Delta; the cue too (Throw).
+function S.Delta(stance, lift, spin)
+	lift, spin = lift or 0, spin or 0
+	if lift == 0 and spin == 0 then return CFrame.identity end
+	local p = stance.Position
+	return CFrame.new(p + Vector3.new(0, lift, 0)) * CFrame.Angles(0, spin, 0) * CFrame.new(-p)
+end
+
 function S.Animator(char, slot, origin)
-	local _, joints, rootAngle, waist, neck, left, right, bridge = targets(char, slot, origin)
+	local stance, joints, rootAngle, waist, neck, left, right, bridge = targets(char, slot, origin)
+	stance = origin or stance
+	local hrp = char:FindFirstChild("HumanoidRootPart")
+	local moved = false
+	local function carry(d) -- move the body; once it has left the stance, keep writing until it is back
+		if not hrp then return end
+		if d ~= CFrame.identity or moved then
+			hrp.CFrame = d * stance
+			moved = d ~= CFrame.identity
+		end
+	end
 	if not joints then
 		local torso = char:FindFirstChild("Torso")
 		local r = torso and torso:FindFirstChild("Right Shoulder")
 		local l = torso and torso:FindFirstChild("Left Shoulder")
-        local function aim(motor, target, blend)
-            if not (motor and motor.Part1 and motor.Part0) then return end
-            local joint = motor.Part0.CFrame * motor.C0
-            local offset = target - joint.Position
-            if offset.Magnitude < .001 then return end
-            local down = offset.Unit
-            local up = -down
-            local sideways = origin.RightVector - up * origin.RightVector:Dot(up)
-            if sideways.Magnitude < .001 then sideways = origin.LookVector:Cross(up) end
-            local arm = CFrame.fromMatrix(joint.Position + down * motor.Part1.Size.Y / 2, sideways.Unit, up)
-            motor.Transform = CFrame.identity:Lerp(joint:ToObjectSpace(arm * motor.C1), blend)
-        end
-        return function(back, blend)
-            local ball = S.Ball(slot)
-            local _, grip = S.Cue(ball, back)
-            aim(r, grip, blend)
-            aim(l, ball - DIR * (R+1.45) + Vector3.new(.18,.18,0), blend)
-        end, function()
-            if r and r.Parent then r.Transform = CFrame.identity end
-            if l and l.Parent then l.Transform = CFrame.identity end
-        end
+		local function aim(motor, target, blend)
+			if not (motor and motor.Part1 and motor.Part0) then return end
+			local joint = motor.Part0.CFrame * motor.C0
+			local offset = target - joint.Position
+			if offset.Magnitude < .001 then return end
+			local down = offset.Unit
+			local up = -down
+			local rightV = motor.Part0.CFrame.RightVector
+			local sideways = rightV - up * rightV:Dot(up)
+			if sideways.Magnitude < .001 then sideways = motor.Part0.CFrame.LookVector:Cross(up) end
+			local arm = CFrame.fromMatrix(joint.Position + down * motor.Part1.Size.Y / 2, sideways.Unit, up)
+			motor.Transform = CFrame.identity:Lerp(joint:ToObjectSpace(arm * motor.C1), blend)
+		end
+		return function(back, blend, lift, swing, spin)
+			local d = S.Delta(stance, lift, spin)
+			carry(d)
+			local ball = S.Ball(slot)
+			local cueCf, grip = S.CuePose(ball, back, 0, swing)
+			local both = S.Both(swing)
+			aim(r, d * grip, blend)
+			aim(l, d * ((ball - DIR * (R+1.45) + Vector3.new(.18,.18,0)):Lerp(grip + cueCf.UpVector * 0.55, both)), blend)
+		end, function()
+			if r and r.Parent then r.Transform = CFrame.identity end
+			if l and l.Parent then l.Transform = CFrame.identity end
+			carry(CFrame.identity)
+		end
 	end
 	local ball = S.Ball(slot)
 	return function(back, blend, lift, swing, spin)
 		lift, swing, spin = lift or 0, swing or 0, spin or 0
-		local hrp = char.HumanoidRootPart.CFrame
-		-- the spin turns the whole pose (body, hands, feet, the cue) about the vertical axis through the root
-		local turn = S.SpinAbout(hrp.Position, spin)
-		local cueCf, grip = S.CuePose(ball, back, lift, swing)
-		cueCf, grip = turn * cueCf, turn * grip
-		-- airborne: hips rise by lift, the feet tuck up (knees bend), the bridge hand joins the right hand on the cue
+		local d = S.Delta(stance, lift, spin)
+		carry(d)
+		local cueCf, grip = S.CuePose(ball, back, 0, swing)
 		local both = S.Both(swing)
-		local up = Vector3.new(0, lift, 0)
-		local tuck = Vector3.new(0, math.max(0, lift) * 0.9, 0) -- knees pulled up in the air
-		-- two-handed grip: the left hand closes just above the right on the butt of the cue
-		local leftHand = (bridge + up):Lerp(grip + cueCf.UpVector * 0.55, both)
-		local pose = Rig.Solve(joints, char.HumanoidRootPart.CFrame, {
-			root = CFrame.new(0, lift, 0) * CFrame.Angles(0, spin, 0) * rootAngle:Lerp(CFrame.Angles(0.15, 0, 0), both), waist = waist:Lerp(CFrame.Angles(-0.25, 0, 0), both),
-			neck = neck:Lerp(CFrame.Angles(0.2, 0, 0), both), rightHand = grip, leftHand = leftHand,
-			rightFoot = turn * (right + tuck), leftFoot = turn * (left + tuck),
-			rightPole = turn:VectorToWorldSpace(Vector3.new(-.4,.2,-1).Unit), leftPole = turn:VectorToWorldSpace(Vector3.new(1,.6,0).Unit),
+		-- airborne: knees pulled up; two-handed grip (the left hand just above the right on the butt of the cue)
+		local tuck = Vector3.new(0, math.clamp(lift / 6.5, 0, 1) * 1.6, 0)
+		local leftHand = bridge:Lerp(grip + cueCf.UpVector * 0.55, both)
+		local pose = Rig.Solve(joints, d * stance, {
+			root = rootAngle:Lerp(CFrame.Angles(0.15, 0, 0), both), waist = waist:Lerp(CFrame.Angles(-0.25, 0, 0), both),
+			neck = neck:Lerp(CFrame.Angles(0.2, 0, 0), both), rightHand = d * grip, leftHand = d * leftHand,
+			rightFoot = d * (right + tuck), leftFoot = d * (left + tuck),
+			rightPole = d:VectorToWorldSpace(Vector3.new(-.4,.2,-1).Unit), leftPole = d:VectorToWorldSpace(Vector3.new(1,.6,0).Unit),
 		})
 		for name, transform in pose do pose[name] = CFrame.identity:Lerp(transform, blend) end
 		Rig.Apply(joints, pose)
-	end, function() Rig.Reset(joints) end
+	end, function() Rig.Reset(joints); carry(CFrame.identity) end
 end
 
 -- The server and every client share the same approach and recovery time.

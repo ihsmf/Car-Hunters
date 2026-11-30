@@ -33,13 +33,13 @@ C.Sounds = { -- Roblox library audio; swap for your own IDs if any are unavailab
 	Reward = "rbxassetid://9125402735",
 }
 
--- Void Strike shot SFX (ElevenLabs, tools/audio.py)
-C.Sounds.Charge = "rbxassetid://92442465654583"
-C.Sounds.Jump = "rbxassetid://96661146303742"
-C.Sounds.Swing = "rbxassetid://71953381245803"
-C.Sounds.Assemble = "rbxassetid://126099286232857"
-C.Sounds.Impact = "rbxassetid://123550943889810"
-C.Sounds.VoidIn = "rbxassetid://98299220214069"
+-- Void Strike shot SFX (ElevenLabs, loudness-normalised, tools/audio.py)
+C.Sounds.AuraBuild = "rbxassetid://126743046266712"
+C.Sounds.Jump = "rbxassetid://115848770704828"
+C.Sounds.Spin = "rbxassetid://105568367628907"
+C.Sounds.Land = "rbxassetid://114354533910880"
+C.Sounds.Assemble = "rbxassetid://109942950641897"
+C.Sounds.Impact = "rbxassetid://97801525003285"
 C.Sounds.Break = C.Sounds.Hit
 C.Sounds.Ball1 = C.Sounds.Hit
 C.Sounds.Ball2 = C.Sounds.Hit

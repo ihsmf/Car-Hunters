@@ -97,6 +97,14 @@ function A.Start(o)
 	shell.Transparency = 1
 	local key = Instance.new("PointLight")
 	key.Color, key.Range, key.Brightness, key.Shadows, key.Parent = accent, 18, 0, false, body
+	-- the spin tornado: two counter-rotating rune rings around the waist + a force-field funnel
+	local rings = {}
+	for i = 1, 2 do
+		local rr = MeshBuilder.Create("AuraRing", CFrame.new(feet), { Glow = i == 1 and accent or hot }, 0.7)
+		if rr then rr.Parent = folder; rr.Transparency = 1; rings[i] = rr end
+	end
+	local funnel = part(folder, V(1, 1, 1), accent, Enum.PartType.Cylinder, Enum.Material.ForceField)
+	funnel.Transparency = 1
 	-- the core on the cue tip
 	local core = part(folder, V(0.2, 0.2, 0.2), WHITE, Enum.PartType.Ball)
 	core.Transparency, core.CFrame = 1, CFrame.new(tip)
@@ -112,12 +120,21 @@ function A.Start(o)
 		local air = smooth(seg(u, 0.12, 0.2)) * (1 - smooth(seg(u, 0.38, 0.44)))
 		local burn = smooth(seg(u, 0.4, 0.86))
 		if hl then
-			hl.FillTransparency = 1 - (0.35 + 0.25 * burn) * light
+			hl.FillTransparency = 1 - (0.35 + 0.25 * burn + 0.3 * smooth(seg(u, 0.2, 0.28)) * (1 - smooth(seg(u, 0.32, 0.4)))) * light
 			hl.OutlineTransparency = 1 - light
 		end
 		ring.Size = ringBase * (0.05 + 0.95 * light + 0.3 * burn) * (1 + 0.05 * math.sin(t * 14))
 		ring.CFrame = CFrame.new(feet + V(0, 0.06, 0)) * CFrame.Angles(0, t * (1.5 + 5 * burn), 0) * (ringIsMesh and CFrame.identity or CFrame.Angles(0, 0, math.pi / 2))
-		local cf = o.root and o.root.CFrame + V(0, lift, 0) or CFrame.new(feet + V(0, 3 + lift, 0))
+		local cf = o.root and o.root.CFrame or CFrame.new(feet + V(0, 3 + lift, 0)) -- the root itself jumps now
+		local whirl = smooth(seg(u, 0.13, 0.18)) * (1 - smooth(seg(u, 0.38, 0.44)))
+		for i, rr in rings do
+			local tilt = i == 1 and 0.35 or -0.35
+			rr.CFrame = CFrame.new(cf.Position + V(0, (i == 1 and -0.6 or 0.9), 0)) * CFrame.Angles(tilt, (i == 1 and 1 or -1) * t * 14, 0)
+			rr.Transparency = 1 - whirl
+		end
+		funnel.Size = V(9, 5 + 3 * whirl, 5 + 3 * whirl)
+		funnel.CFrame = CFrame.new(cf.Position) * CFrame.Angles(0, t * 9, math.pi / 2)
+		funnel.Transparency = 1 - 0.55 * whirl
 		body.CFrame = cf
 		trail.Enabled = air > 0.05
 		flames.Rate = (14 + 30 * air + 60 * burn) * (1 + k) * pk
@@ -159,6 +176,8 @@ function A.Start(o)
 		TweenService:Create(coreLight, TweenInfo.new(0.5), { Brightness = 0 }):Play()
 		TweenService:Create(ring, TweenInfo.new(0.5, Enum.EasingStyle.Quad), { Size = ringBase * 2.2, Transparency = 1 }):Play()
 		TweenService:Create(shell, TweenInfo.new(0.4, Enum.EasingStyle.Quad), { Size = V(12, 12, 12), Transparency = 1 }):Play()
+		for _, rr in rings do rr.Transparency = 1 end
+		funnel.Transparency = 1
 		TweenService:Create(key, TweenInfo.new(0.6), { Brightness = 0 }):Play()
 		if hl then TweenService:Create(hl, TweenInfo.new(0.7), { FillTransparency = 1, OutlineTransparency = 1 }):Play() end
 		local t0 = os.clock()

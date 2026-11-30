@@ -33,13 +33,13 @@ C.Sounds = { -- Roblox library audio; swap for your own IDs if any are unavailab
 	Reward = "rbxassetid://9125402735",
 }
 
--- Void Strike shot SFX (ElevenLabs, tools/audio.py)
-C.Sounds.Charge = "rbxassetid://92442465654583"
-C.Sounds.Jump = "rbxassetid://96661146303742"
-C.Sounds.Swing = "rbxassetid://71953381245803"
-C.Sounds.Assemble = "rbxassetid://126099286232857"
-C.Sounds.Impact = "rbxassetid://123550943889810"
-C.Sounds.VoidIn = "rbxassetid://98299220214069"
+-- Void Strike shot SFX (ElevenLabs, loudness-normalised, tools/audio.py)
+C.Sounds.AuraBuild = "rbxassetid://126743046266712"
+C.Sounds.Jump = "rbxassetid://115848770704828"
+C.Sounds.Spin = "rbxassetid://105568367628907"
+C.Sounds.Land = "rbxassetid://114354533910880"
+C.Sounds.Assemble = "rbxassetid://109942950641897"
+C.Sounds.Impact = "rbxassetid://97801525003285"
 C.Sounds.Break = C.Sounds.Hit
 C.Sounds.Ball1 = C.Sounds.Hit
 C.Sounds.Ball2 = C.Sounds.Hit
@@ -3094,7 +3094,7 @@ function S.CuePose(ball, back, lift, swing)
 	lift, swing = lift or 0, swing or 0
 	if lift == 0 and swing == 0 then return cf, grip end
 	local both = S.Both(swing)
-	local pivot = grip + Vector3.new(0, lift + 2.3 * both, -0.7 * both)
+	local pivot = grip + Vector3.new(0, lift + 2.3 * both, -0.7 * both) -- (Throw passes lift 0: the body Delta lifts it)
 	return CFrame.new(pivot) * CFrame.fromAxisAngle(Vector3.xAxis, -swing) * CFrame.new(-grip) * cf, pivot
 end
 
@@ -3143,57 +3143,78 @@ function S.Origin(char, slot)
 	return cf
 end
 
+-- The whole body jumps and spins: the (server-anchored) HumanoidRootPart is moved locally on every client by
+-- S.Delta(stance, lift, spin), so R6 and R15 avatars, heads and accessories all go up and turn. The R15 pose is
+-- solved as in the stance and carried by the same Delta; the cue too (Throw).
+function S.Delta(stance, lift, spin)
+	lift, spin = lift or 0, spin or 0
+	if lift == 0 and spin == 0 then return CFrame.identity end
+	local p = stance.Position
+	return CFrame.new(p + Vector3.new(0, lift, 0)) * CFrame.Angles(0, spin, 0) * CFrame.new(-p)
+end
+
 function S.Animator(char, slot, origin)
-	local _, joints, rootAngle, waist, neck, left, right, bridge = targets(char, slot, origin)
+	local stance, joints, rootAngle, waist, neck, left, right, bridge = targets(char, slot, origin)
+	stance = origin or stance
+	local hrp = char:FindFirstChild("HumanoidRootPart")
+	local moved = false
+	local function carry(d) -- move the body; once it has left the stance, keep writing until it is back
+		if not hrp then return end
+		if d ~= CFrame.identity or moved then
+			hrp.CFrame = d * stance
+			moved = d ~= CFrame.identity
+		end
+	end
 	if not joints then
 		local torso = char:FindFirstChild("Torso")
 		local r = torso and torso:FindFirstChild("Right Shoulder")
 		local l = torso and torso:FindFirstChild("Left Shoulder")
-        local function aim(motor, target, blend)
-            if not (motor and motor.Part1 and motor.Part0) then return end
-            local joint = motor.Part0.CFrame * motor.C0
-            local offset = target - joint.Position
-            if offset.Magnitude < .001 then return end
-            local down = offset.Unit
-            local up = -down
-            local sideways = origin.RightVector - up * origin.RightVector:Dot(up)
-            if sideways.Magnitude < .001 then sideways = origin.LookVector:Cross(up) end
-            local arm = CFrame.fromMatrix(joint.Position + down * motor.Part1.Size.Y / 2, sideways.Unit, up)
-            motor.Transform = CFrame.identity:Lerp(joint:ToObjectSpace(arm * motor.C1), blend)
-        end
-        return function(back, blend)
-            local ball = S.Ball(slot)
-            local _, grip = S.Cue(ball, back)
-            aim(r, grip, blend)
-            aim(l, ball - DIR * (R+1.45) + Vector3.new(.18,.18,0), blend)
-        end, function()
-            if r and r.Parent then r.Transform = CFrame.identity end
-            if l and l.Parent then l.Transform = CFrame.identity end
-        end
+		local function aim(motor, target, blend)
+			if not (motor and motor.Part1 and motor.Part0) then return end
+			local joint = motor.Part0.CFrame * motor.C0
+			local offset = target - joint.Position
+			if offset.Magnitude < .001 then return end
+			local down = offset.Unit
+			local up = -down
+			local rightV = motor.Part0.CFrame.RightVector
+			local sideways = rightV - up * rightV:Dot(up)
+			if sideways.Magnitude < .001 then sideways = motor.Part0.CFrame.LookVector:Cross(up) end
+			local arm = CFrame.fromMatrix(joint.Position + down * motor.Part1.Size.Y / 2, sideways.Unit, up)
+			motor.Transform = CFrame.identity:Lerp(joint:ToObjectSpace(arm * motor.C1), blend)
+		end
+		return function(back, blend, lift, swing, spin)
+			local d = S.Delta(stance, lift, spin)
+			carry(d)
+			local ball = S.Ball(slot)
+			local cueCf, grip = S.CuePose(ball, back, 0, swing)
+			local both = S.Both(swing)
+			aim(r, d * grip, blend)
+			aim(l, d * ((ball - DIR * (R+1.45) + Vector3.new(.18,.18,0)):Lerp(grip + cueCf.UpVector * 0.55, both)), blend)
+		end, function()
+			if r and r.Parent then r.Transform = CFrame.identity end
+			if l and l.Parent then l.Transform = CFrame.identity end
+			carry(CFrame.identity)
+		end
 	end
 	local ball = S.Ball(slot)
 	return function(back, blend, lift, swing, spin)
 		lift, swing, spin = lift or 0, swing or 0, spin or 0
-		local hrp = char.HumanoidRootPart.CFrame
-		-- the spin turns the whole pose (body, hands, feet, the cue) about the vertical axis through the root
-		local turn = S.SpinAbout(hrp.Position, spin)
-		local cueCf, grip = S.CuePose(ball, back, lift, swing)
-		cueCf, grip = turn * cueCf, turn * grip
-		-- airborne: hips rise by lift, the feet tuck up (knees bend), the bridge hand joins the right hand on the cue
+		local d = S.Delta(stance, lift, spin)
+		carry(d)
+		local cueCf, grip = S.CuePose(ball, back, 0, swing)
 		local both = S.Both(swing)
-		local up = Vector3.new(0, lift, 0)
-		local tuck = Vector3.new(0, math.max(0, lift) * 0.9, 0) -- knees pulled up in the air
-		-- two-handed grip: the left hand closes just above the right on the butt of the cue
-		local leftHand = (bridge + up):Lerp(grip + cueCf.UpVector * 0.55, both)
-		local pose = Rig.Solve(joints, char.HumanoidRootPart.CFrame, {
-			root = CFrame.new(0, lift, 0) * CFrame.Angles(0, spin, 0) * rootAngle:Lerp(CFrame.Angles(0.15, 0, 0), both), waist = waist:Lerp(CFrame.Angles(-0.25, 0, 0), both),
-			neck = neck:Lerp(CFrame.Angles(0.2, 0, 0), both), rightHand = grip, leftHand = leftHand,
-			rightFoot = turn * (right + tuck), leftFoot = turn * (left + tuck),
-			rightPole = turn:VectorToWorldSpace(Vector3.new(-.4,.2,-1).Unit), leftPole = turn:VectorToWorldSpace(Vector3.new(1,.6,0).Unit),
+		-- airborne: knees pulled up; two-handed grip (the left hand just above the right on the butt of the cue)
+		local tuck = Vector3.new(0, math.clamp(lift / 6.5, 0, 1) * 1.6, 0)
+		local leftHand = bridge:Lerp(grip + cueCf.UpVector * 0.55, both)
+		local pose = Rig.Solve(joints, d * stance, {
+			root = rootAngle:Lerp(CFrame.Angles(0.15, 0, 0), both), waist = waist:Lerp(CFrame.Angles(-0.25, 0, 0), both),
+			neck = neck:Lerp(CFrame.Angles(0.2, 0, 0), both), rightHand = d * grip, leftHand = d * leftHand,
+			rightFoot = d * (right + tuck), leftFoot = d * (left + tuck),
+			rightPole = d:VectorToWorldSpace(Vector3.new(-.4,.2,-1).Unit), leftPole = d:VectorToWorldSpace(Vector3.new(1,.6,0).Unit),
 		})
 		for name, transform in pose do pose[name] = CFrame.identity:Lerp(transform, blend) end
 		Rig.Apply(joints, pose)
-	end, function() Rig.Reset(joints) end
+	end, function() Rig.Reset(joints); carry(CFrame.identity) end
 end
 
 -- The server and every client share the same approach and recovery time.
@@ -101564,9 +101585,10 @@ end
 {2,1,Color3.fromHex("5eff6c"),Vector3.new(0,-0.48,0),Vector3.new(0.031,0.39,0.39),CFrame.new(0,0,0,-4.37114e-08,-1,0,1,-4.37114e-08,0,-0,0,1)},
 {2,1,Color3.fromHex("5eff6c"),Vector3.new(0,-0.31,0),Vector3.new(0.031,0.39,0.39),CFrame.new(0,0,0,-4.37114e-08,-1,0,1,-4.37114e-08,0,-0,0,1)}
 }
-}]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXRewardShowcase"><Properties><string name="Name">RewardShowcase</string><ProtectedString name="Source"><![CDATA[-- The result card after a ball drop. The prize stays in the 3D reveal scene (neon, skybox, light) and turns slowly
--- while the camera circles it; a glass card at the bottom shows rarity, name, odds and income. Without a world prize
--- (e.g. the scene failed) the ball is shown in a ViewportFrame instead.
+}]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXRewardShowcase"><Properties><string name="Name">RewardShowcase</string><ProtectedString name="Source"><![CDATA[-- The result after a ball drop: the prize stays in the 3D reveal scene (neon, skybox, light) and turns slowly while the
+-- camera circles it. Below it: giant animated words only - no panels, frames or backgrounds - the variant, the rarity
+-- (pops in with a flash), the ball's name (letter by letter, then a gentle wave), odds and income, TAP TO CONTINUE.
+-- Without a world prize (the scene failed) the ball is shown in a ViewportFrame instead.
 local UserInputService = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
 local TweenService = game:GetService("TweenService")
@@ -101614,122 +101636,30 @@ end
 
 -- the result card: sunburst + glow behind, a moving gradient glass body with a double glowing border, a rarity
 -- ribbon with stars, a big glowing title, icon pills, a pulsing CONTINUE; everything shimmers
-local function corner(o, r) make("UICorner", o, { CornerRadius = r or UDim.new(1, 0) }) end
-local function buildCard(gui, C, it, accent, rarityName, variantName)
-	local deep = rgb(34, 16, 58)
-	local holder = make("Frame", gui, { Name = "CardHolder", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 0.975, 0), BackgroundTransparency = 1, ZIndex = 3 })
-	local scale = make("UIScale", holder, { Scale = 0.82 })
-	-- sunburst: 16 tapered rays turning around the top centre of the card (the card hides their lower half)
-	local burst = make("Frame", holder, { Name = "Burst", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.12), Size = UDim2.fromScale(1.5, 1.5),
-		SizeConstraint = Enum.SizeConstraint.RelativeXX, BackgroundTransparency = 1, ZIndex = 1 })
-	local rays = {}
-	for i = 1, 16 do
-		local spoke = make("Frame", burst, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(i % 2 == 0 and 0.05 or 0.08, 1),
-			BackgroundTransparency = 1, Rotation = i * 22.5, ZIndex = 1 })
-		local ray = make("Frame", spoke, { Size = UDim2.fromScale(1, 0.5), BackgroundColor3 = i % 2 == 0 and WHITE or accent, BorderSizePixel = 0, ZIndex = 1 })
-		make("UIGradient", ray, { Rotation = 90, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.75, 0.55), NumberSequenceKeypoint.new(1, 0.25) }) })
-		rays[i] = spoke
-	end
-	local glow = make("Frame", burst, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.45, 0.45), BackgroundColor3 = accent:Lerp(WHITE, 0.4),
-		BackgroundTransparency = 0.5, BorderSizePixel = 0, ZIndex = 2 })
-	corner(glow)
-	make("UIGradient", glow, { Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1) }), Rotation = 90 })
-	-- outer glow ring + body
-	local halo = make("Frame", holder, { Name = "Halo", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, 22, 1, 22),
-		BackgroundColor3 = accent, BackgroundTransparency = 0.7, BorderSizePixel = 0, ZIndex = 3 })
-	corner(halo, UDim.new(0, 40))
-	local card = make("Frame", holder, { Name = "Card", Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, BackgroundTransparency = 0.04, BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 4 })
-	corner(card, UDim.new(0, 30))
-	local bodyGrad = make("UIGradient", card, { Rotation = 90, Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, accent:Lerp(deep, 0.45)), ColorSequenceKeypoint.new(0.5, deep), ColorSequenceKeypoint.new(1, rgb(12, 8, 22)) }) })
-	local border = make("UIStroke", card, { Thickness = 3.5, Color = WHITE, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
-	local borderGrad = make("UIGradient", border, { Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, accent), ColorSequenceKeypoint.new(0.35, WHITE), ColorSequenceKeypoint.new(0.65, accent:Lerp(rgb(255, 220, 120), 0.5)), ColorSequenceKeypoint.new(1, accent) }) })
-	local gloss = make("Frame", card, { Size = UDim2.new(1, -24, 0.22, 0), Position = UDim2.fromOffset(12, 6), BackgroundColor3 = WHITE, BackgroundTransparency = 0.88, BorderSizePixel = 0, ZIndex = 5 })
-	corner(gloss, UDim.new(0, 22))
-	make("UIGradient", gloss, { Rotation = 90, Transparency = NumberSequence.new(0.2, 1) })
-	local sweep = make("Frame", card, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(-0.3, 0.5), Size = UDim2.new(0, 60, 3, 0), Rotation = 22,
-		BackgroundColor3 = WHITE, BackgroundTransparency = 0.7, BorderSizePixel = 0, ZIndex = 9 })
-	make("UIGradient", sweep, { Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(1, 1) }) })
-	-- rarity ribbon with stars (and a variant tag)
-	local ribbon = make("Frame", holder, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.02), Size = UDim2.fromScale(0.58, 0.2),
-		BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 7 })
-	corner(ribbon)
-	local ribbonGrad = make("UIGradient", ribbon, { Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, accent:Lerp(rgb(40, 20, 60), 0.2)), ColorSequenceKeypoint.new(0.5, accent:Lerp(WHITE, 0.45)), ColorSequenceKeypoint.new(1, accent:Lerp(rgb(40, 20, 60), 0.2)) }) })
-	make("UIStroke", ribbon, { Thickness = 2.5, Color = rgb(20, 12, 30), ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
-	for _, x in { 0.08, 0.92 } do label(ribbon, C, "★", { Position = UDim2.fromScale(x, 0.5), Size = UDim2.fromScale(0.14, 0.9), TextColor3 = rgb(255, 245, 190), ZIndex = 8 }) end
-	local rl = label(ribbon, C, string.upper(rarityName), { Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.66, 0.66), TextColor3 = WHITE, ZIndex = 8 })
-	make("UIStroke", rl, { Thickness = 2, Color = rgb(20, 12, 30) })
-	if variantName then
-		local tag = make("Frame", holder, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromScale(0.8, 0.02), Size = UDim2.fromScale(0.17, 0.13),
-			BackgroundColor3 = rgb(255, 90, 200), BorderSizePixel = 0, Rotation = 6, ZIndex = 8 })
-		corner(tag)
-		make("UIGradient", tag, { Color = ColorSequence.new(rgb(255, 120, 220), rgb(140, 90, 255)) })
-		make("UIStroke", tag, { Thickness = 2, Color = rgb(20, 12, 30), ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
-		local vl = label(tag, C, string.upper(variantName), { Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.85, 0.7), ZIndex = 9 })
-		make("UIStroke", vl, { Thickness = 1.5, Color = rgb(20, 12, 30) })
-	end
-	-- title with a soft glow copy behind it
-	local nameGlow = label(card, C, C.DesignName(it), { Position = UDim2.fromScale(0.5, 0.33), Size = UDim2.fromScale(0.92, 0.34), TextColor3 = accent, TextTransparency = 0.55, ZIndex = 5 })
-	make("UITextSizeConstraint", nameGlow, { MaxTextSize = 64 })
-	local name = label(card, C, C.DesignName(it), { Position = UDim2.fromScale(0.5, 0.32), Size = UDim2.fromScale(0.9, 0.32), ZIndex = 6 })
-	make("UIGradient", name, { Rotation = 90, Color = ColorSequence.new(WHITE, accent:Lerp(rgb(255, 230, 150), 0.5)) })
-	make("UIStroke", name, { Thickness = 3, Color = rgb(14, 8, 24) })
-	make("UITextSizeConstraint", name, { MaxTextSize = 62 })
-	-- stat pills with a round icon disc
-	local function pill(x, caption, color, icon)
-		local p = make("Frame", card, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(x, 0.6), Size = UDim2.fromScale(0.43, 0.2),
-			BackgroundColor3 = color, BackgroundTransparency = 0.82, BorderSizePixel = 0, ZIndex = 5 })
-		corner(p)
-		make("UIStroke", p, { Thickness = 2, Color = color, Transparency = 0.15, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
-		local disc = make("Frame", p, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.11, 0.5), Size = UDim2.fromScale(0.8, 0.8),
-			SizeConstraint = Enum.SizeConstraint.RelativeYY, BackgroundColor3 = color, BorderSizePixel = 0, ZIndex = 6 })
-		corner(disc)
-		make("UIStroke", disc, { Thickness = 2, Color = rgb(14, 8, 24), ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
-		label(disc, C, icon, { Position = UDim2.fromScale(0.5, 0.52), Size = UDim2.fromScale(0.75, 0.75), TextColor3 = rgb(20, 12, 30), ZIndex = 7 })
-		label(p, C, caption, { Position = UDim2.fromScale(0.34, 0.5), Size = UDim2.fromScale(0.22, 0.42), TextColor3 = color, ZIndex = 6 })
-		local v = label(p, C, "", { Position = UDim2.fromScale(0.72, 0.5), Size = UDim2.fromScale(0.52, 0.62), ZIndex = 6 })
-		make("UIStroke", v, { Thickness = 1.8, Color = rgb(14, 8, 24) })
-		return v
-	end
-	local odds = pill(0.265, "ODDS", rgb(130, 215, 255), "%")
-	local income = pill(0.735, "INCOME", rgb(130, 255, 160), "$")
-	income.Text = "$" .. C.Short(C.ItemIncome(it)) .. "/s"
-	-- CONTINUE: gradient pill, pulsing glow ring, shine
-	local ring = make("Frame", card, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.85), Size = UDim2.fromScale(0.54, 0.25),
-		BackgroundColor3 = accent:Lerp(WHITE, 0.3), BackgroundTransparency = 0.6, BorderSizePixel = 0, ZIndex = 5 })
-	corner(ring)
-	local button = make("TextButton", card, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.85), Size = UDim2.fromScale(0.5, 0.21),
-		BackgroundColor3 = WHITE, BorderSizePixel = 0, Text = "", AutoButtonColor = true, Selectable = true, ClipsDescendants = true, ZIndex = 6 })
-	corner(button)
-	make("UIGradient", button, { Rotation = 90, Color = ColorSequence.new(rgb(255, 240, 170), accent:Lerp(rgb(255, 170, 50), 0.4)) })
-	make("UIStroke", button, { Thickness = 3, Color = rgb(20, 12, 30), ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
-	label(button, C, "CONTINUE", { Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.8, 0.62), TextColor3 = rgb(25, 14, 35), ZIndex = 8 })
-	local shine = make("Frame", button, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(-0.3, 0.5), Size = UDim2.new(0, 22, 2, 0), Rotation = 20,
-		BackgroundColor3 = WHITE, BackgroundTransparency = 0.4, BorderSizePixel = 0, ZIndex = 7 })
-	make("UIGradient", shine, { Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(1, 1) }) })
-	TweenService:Create(shine, TweenInfo.new(1.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, false, 0.9), { Position = UDim2.fromScale(1.3, 0.5) }):Play()
-	-- sparkles running round the card edge + stars rising up the screen edges
-	local sparks = {}
-	for i = 1, 12 do
-		local sp = make("Frame", holder, { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(7, 7), Rotation = 45, BorderSizePixel = 0,
-			BackgroundColor3 = i % 3 == 0 and WHITE or accent:Lerp(WHITE, 0.3), BackgroundTransparency = 1, ZIndex = 9 })
-		corner(sp, UDim.new(0, 2))
-		sparks[i] = sp
-	end
-	local stars = {}
-	for i = 1, 14 do
-		local st = label(gui, C, "✦", { Size = UDim2.fromOffset(18 + (i % 3) * 8, 18 + (i % 3) * 8), TextColor3 = i % 2 == 0 and WHITE or accent:Lerp(WHITE, 0.4), ZIndex = 2 })
-		stars[i] = { l = st, x = (i % 2 == 0) and (0.03 + (i % 5) * 0.025) or (0.97 - (i % 5) * 0.025), phase = i * 0.137, speed = 0.08 + (i % 4) * 0.02 }
-	end
-	return { holder = holder, card = card, scale = scale, halo = halo, borderGrad = borderGrad, bodyGrad = bodyGrad, ribbonGrad = ribbonGrad,
-		odds = odds, button = button, sparks = sparks, stars = stars, rays = rays, burst = burst, glow = glow, sweep = sweep, ring = ring }
-end
+local INK = rgb(14, 8, 24)
 
-local function perimeter(t) -- a point on the edge of a rounded rectangle (0..1 around)
-	t = t % 1
-	if t < 0.35 then return t / 0.35, 0 end
-	if t < 0.5 then return 1, (t - 0.35) / 0.15 end
-	if t < 0.85 then return 1 - (t - 0.5) / 0.35, 1 end
-	return 0, 1 - (t - 0.85) / 0.15
+local function stroke(l, t) make("UIStroke", l, { Thickness = t, Color = INK, LineJoinMode = Enum.LineJoinMode.Round }) end
+
+-- one text line of single letters (each can be animated); returns the frame and the letter labels
+local function letters(parent, C, text, size, zIndex)
+	local row = make("Frame", parent, { AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 1, AutomaticSize = Enum.AutomaticSize.XY, ZIndex = zIndex })
+	make("UIListLayout", row, { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center,
+		VerticalAlignment = Enum.VerticalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 0) })
+	local list = {}
+	for i, ch in utf8.codes(text) do
+		local c = utf8.char(ch)
+		local holder = make("Frame", row, { BackgroundTransparency = 1, LayoutOrder = i, Size = UDim2.fromOffset(c == " " and size * 0.32 or size * 0.62, size * 1.1), ZIndex = zIndex })
+		local l = make("TextLabel", holder, { BackgroundTransparency = 1, Text = c, FontFace = C.UI.Font, TextSize = size, TextColor3 = WHITE,
+			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), AutomaticSize = Enum.AutomaticSize.XY, TextTransparency = 1, ZIndex = zIndex })
+		if c ~= " " then
+			make("UIGradient", l, { Rotation = 90, Color = ColorSequence.new(WHITE, rgb(255, 214, 110)) })
+			stroke(l, math.max(2, size * 0.06))
+			l:FindFirstChildOfClass("UIStroke").Transparency = 1
+		end
+		holder.AutomaticSize = Enum.AutomaticSize.X
+		list[#list + 1] = { l = l, h = holder, blank = c == " " }
+	end
+	return row, list
 end
 
 function Showcase.Show(options)
@@ -101737,20 +101667,65 @@ function Showcase.Show(options)
 	local reward = C.Balls[it.id]
 	local rarity = C.Rarities[reward.rarity]
 	local variant = C.Variants[it.v or 1]
-	local accent = rarity[2]:Lerp(rgb(255, 207, 132), 0.3)
+	local accent = rarity[2]:Lerp(rgb(255, 207, 132), 0.15)
 	local gui = make("ScreenGui", options.playerGui, {
-		Name = "RewardShowcase", ResetOnSpawn = false, DisplayOrder = 11,
+		Name = "RewardShowcase", ResetOnSpawn = false, DisplayOrder = 11, IgnoreGuiInset = true,
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets, ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	})
 	options.onGui(gui)
-	local ui = buildCard(gui, C, it, accent, rarity[1], variant.name ~= "Normal" and variant.name or nil)
+	local h = math.max(320, gui.AbsoluteSize.Y)
+	local w = math.max(320, gui.AbsoluteSize.X)
+	local root = make("Frame", gui, { Name = "Words", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 3 })
 
+	-- variant (if any), rarity, name, stats, tap prompt: from the middle of the screen downwards
+	local variantLabel
+	if variant.name ~= "Normal" then
+		variantLabel = label(root, C, string.upper(variant.name), { Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.5, 0.06), ZIndex = 5, TextTransparency = 1 })
+		make("UIGradient", variantLabel, { Color = ColorSequence.new(rgb(255, 120, 230), rgb(150, 110, 255)) })
+		stroke(variantLabel, 3)
+	end
+	local rarityLabel = label(root, C, string.upper(rarity[1]), { Position = UDim2.fromScale(0.5, 0.6), Size = UDim2.fromScale(0.95, 0.13), ZIndex = 6, TextTransparency = 1 })
+	local rarityGrad = make("UIGradient", rarityLabel, { Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, accent), ColorSequenceKeypoint.new(0.5, WHITE), ColorSequenceKeypoint.new(1, accent) }) })
+	stroke(rarityLabel, 5)
+	local rarityScale = make("UIScale", rarityLabel, { Scale = 0.2 })
+	local flash = label(root, C, string.upper(rarity[1]), { Position = UDim2.fromScale(0.5, 0.6), Size = UDim2.fromScale(0.95, 0.13), TextColor3 = accent:Lerp(WHITE, 0.5), TextTransparency = 1, ZIndex = 5 })
+	local flashScale = make("UIScale", flash, { Scale = 1 })
+
+	local nameSize = math.floor(math.min(h * 0.085, w * 0.92 / math.max(6, #C.DesignName(it) * 0.62)))
+	local nameRow, nameLetters = letters(root, C, string.upper(C.DesignName(it)), nameSize, 7)
+	nameRow.Position = UDim2.fromScale(0.5, 0.72)
+	local glowRow, glowLetters = letters(root, C, string.upper(C.DesignName(it)), nameSize, 6)
+	glowRow.Position = UDim2.new(0.5, 0, 0.72, 3)
+	for _, g in glowLetters do
+		g.l.TextColor3 = accent
+		local gr = g.l:FindFirstChildOfClass("UIGradient")
+		if gr then gr:Destroy() end
+		local st = g.l:FindFirstChildOfClass("UIStroke")
+		if st then st:Destroy() end
+	end
+
+	local odds = label(root, C, "", { Position = UDim2.fromScale(0.3, 0.82), Size = UDim2.fromScale(0.42, 0.07), TextColor3 = rgb(140, 225, 255), TextTransparency = 1, ZIndex = 6 })
+	stroke(odds, 4)
+	local income = label(root, C, "$" .. C.Short(C.ItemIncome(it)) .. "/S", { Position = UDim2.fromScale(0.72, 0.82), Size = UDim2.fromScale(0.38, 0.07), TextColor3 = rgb(140, 255, 160), TextTransparency = 1, ZIndex = 6 })
+	stroke(income, 4)
+	local incomeScale = make("UIScale", income, { Scale = 1 })
+	local tap = label(root, C, "TAP TO CONTINUE", { Position = UDim2.fromScale(0.5, 0.92), Size = UDim2.fromScale(0.6, 0.045), TextTransparency = 1, ZIndex = 6 })
+	stroke(tap, 3)
+	local stars = {}
+	for i = 1, 16 do
+		local st = label(root, C, "✦", { Size = UDim2.fromOffset(16 + (i % 4) * 8, 16 + (i % 4) * 8), TextColor3 = i % 2 == 0 and WHITE or accent:Lerp(WHITE, 0.35), TextTransparency = 1, ZIndex = 4 })
+		stars[i] = { l = st, x = (i % 2 == 0) and (0.04 + (i % 6) * 0.03) or (0.96 - (i % 6) * 0.03), phase = i * 0.137, speed = 0.07 + (i % 4) * 0.025 }
+	end
+	-- the whole screen is the CONTINUE button
+	local button = make("TextButton", root, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, Selectable = true, ZIndex = 10 })
+
+	-- viewport fallback when there is no world prize
 	local world = options.worldPrize
 	local cam = workspace.CurrentCamera
 	local viewport, viewportCamera, shown, center, half
 	if not world then
-		viewport = make("ViewportFrame", gui, { AnchorPoint = Vector2.new(0.5, 0), BackgroundTransparency = 1, ZIndex = 2,
-			Ambient = rgb(205, 211, 224), LightColor = rgb(255, 234, 203), LightDirection = V(-0.55, -0.82, -1) })
+		viewport = make("ViewportFrame", gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0.03), Size = UDim2.fromScale(0.6, 0.42),
+			BackgroundTransparency = 1, ZIndex = 2, Ambient = rgb(205, 211, 224), LightColor = rgb(255, 234, 203), LightDirection = V(-0.55, -0.82, -1) })
 		viewportCamera = make("Camera", viewport, { FieldOfView = 32 })
 		viewport.CurrentCamera = viewportCamera
 		pcall(function() shown = options.ballArt.Make(it, 1) end)
@@ -101772,103 +101747,96 @@ function Showcase.Show(options)
 		worldPivot = world:GetPivot()
 		worldRadius = math.max(size.X, size.Y, size.Z) * 0.5
 	end
-
-	local fittedDistance = 5
-	local function layout()
-		local pixels = gui.AbsoluteSize
-		local w, h = math.max(pixels.X, 1), math.max(pixels.Y, 1)
-		local cardH = math.clamp(h * 0.38, 170, 260)
-		local cardW = math.min(w * 0.94, cardH * 2.7)
-		ui.holder.Size = UDim2.fromOffset(cardW, cardH)
-		if viewport then
-			local top = math.floor(h * 0.02)
-			local viewH = math.max(1, h * 0.95 - cardH - top)
-			local viewW = math.min(w * 0.96, viewH * 1.5)
-			viewport.Position = UDim2.new(0.5, 0, 0, top)
-			viewport.Size = UDim2.fromOffset(viewW, viewH)
-			local aspect = math.max(0.08, viewW / viewH)
-			fittedDistance = 0
-			for i = 0, 12 do
-				fittedDistance = math.max(fittedDistance, fitReward(half, CFrame.Angles(0.055, -0.62 + 1.24 * i / 12, 0), aspect, math.tan(math.rad(16)) * 0.91))
-			end
-		end
+	local fitted = 5
+	if viewport then
+		for i = 0, 12 do fitted = math.max(fitted, fitReward(half, CFrame.Angles(0.055, -0.62 + 1.24 * i / 12, 0), 1.4, math.tan(math.rad(16)) * 0.91)) end
 	end
-	layout()
-	local resize = gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
-	-- entrance: the card springs up
-	ui.holder.Position = UDim2.new(0.5, 0, 1.25, 0)
-	tween(ui.holder, 0.55, { Position = UDim2.new(0.5, 0, 0.975, 0) }, Enum.EasingStyle.Back)
-	tween(ui.scale, 0.55, { Scale = 1 }, Enum.EasingStyle.Back)
 
 	local done = false
-	local advance = ui.button.Activated:Connect(function() done = true end)
+	local advance = button.Activated:Connect(function() done = true end)
 	local accept = UserInputService.InputBegan:Connect(function(input, processed)
 		if not processed and (input.KeyCode == Enum.KeyCode.Return or input.KeyCode == Enum.KeyCode.KeypadEnter) then done = true end
 	end)
 	local previous = GuiService.SelectedObject
-	if UserInputService:GetLastInputType().Name:match("^Gamepad") then GuiService.SelectedObject = ui.button end
+	if UserInputService:GetLastInputType().Name:match("^Gamepad") then GuiService.SelectedObject = button end
 	gui.Destroying:Once(function()
-		if GuiService.SelectedObject == ui.button then GuiService.SelectedObject = (previous and previous.Parent) and previous or nil end
+		if GuiService.SelectedObject == button then GuiService.SelectedObject = (previous and previous.Parent) and previous or nil end
 		accept:Disconnect()
 		advance:Disconnect()
-		resize:Disconnect()
 	end)
 	local started = os.clock()
 	local finalOdds = math.max(1, C.BallOdds(it))
 	local startCam = cam.CFrame
 	local startFov = cam.FieldOfView
+	local function ease(x) x = math.clamp(x, 0, 1); return 1 - (1 - x) ^ 3 end
+	local function back(x) x = math.clamp(x, 0, 1); local c = 2.2; return 1 + (c + 1) * (x - 1) ^ 3 + c * (x - 1) ^ 2 end
 	while not done and not options.cancelled() and gui.Parent do
 		local time = os.clock() - started
-		local settle = 1 - (1 - math.clamp(time / 0.8, 0, 1)) ^ 3
+		local settle = ease(time / 0.8)
 		if world and world.Parent then
-			-- the prize turns in place; the camera eases into a slow close orbit, the ball sits above the card
+			-- the prize turns in place; the camera eases into a slow close orbit, the ball sits in the upper half
 			world:PivotTo(worldPivot * CFrame.Angles(0, time * 0.7, 0))
 			local a = time * 0.22
-			local dist = 2.9 + worldRadius * 2.6
+			local dist = 2.9 + worldRadius * 2.9
 			local target = worldPivot.Position
-			local eye = target + V(math.sin(a) * dist, worldRadius * 0.55, math.cos(a) * dist)
-			local look = CFrame.lookAt(eye, target - V(0, worldRadius * 0.75, 0))
-			cam.CFrame = startCam:Lerp(look, settle)
-			cam.FieldOfView = startFov + (44 - startFov) * settle
+			local eye = target + V(math.sin(a) * dist, worldRadius * 0.5, math.cos(a) * dist)
+			cam.CFrame = startCam:Lerp(CFrame.lookAt(eye, target - V(0, worldRadius * 1.15, 0)), settle)
+			cam.FieldOfView = startFov + (46 - startFov) * settle
 		elseif viewport then
-			local rotation = CFrame.Angles(0.055, math.sin(time * 0.55) * 0.52 - 0.23 * (1 - settle), 0)
-			shown:PivotTo(rotation * CFrame.new(-center))
-			viewportCamera.CFrame = CFrame.new(0, 0, fittedDistance * (1 + 0.27 * (1 - settle)))
+			shown:PivotTo(CFrame.Angles(0.055, math.sin(time * 0.55) * 0.52, 0) * CFrame.new(-center))
+			viewportCamera.CFrame = CFrame.new(0, 0, fitted)
 		end
-		ui.borderGrad.Rotation = (time * 90) % 360
-		ui.halo.BackgroundTransparency = 0.66 + 0.16 * math.sin(time * 3)
-		ui.bodyGrad.Offset = Vector2.new(0, 0.08 * math.sin(time * 0.9))
-		ui.ribbonGrad.Offset = Vector2.new(math.sin(time * 1.6) * 0.35, 0)
-		local spin = time * 14 + 120 * (1 - settle)
-		for i, r in ui.rays do r.Rotation = i * 22.5 + spin end
-		ui.glow.BackgroundTransparency = 0.45 + 0.2 * math.sin(time * 2.4)
-		ui.burst.Size = UDim2.fromScale(1.5 * settle, 1.5 * settle)
-		local sw = (time % 2.6) / 2.6
-		ui.sweep.Position = UDim2.fromScale(-0.3 + 1.6 * sw, 0.5)
-		ui.ring.Size = UDim2.fromScale(0.52 + 0.04 * (0.5 + 0.5 * math.sin(time * 4)), 0.23 + 0.04 * (0.5 + 0.5 * math.sin(time * 4)))
-		ui.ring.BackgroundTransparency = 0.45 + 0.4 * (0.5 + 0.5 * math.sin(time * 4))
-		for _, st in ui.stars do
+		-- variant + rarity: pop in with an overshoot and a flash behind
+		if variantLabel then
+			variantLabel.TextTransparency = 1 - ease((time - 0.05) / 0.3)
+			variantLabel.Rotation = math.sin(time * 3) * 4
+		end
+		local r = back((time - 0.15) / 0.45)
+		rarityScale.Scale = math.max(0.01, r)
+		rarityLabel.TextTransparency = 1 - ease((time - 0.15) / 0.2)
+		rarityLabel:FindFirstChildOfClass("UIStroke").Transparency = rarityLabel.TextTransparency
+		rarityGrad.Offset = Vector2.new(math.sin(time * 1.4) * 0.6, 0)
+		local f = math.clamp((time - 0.3) / 0.6, 0, 1)
+		flash.TextTransparency = f > 0 and (0.2 + 0.8 * f) or 1
+		flashScale.Scale = 1 + 0.6 * f
+		-- the name: letters drop in one after another with a bounce, then a gentle wave
+		for i, L in nameLetters do
+			if not L.blank then
+				local t0 = 0.45 + i * 0.04
+				local k = back((time - t0) / 0.35)
+				local wave = math.sin(time * 3 - i * 0.45) * nameSize * 0.06 * ease((time - t0 - 0.4) / 0.5)
+				L.l.Position = UDim2.new(0.5, 0, 0.5, (1 - k) * -nameSize * 1.4 + wave)
+				L.l.TextTransparency = 1 - ease((time - t0) / 0.15)
+				L.l:FindFirstChildOfClass("UIStroke").Transparency = L.l.TextTransparency
+				local G = glowLetters[i]
+				G.l.Position = L.l.Position + UDim2.fromOffset(0, 4)
+				G.l.TextTransparency = 1 - 0.55 * (1 - L.l.TextTransparency) * (0.7 + 0.3 * math.sin(time * 4 + i))
+			end
+		end
+		-- stats
+		local s0 = 0.45 + #nameLetters * 0.04 + 0.2
+		odds.TextTransparency = 1 - ease((time - s0) / 0.3)
+		income.TextTransparency = 1 - ease((time - s0 - 0.1) / 0.3)
+		odds:FindFirstChildOfClass("UIStroke").Transparency = odds.TextTransparency
+		income:FindFirstChildOfClass("UIStroke").Transparency = income.TextTransparency
+		incomeScale.Scale = 1 + 0.05 * math.sin(time * 4)
+		local t = math.clamp((time - s0) / 0.92, 0, 1)
+		local shownOdds = t >= 1 and finalOdds or finalOdds ^ (1 - (1 - t) ^ 2)
+		local value = "1 IN " .. C.FullNumber(shownOdds)
+		if odds.Text ~= value then odds.Text = value end
+		tap.TextTransparency = time < s0 + 0.5 and 1 or (0.15 + 0.55 * (0.5 + 0.5 * math.sin(time * 4)))
+		tap:FindFirstChildOfClass("UIStroke").Transparency = tap.TextTransparency
+		for _, st in stars do
 			local y = 1.05 - ((time * st.speed + st.phase) % 1.1)
 			st.l.Position = UDim2.fromScale(st.x + 0.01 * math.sin(time * 2 + st.phase * 9), y)
 			st.l.TextTransparency = 0.2 + 0.6 * (0.5 + 0.5 * math.sin(time * 3 + st.phase * 20))
 		end
-		for i, s in ui.sparks do
-			local px, py = perimeter(time * 0.12 + i / #ui.sparks)
-			s.Position = UDim2.fromScale(px, py)
-			s.BackgroundTransparency = 0.15 + 0.6 * (0.5 + 0.5 * math.sin(time * 4 + i))
-		end
-		local t = math.clamp(time / 0.92, 0, 1)
-		local shownOdds = t >= 1 and finalOdds or finalOdds ^ (1 - (1 - t) ^ 2)
-		local value = "1 in " .. C.FullNumber(shownOdds)
-		if ui.odds.Text ~= value then ui.odds.Text = value end
 		options.renderStep:Wait()
 	end
 	if done and not options.cancelled() and gui.Parent and options.transition then
-		for _, sp in ui.sparks do sp.Visible = false end
-		for _, st in ui.stars do st.l.Visible = false end
-		ui.halo.Visible = false
-		ui.burst.Visible = false
-		options.transition(gui, ui.card, ui.halo, viewport, accent)
+		for _, st in stars do st.l.Visible = false end
+		flash.Visible = false
+		options.transition(gui, root, flash, viewport, accent)
 	end
 	if gui.Parent then gui:Destroy() end
 end
@@ -101973,6 +101941,14 @@ function A.Start(o)
 	shell.Transparency = 1
 	local key = Instance.new("PointLight")
 	key.Color, key.Range, key.Brightness, key.Shadows, key.Parent = accent, 18, 0, false, body
+	-- the spin tornado: two counter-rotating rune rings around the waist + a force-field funnel
+	local rings = {}
+	for i = 1, 2 do
+		local rr = MeshBuilder.Create("AuraRing", CFrame.new(feet), { Glow = i == 1 and accent or hot }, 0.7)
+		if rr then rr.Parent = folder; rr.Transparency = 1; rings[i] = rr end
+	end
+	local funnel = part(folder, V(1, 1, 1), accent, Enum.PartType.Cylinder, Enum.Material.ForceField)
+	funnel.Transparency = 1
 	-- the core on the cue tip
 	local core = part(folder, V(0.2, 0.2, 0.2), WHITE, Enum.PartType.Ball)
 	core.Transparency, core.CFrame = 1, CFrame.new(tip)
@@ -101988,12 +101964,21 @@ function A.Start(o)
 		local air = smooth(seg(u, 0.12, 0.2)) * (1 - smooth(seg(u, 0.38, 0.44)))
 		local burn = smooth(seg(u, 0.4, 0.86))
 		if hl then
-			hl.FillTransparency = 1 - (0.35 + 0.25 * burn) * light
+			hl.FillTransparency = 1 - (0.35 + 0.25 * burn + 0.3 * smooth(seg(u, 0.2, 0.28)) * (1 - smooth(seg(u, 0.32, 0.4)))) * light
 			hl.OutlineTransparency = 1 - light
 		end
 		ring.Size = ringBase * (0.05 + 0.95 * light + 0.3 * burn) * (1 + 0.05 * math.sin(t * 14))
 		ring.CFrame = CFrame.new(feet + V(0, 0.06, 0)) * CFrame.Angles(0, t * (1.5 + 5 * burn), 0) * (ringIsMesh and CFrame.identity or CFrame.Angles(0, 0, math.pi / 2))
-		local cf = o.root and o.root.CFrame + V(0, lift, 0) or CFrame.new(feet + V(0, 3 + lift, 0))
+		local cf = o.root and o.root.CFrame or CFrame.new(feet + V(0, 3 + lift, 0)) -- the root itself jumps now
+		local whirl = smooth(seg(u, 0.13, 0.18)) * (1 - smooth(seg(u, 0.38, 0.44)))
+		for i, rr in rings do
+			local tilt = i == 1 and 0.35 or -0.35
+			rr.CFrame = CFrame.new(cf.Position + V(0, (i == 1 and -0.6 or 0.9), 0)) * CFrame.Angles(tilt, (i == 1 and 1 or -1) * t * 14, 0)
+			rr.Transparency = 1 - whirl
+		end
+		funnel.Size = V(9, 5 + 3 * whirl, 5 + 3 * whirl)
+		funnel.CFrame = CFrame.new(cf.Position) * CFrame.Angles(0, t * 9, math.pi / 2)
+		funnel.Transparency = 1 - 0.55 * whirl
 		body.CFrame = cf
 		trail.Enabled = air > 0.05
 		flames.Rate = (14 + 30 * air + 60 * burn) * (1 + k) * pk
@@ -102035,6 +102020,8 @@ function A.Start(o)
 		TweenService:Create(coreLight, TweenInfo.new(0.5), { Brightness = 0 }):Play()
 		TweenService:Create(ring, TweenInfo.new(0.5, Enum.EasingStyle.Quad), { Size = ringBase * 2.2, Transparency = 1 }):Play()
 		TweenService:Create(shell, TweenInfo.new(0.4, Enum.EasingStyle.Quad), { Size = V(12, 12, 12), Transparency = 1 }):Play()
+		for _, rr in rings do rr.Transparency = 1 end
+		funnel.Transparency = 1
 		TweenService:Create(key, TweenInfo.new(0.6), { Brightness = 0 }):Play()
 		if hl then TweenService:Create(hl, TweenInfo.new(0.7), { FillTransparency = 1, OutlineTransparency = 1 }):Play() end
 		local t0 = os.clock()
@@ -104141,7 +104128,24 @@ for k, id in C.Sounds do
 end
 sounds.Music.Looped = true
 sounds.Music:Play()
-local levels={Jump=.5,Swing=.45,Assemble=.45,Impact=.6,VoidIn=.5,Hit=.40,Break=.32,Ball1=.20,Ball2=.18,Ball3=.17,Cushion=.13,Pocket=.28,TrainingRep=.13,CuePurchase=.32,Click=.22,Reward=.32}
+task.spawn(function() -- if the lounge track cannot load, fall back to the previous library track so there is music
+	local ok = true
+	pcall(function()
+		game:GetService("ContentProvider"):PreloadAsync({ sounds.Music }, function(_, status)
+			if status ~= Enum.AssetFetchStatus.Success then ok = false end
+		end)
+	end)
+	local t0 = os.clock()
+	while ok and sounds.Music.TimeLength <= 0 and os.clock() - t0 < 8 do task.wait(0.5) end
+	if not ok or sounds.Music.TimeLength <= 0 then
+		warn("[CUE HUNTERS] music did not load, using the fallback track")
+		sounds.Music.SoundId = "rbxassetid://1837849285"
+		sounds.Music:Play()
+	elseif not sounds.Music.IsPlaying then
+		sounds.Music:Play()
+	end
+end)
+local levels={Jump=.55,Spin=.45,Land=.6,Assemble=.5,Impact=.8,Hit=.40,Break=.32,Ball1=.20,Ball2=.18,Ball3=.17,Cushion=.13,Pocket=.28,TrainingRep=.13,CuePurchase=.32,Click=.22,Reward=.32}
 local pitches={Break=.89,Ball1=1.10,Ball2=1.02,Ball3=1.17,Cushion=.72,TrainingRep=.82}
 for key,volume in levels do
  sounds[key].Volume=volume
@@ -106326,18 +106330,34 @@ local function windup(start, mine, payload, shot)
 	local leaveVoid
 	local beats = {}
 	local chargeSound
-	if mine and C.Sounds.Charge then -- a looped energy hum that rises with the charge
+	if mine and C.Sounds.AuraBuild then -- one long power-up that builds through the whole windup to the hit
 		chargeSound = Instance.new("Sound")
-		chargeSound.SoundId, chargeSound.Looped, chargeSound.Volume = C.Sounds.Charge, true, 0.15
+		chargeSound.SoundId, chargeSound.Looped, chargeSound.Volume = C.Sounds.AuraBuild, false, 0.75
+		chargeSound.PlaybackSpeed = math.clamp(6 / math.max(1, W), 1, 1.6) -- the short shot plays it faster
 		chargeSound.SoundGroup = game:GetService("SoundService"):FindFirstChild("SFX")
 		chargeSound.Parent = game:GetService("SoundService")
 		chargeSound:Play()
 	end
 	local mid = start - ShotPose.Dir * 4.1
+	local stanceCf = typeof(payload.stance) == "CFrame" and payload.stance or (root and root.CFrame) or CFrame.new(mid)
+	-- the cue sweeps a glowing disc while the player spins: a neon trail from tip to butt
+	local cueTrail
+	do
+		local half = ShotPose.CueLength * 0.5
+		local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
+		a0.Position, a1.Position = Vector3.new(0, half, 0), Vector3.new(0, -half * 0.6, 0) -- tip .. butt
+		a0.Parent, a1.Parent = prop, prop
+		cueTrail = Instance.new("Trail")
+		cueTrail.Attachment0, cueTrail.Attachment1 = a0, a1
+		cueTrail.Lifetime, cueTrail.LightEmission, cueTrail.FaceCamera = 0.28, 1, false
+		cueTrail.Color = ColorSequence.new(accent:Lerp(WHITE, 0.5), accent)
+		cueTrail.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.15), NumberSequenceKeypoint.new(1, 1) })
+		cueTrail.Enabled = false
+		cueTrail.Parent = prop
+	end
 	if mine then
 		-- the screen goes black for a blink; under it the void goes up around the player, then the veil lifts
 		leaveVoid = enterVoid(mid + Vector3.new(0, 4, 0), char, rack)
-		sfx("VoidIn")
 	end
 
 	local function revealReal()
@@ -106374,7 +106394,7 @@ local function windup(start, mine, payload, shot)
 			local heroEye = start + Vector3.new(side * 2.3, 0.8, 1.7)
 			local heroAt = mid + Vector3.new(0, 2.3, 0)
 			-- the jump: pulled back and raised with the body so the player is in frame head to feet
-			local sideEye = mid + Vector3.new(side * (10 + lift * 0.6), 3 + lift * 0.75, 1.6)
+			local sideEye = mid + Vector3.new(side * (12 + lift * 0.6), 3.2 + lift * 0.8, 1.6)
 			local sideAt = mid + Vector3.new(0, 1.6 + lift * 0.85, 0)
 			local push = sm((u - .45) / .37)
 			local overEye = (mid + Vector3.new(side * 2.8, 3.8, -4.4)):Lerp(mid + Vector3.new(side * 2.0, 3.1, -2.8), push)
@@ -106391,8 +106411,8 @@ local function windup(start, mine, payload, shot)
 	end
 	local function place(release)
 		if not appearance then return end
-		local cf = ShotPose.CuePose(start, back, lift, swing)
-		if spin ~= 0 and root then cf = ShotPose.SpinAbout(root.Position, spin) * cf end -- the cue turns with the body
+		-- the cue rides with the body (the same jump + spin Delta as the avatar)
+		local cf = ShotPose.Delta(stanceCf, lift, spin) * ShotPose.CuePose(start, back, 0, swing)
 		prop.CFrame=cf
 		drawEnergy(cf,workspace:GetServerTimeNow(),charge,release or 0)
 		if native then
@@ -106411,22 +106431,35 @@ local function windup(start, mine, payload, shot)
 		local u = ShotPose.Progress(t, W)
 		auraFx.Update(u, lift)
 		-- sound beats + the landing
-		if mine and chargeSound then
-			chargeSound.Volume = 0.15 + 0.6 * math.clamp(u / 0.86, 0, 1)
-			chargeSound.PlaybackSpeed = 0.85 + 0.5 * math.clamp(u / 0.86, 0, 1)
-		end
 		if u >= .12 and not beats.jump then beats.jump = true; sfx("Jump") end
-		if u >= .34 and not beats.swing then beats.swing = true; sfx("Swing") end
-		if u >= .17 and not beats.spin1 then beats.spin1 = true; sfx("Swing") end -- a whoosh per turn of the spin
-		if u >= .27 and not beats.spin2 then beats.spin2 = true; sfx("Swing") end
-		if u >= .45 and not beats.assemble then beats.assemble = true; sfx("Assemble") end
+		-- the spin: the cue sweeps a light disc; every half turn a ring of light and sparks bursts off the body
+		local spinning = u > .14 and u < .42
+		cueTrail.Enabled = spinning
+		local turns = math.floor(math.clamp((u - .15) / .25, 0, 1) * 4 + 0.001)
+		if spinning and turns > (beats.half or 0) then
+			beats.half = turns
+			local body = root and root.Position or mid
+			local ring = Instance.new("Part")
+			ring.Shape, ring.Anchored, ring.CanCollide, ring.CanQuery, ring.CanTouch, ring.CastShadow = Enum.PartType.Cylinder, true, false, false, false, false
+			ring.Material, ring.Color, ring.Size = Enum.Material.Neon, accent:Lerp(WHITE, .35), Vector3.new(0.15, 2, 2)
+			ring.CFrame = CFrame.new(body) * CFrame.Angles(0, 0, math.pi / 2)
+			ring.Parent = workspace
+			tween(ring, .4, { Size = Vector3.new(0.15, 16, 16), Transparency = 1 }, Enum.EasingStyle.Quart)
+			task.delay(.45, ring.Destroy, ring)
+			burst(body, accent:Lerp(WHITE, .3), 18, 14)
+			if turns % 2 == 1 then sfx("Spin") end -- one whoosh per full turn
+			if mine then hardShake(.12) end
+		end
 		if u >= .44 and not beats.land then
 			beats.land = true
+			sfx("Land")
 			local feet = (root and root.Position or mid) - Vector3.new(0, 2.9, 0)
-			shockwave(feet + Vector3.new(0, .1, 0), accent, 16, .5)
-			burst(feet + Vector3.new(0, .4, 0), accent:Lerp(WHITE, .4), 26, 9)
-			if mine then hardShake(.4) end
+			shockwave(feet + Vector3.new(0, .1, 0), accent, 20, .5)
+			task.delay(.08, function() shockwave(feet + Vector3.new(0, .15, 0), WHITE, 30, .6) end)
+			burst(feet + Vector3.new(0, .4, 0), accent:Lerp(WHITE, .4), 40, 12)
+			if mine then hardShake(.55) end
 		end
+		if u >= .46 and not beats.assemble then beats.assemble = true; sfx("Assemble") end
 		local a = math.clamp((u - .45) / .35, 0, 1)
 		if not built then
 			build.Update(a)
@@ -106469,7 +106502,11 @@ local function windup(start, mine, payload, shot)
 	local tip = start - ShotPose.Dir * R
 	sfx("Hit")
 	sfx("Impact")
-	if chargeSound then chargeSound:Destroy(); chargeSound = nil end
+	if chargeSound then -- the power-up fades under the impact instead of cutting off
+		local cs = chargeSound
+		chargeSound = nil
+		tween(cs, 0.35, { Volume = 0 }).Completed:Once(function() cs:Destroy() end)
+	end
 	auraFx.Release()
 	if mine then -- impact frame (stark black-and-white), the white flash covers leaving the void, colour snaps back
 		cc.Saturation, cc.Contrast, cc.Brightness, cc.TintColor = -1, 1.2, 0.15, WHITE

@@ -1,6 +1,7 @@
--- The result card after a ball drop. The prize stays in the 3D reveal scene (neon, skybox, light) and turns slowly
--- while the camera circles it; a glass card at the bottom shows rarity, name, odds and income. Without a world prize
--- (e.g. the scene failed) the ball is shown in a ViewportFrame instead.
+-- The result after a ball drop: the prize stays in the 3D reveal scene (neon, skybox, light) and turns slowly while the
+-- camera circles it. Below it: giant animated words only - no panels, frames or backgrounds - the variant, the rarity
+-- (pops in with a flash), the ball's name (letter by letter, then a gentle wave), odds and income, TAP TO CONTINUE.
+-- Without a world prize (the scene failed) the ball is shown in a ViewportFrame instead.
 local UserInputService = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
 local TweenService = game:GetService("TweenService")
@@ -48,122 +49,30 @@ end
 
 -- the result card: sunburst + glow behind, a moving gradient glass body with a double glowing border, a rarity
 -- ribbon with stars, a big glowing title, icon pills, a pulsing CONTINUE; everything shimmers
-local function corner(o, r) make("UICorner", o, { CornerRadius = r or UDim.new(1, 0) }) end
-local function buildCard(gui, C, it, accent, rarityName, variantName)
-	local deep = rgb(34, 16, 58)
-	local holder = make("Frame", gui, { Name = "CardHolder", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 0.975, 0), BackgroundTransparency = 1, ZIndex = 3 })
-	local scale = make("UIScale", holder, { Scale = 0.82 })
-	-- sunburst: 16 tapered rays turning around the top centre of the card (the card hides their lower half)
-	local burst = make("Frame", holder, { Name = "Burst", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.12), Size = UDim2.fromScale(1.5, 1.5),
-		SizeConstraint = Enum.SizeConstraint.RelativeXX, BackgroundTransparency = 1, ZIndex = 1 })
-	local rays = {}
-	for i = 1, 16 do
-		local spoke = make("Frame", burst, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(i % 2 == 0 and 0.05 or 0.08, 1),
-			BackgroundTransparency = 1, Rotation = i * 22.5, ZIndex = 1 })
-		local ray = make("Frame", spoke, { Size = UDim2.fromScale(1, 0.5), BackgroundColor3 = i % 2 == 0 and WHITE or accent, BorderSizePixel = 0, ZIndex = 1 })
-		make("UIGradient", ray, { Rotation = 90, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.75, 0.55), NumberSequenceKeypoint.new(1, 0.25) }) })
-		rays[i] = spoke
-	end
-	local glow = make("Frame", burst, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.45, 0.45), BackgroundColor3 = accent:Lerp(WHITE, 0.4),
-		BackgroundTransparency = 0.5, BorderSizePixel = 0, ZIndex = 2 })
-	corner(glow)
-	make("UIGradient", glow, { Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1) }), Rotation = 90 })
-	-- outer glow ring + body
-	local halo = make("Frame", holder, { Name = "Halo", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, 22, 1, 22),
-		BackgroundColor3 = accent, BackgroundTransparency = 0.7, BorderSizePixel = 0, ZIndex = 3 })
-	corner(halo, UDim.new(0, 40))
-	local card = make("Frame", holder, { Name = "Card", Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, BackgroundTransparency = 0.04, BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 4 })
-	corner(card, UDim.new(0, 30))
-	local bodyGrad = make("UIGradient", card, { Rotation = 90, Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, accent:Lerp(deep, 0.45)), ColorSequenceKeypoint.new(0.5, deep), ColorSequenceKeypoint.new(1, rgb(12, 8, 22)) }) })
-	local border = make("UIStroke", card, { Thickness = 3.5, Color = WHITE, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
-	local borderGrad = make("UIGradient", border, { Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, accent), ColorSequenceKeypoint.new(0.35, WHITE), ColorSequenceKeypoint.new(0.65, accent:Lerp(rgb(255, 220, 120), 0.5)), ColorSequenceKeypoint.new(1, accent) }) })
-	local gloss = make("Frame", card, { Size = UDim2.new(1, -24, 0.22, 0), Position = UDim2.fromOffset(12, 6), BackgroundColor3 = WHITE, BackgroundTransparency = 0.88, BorderSizePixel = 0, ZIndex = 5 })
-	corner(gloss, UDim.new(0, 22))
-	make("UIGradient", gloss, { Rotation = 90, Transparency = NumberSequence.new(0.2, 1) })
-	local sweep = make("Frame", card, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(-0.3, 0.5), Size = UDim2.new(0, 60, 3, 0), Rotation = 22,
-		BackgroundColor3 = WHITE, BackgroundTransparency = 0.7, BorderSizePixel = 0, ZIndex = 9 })
-	make("UIGradient", sweep, { Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(1, 1) }) })
-	-- rarity ribbon with stars (and a variant tag)
-	local ribbon = make("Frame", holder, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.02), Size = UDim2.fromScale(0.58, 0.2),
-		BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 7 })
-	corner(ribbon)
-	local ribbonGrad = make("UIGradient", ribbon, { Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, accent:Lerp(rgb(40, 20, 60), 0.2)), ColorSequenceKeypoint.new(0.5, accent:Lerp(WHITE, 0.45)), ColorSequenceKeypoint.new(1, accent:Lerp(rgb(40, 20, 60), 0.2)) }) })
-	make("UIStroke", ribbon, { Thickness = 2.5, Color = rgb(20, 12, 30), ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
-	for _, x in { 0.08, 0.92 } do label(ribbon, C, "★", { Position = UDim2.fromScale(x, 0.5), Size = UDim2.fromScale(0.14, 0.9), TextColor3 = rgb(255, 245, 190), ZIndex = 8 }) end
-	local rl = label(ribbon, C, string.upper(rarityName), { Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.66, 0.66), TextColor3 = WHITE, ZIndex = 8 })
-	make("UIStroke", rl, { Thickness = 2, Color = rgb(20, 12, 30) })
-	if variantName then
-		local tag = make("Frame", holder, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromScale(0.8, 0.02), Size = UDim2.fromScale(0.17, 0.13),
-			BackgroundColor3 = rgb(255, 90, 200), BorderSizePixel = 0, Rotation = 6, ZIndex = 8 })
-		corner(tag)
-		make("UIGradient", tag, { Color = ColorSequence.new(rgb(255, 120, 220), rgb(140, 90, 255)) })
-		make("UIStroke", tag, { Thickness = 2, Color = rgb(20, 12, 30), ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
-		local vl = label(tag, C, string.upper(variantName), { Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.85, 0.7), ZIndex = 9 })
-		make("UIStroke", vl, { Thickness = 1.5, Color = rgb(20, 12, 30) })
-	end
-	-- title with a soft glow copy behind it
-	local nameGlow = label(card, C, C.DesignName(it), { Position = UDim2.fromScale(0.5, 0.33), Size = UDim2.fromScale(0.92, 0.34), TextColor3 = accent, TextTransparency = 0.55, ZIndex = 5 })
-	make("UITextSizeConstraint", nameGlow, { MaxTextSize = 64 })
-	local name = label(card, C, C.DesignName(it), { Position = UDim2.fromScale(0.5, 0.32), Size = UDim2.fromScale(0.9, 0.32), ZIndex = 6 })
-	make("UIGradient", name, { Rotation = 90, Color = ColorSequence.new(WHITE, accent:Lerp(rgb(255, 230, 150), 0.5)) })
-	make("UIStroke", name, { Thickness = 3, Color = rgb(14, 8, 24) })
-	make("UITextSizeConstraint", name, { MaxTextSize = 62 })
-	-- stat pills with a round icon disc
-	local function pill(x, caption, color, icon)
-		local p = make("Frame", card, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(x, 0.6), Size = UDim2.fromScale(0.43, 0.2),
-			BackgroundColor3 = color, BackgroundTransparency = 0.82, BorderSizePixel = 0, ZIndex = 5 })
-		corner(p)
-		make("UIStroke", p, { Thickness = 2, Color = color, Transparency = 0.15, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
-		local disc = make("Frame", p, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.11, 0.5), Size = UDim2.fromScale(0.8, 0.8),
-			SizeConstraint = Enum.SizeConstraint.RelativeYY, BackgroundColor3 = color, BorderSizePixel = 0, ZIndex = 6 })
-		corner(disc)
-		make("UIStroke", disc, { Thickness = 2, Color = rgb(14, 8, 24), ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
-		label(disc, C, icon, { Position = UDim2.fromScale(0.5, 0.52), Size = UDim2.fromScale(0.75, 0.75), TextColor3 = rgb(20, 12, 30), ZIndex = 7 })
-		label(p, C, caption, { Position = UDim2.fromScale(0.34, 0.5), Size = UDim2.fromScale(0.22, 0.42), TextColor3 = color, ZIndex = 6 })
-		local v = label(p, C, "", { Position = UDim2.fromScale(0.72, 0.5), Size = UDim2.fromScale(0.52, 0.62), ZIndex = 6 })
-		make("UIStroke", v, { Thickness = 1.8, Color = rgb(14, 8, 24) })
-		return v
-	end
-	local odds = pill(0.265, "ODDS", rgb(130, 215, 255), "%")
-	local income = pill(0.735, "INCOME", rgb(130, 255, 160), "$")
-	income.Text = "$" .. C.Short(C.ItemIncome(it)) .. "/s"
-	-- CONTINUE: gradient pill, pulsing glow ring, shine
-	local ring = make("Frame", card, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.85), Size = UDim2.fromScale(0.54, 0.25),
-		BackgroundColor3 = accent:Lerp(WHITE, 0.3), BackgroundTransparency = 0.6, BorderSizePixel = 0, ZIndex = 5 })
-	corner(ring)
-	local button = make("TextButton", card, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.85), Size = UDim2.fromScale(0.5, 0.21),
-		BackgroundColor3 = WHITE, BorderSizePixel = 0, Text = "", AutoButtonColor = true, Selectable = true, ClipsDescendants = true, ZIndex = 6 })
-	corner(button)
-	make("UIGradient", button, { Rotation = 90, Color = ColorSequence.new(rgb(255, 240, 170), accent:Lerp(rgb(255, 170, 50), 0.4)) })
-	make("UIStroke", button, { Thickness = 3, Color = rgb(20, 12, 30), ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
-	label(button, C, "CONTINUE", { Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.8, 0.62), TextColor3 = rgb(25, 14, 35), ZIndex = 8 })
-	local shine = make("Frame", button, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(-0.3, 0.5), Size = UDim2.new(0, 22, 2, 0), Rotation = 20,
-		BackgroundColor3 = WHITE, BackgroundTransparency = 0.4, BorderSizePixel = 0, ZIndex = 7 })
-	make("UIGradient", shine, { Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(1, 1) }) })
-	TweenService:Create(shine, TweenInfo.new(1.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, false, 0.9), { Position = UDim2.fromScale(1.3, 0.5) }):Play()
-	-- sparkles running round the card edge + stars rising up the screen edges
-	local sparks = {}
-	for i = 1, 12 do
-		local sp = make("Frame", holder, { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(7, 7), Rotation = 45, BorderSizePixel = 0,
-			BackgroundColor3 = i % 3 == 0 and WHITE or accent:Lerp(WHITE, 0.3), BackgroundTransparency = 1, ZIndex = 9 })
-		corner(sp, UDim.new(0, 2))
-		sparks[i] = sp
-	end
-	local stars = {}
-	for i = 1, 14 do
-		local st = label(gui, C, "✦", { Size = UDim2.fromOffset(18 + (i % 3) * 8, 18 + (i % 3) * 8), TextColor3 = i % 2 == 0 and WHITE or accent:Lerp(WHITE, 0.4), ZIndex = 2 })
-		stars[i] = { l = st, x = (i % 2 == 0) and (0.03 + (i % 5) * 0.025) or (0.97 - (i % 5) * 0.025), phase = i * 0.137, speed = 0.08 + (i % 4) * 0.02 }
-	end
-	return { holder = holder, card = card, scale = scale, halo = halo, borderGrad = borderGrad, bodyGrad = bodyGrad, ribbonGrad = ribbonGrad,
-		odds = odds, button = button, sparks = sparks, stars = stars, rays = rays, burst = burst, glow = glow, sweep = sweep, ring = ring }
-end
+local INK = rgb(14, 8, 24)
 
-local function perimeter(t) -- a point on the edge of a rounded rectangle (0..1 around)
-	t = t % 1
-	if t < 0.35 then return t / 0.35, 0 end
-	if t < 0.5 then return 1, (t - 0.35) / 0.15 end
-	if t < 0.85 then return 1 - (t - 0.5) / 0.35, 1 end
-	return 0, 1 - (t - 0.85) / 0.15
+local function stroke(l, t) make("UIStroke", l, { Thickness = t, Color = INK, LineJoinMode = Enum.LineJoinMode.Round }) end
+
+-- one text line of single letters (each can be animated); returns the frame and the letter labels
+local function letters(parent, C, text, size, zIndex)
+	local row = make("Frame", parent, { AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 1, AutomaticSize = Enum.AutomaticSize.XY, ZIndex = zIndex })
+	make("UIListLayout", row, { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center,
+		VerticalAlignment = Enum.VerticalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 0) })
+	local list = {}
+	for i, ch in utf8.codes(text) do
+		local c = utf8.char(ch)
+		local holder = make("Frame", row, { BackgroundTransparency = 1, LayoutOrder = i, Size = UDim2.fromOffset(c == " " and size * 0.32 or size * 0.62, size * 1.1), ZIndex = zIndex })
+		local l = make("TextLabel", holder, { BackgroundTransparency = 1, Text = c, FontFace = C.UI.Font, TextSize = size, TextColor3 = WHITE,
+			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), AutomaticSize = Enum.AutomaticSize.XY, TextTransparency = 1, ZIndex = zIndex })
+		if c ~= " " then
+			make("UIGradient", l, { Rotation = 90, Color = ColorSequence.new(WHITE, rgb(255, 214, 110)) })
+			stroke(l, math.max(2, size * 0.06))
+			l:FindFirstChildOfClass("UIStroke").Transparency = 1
+		end
+		holder.AutomaticSize = Enum.AutomaticSize.X
+		list[#list + 1] = { l = l, h = holder, blank = c == " " }
+	end
+	return row, list
 end
 
 function Showcase.Show(options)
@@ -171,20 +80,65 @@ function Showcase.Show(options)
 	local reward = C.Balls[it.id]
 	local rarity = C.Rarities[reward.rarity]
 	local variant = C.Variants[it.v or 1]
-	local accent = rarity[2]:Lerp(rgb(255, 207, 132), 0.3)
+	local accent = rarity[2]:Lerp(rgb(255, 207, 132), 0.15)
 	local gui = make("ScreenGui", options.playerGui, {
-		Name = "RewardShowcase", ResetOnSpawn = false, DisplayOrder = 11,
+		Name = "RewardShowcase", ResetOnSpawn = false, DisplayOrder = 11, IgnoreGuiInset = true,
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets, ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	})
 	options.onGui(gui)
-	local ui = buildCard(gui, C, it, accent, rarity[1], variant.name ~= "Normal" and variant.name or nil)
+	local h = math.max(320, gui.AbsoluteSize.Y)
+	local w = math.max(320, gui.AbsoluteSize.X)
+	local root = make("Frame", gui, { Name = "Words", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 3 })
 
+	-- variant (if any), rarity, name, stats, tap prompt: from the middle of the screen downwards
+	local variantLabel
+	if variant.name ~= "Normal" then
+		variantLabel = label(root, C, string.upper(variant.name), { Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.5, 0.06), ZIndex = 5, TextTransparency = 1 })
+		make("UIGradient", variantLabel, { Color = ColorSequence.new(rgb(255, 120, 230), rgb(150, 110, 255)) })
+		stroke(variantLabel, 3)
+	end
+	local rarityLabel = label(root, C, string.upper(rarity[1]), { Position = UDim2.fromScale(0.5, 0.6), Size = UDim2.fromScale(0.95, 0.13), ZIndex = 6, TextTransparency = 1 })
+	local rarityGrad = make("UIGradient", rarityLabel, { Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, accent), ColorSequenceKeypoint.new(0.5, WHITE), ColorSequenceKeypoint.new(1, accent) }) })
+	stroke(rarityLabel, 5)
+	local rarityScale = make("UIScale", rarityLabel, { Scale = 0.2 })
+	local flash = label(root, C, string.upper(rarity[1]), { Position = UDim2.fromScale(0.5, 0.6), Size = UDim2.fromScale(0.95, 0.13), TextColor3 = accent:Lerp(WHITE, 0.5), TextTransparency = 1, ZIndex = 5 })
+	local flashScale = make("UIScale", flash, { Scale = 1 })
+
+	local nameSize = math.floor(math.min(h * 0.085, w * 0.92 / math.max(6, #C.DesignName(it) * 0.62)))
+	local nameRow, nameLetters = letters(root, C, string.upper(C.DesignName(it)), nameSize, 7)
+	nameRow.Position = UDim2.fromScale(0.5, 0.72)
+	local glowRow, glowLetters = letters(root, C, string.upper(C.DesignName(it)), nameSize, 6)
+	glowRow.Position = UDim2.new(0.5, 0, 0.72, 3)
+	for _, g in glowLetters do
+		g.l.TextColor3 = accent
+		local gr = g.l:FindFirstChildOfClass("UIGradient")
+		if gr then gr:Destroy() end
+		local st = g.l:FindFirstChildOfClass("UIStroke")
+		if st then st:Destroy() end
+	end
+
+	local odds = label(root, C, "", { Position = UDim2.fromScale(0.3, 0.82), Size = UDim2.fromScale(0.42, 0.07), TextColor3 = rgb(140, 225, 255), TextTransparency = 1, ZIndex = 6 })
+	stroke(odds, 4)
+	local income = label(root, C, "$" .. C.Short(C.ItemIncome(it)) .. "/S", { Position = UDim2.fromScale(0.72, 0.82), Size = UDim2.fromScale(0.38, 0.07), TextColor3 = rgb(140, 255, 160), TextTransparency = 1, ZIndex = 6 })
+	stroke(income, 4)
+	local incomeScale = make("UIScale", income, { Scale = 1 })
+	local tap = label(root, C, "TAP TO CONTINUE", { Position = UDim2.fromScale(0.5, 0.92), Size = UDim2.fromScale(0.6, 0.045), TextTransparency = 1, ZIndex = 6 })
+	stroke(tap, 3)
+	local stars = {}
+	for i = 1, 16 do
+		local st = label(root, C, "✦", { Size = UDim2.fromOffset(16 + (i % 4) * 8, 16 + (i % 4) * 8), TextColor3 = i % 2 == 0 and WHITE or accent:Lerp(WHITE, 0.35), TextTransparency = 1, ZIndex = 4 })
+		stars[i] = { l = st, x = (i % 2 == 0) and (0.04 + (i % 6) * 0.03) or (0.96 - (i % 6) * 0.03), phase = i * 0.137, speed = 0.07 + (i % 4) * 0.025 }
+	end
+	-- the whole screen is the CONTINUE button
+	local button = make("TextButton", root, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, Selectable = true, ZIndex = 10 })
+
+	-- viewport fallback when there is no world prize
 	local world = options.worldPrize
 	local cam = workspace.CurrentCamera
 	local viewport, viewportCamera, shown, center, half
 	if not world then
-		viewport = make("ViewportFrame", gui, { AnchorPoint = Vector2.new(0.5, 0), BackgroundTransparency = 1, ZIndex = 2,
-			Ambient = rgb(205, 211, 224), LightColor = rgb(255, 234, 203), LightDirection = V(-0.55, -0.82, -1) })
+		viewport = make("ViewportFrame", gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0.03), Size = UDim2.fromScale(0.6, 0.42),
+			BackgroundTransparency = 1, ZIndex = 2, Ambient = rgb(205, 211, 224), LightColor = rgb(255, 234, 203), LightDirection = V(-0.55, -0.82, -1) })
 		viewportCamera = make("Camera", viewport, { FieldOfView = 32 })
 		viewport.CurrentCamera = viewportCamera
 		pcall(function() shown = options.ballArt.Make(it, 1) end)
@@ -206,103 +160,96 @@ function Showcase.Show(options)
 		worldPivot = world:GetPivot()
 		worldRadius = math.max(size.X, size.Y, size.Z) * 0.5
 	end
-
-	local fittedDistance = 5
-	local function layout()
-		local pixels = gui.AbsoluteSize
-		local w, h = math.max(pixels.X, 1), math.max(pixels.Y, 1)
-		local cardH = math.clamp(h * 0.38, 170, 260)
-		local cardW = math.min(w * 0.94, cardH * 2.7)
-		ui.holder.Size = UDim2.fromOffset(cardW, cardH)
-		if viewport then
-			local top = math.floor(h * 0.02)
-			local viewH = math.max(1, h * 0.95 - cardH - top)
-			local viewW = math.min(w * 0.96, viewH * 1.5)
-			viewport.Position = UDim2.new(0.5, 0, 0, top)
-			viewport.Size = UDim2.fromOffset(viewW, viewH)
-			local aspect = math.max(0.08, viewW / viewH)
-			fittedDistance = 0
-			for i = 0, 12 do
-				fittedDistance = math.max(fittedDistance, fitReward(half, CFrame.Angles(0.055, -0.62 + 1.24 * i / 12, 0), aspect, math.tan(math.rad(16)) * 0.91))
-			end
-		end
+	local fitted = 5
+	if viewport then
+		for i = 0, 12 do fitted = math.max(fitted, fitReward(half, CFrame.Angles(0.055, -0.62 + 1.24 * i / 12, 0), 1.4, math.tan(math.rad(16)) * 0.91)) end
 	end
-	layout()
-	local resize = gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
-	-- entrance: the card springs up
-	ui.holder.Position = UDim2.new(0.5, 0, 1.25, 0)
-	tween(ui.holder, 0.55, { Position = UDim2.new(0.5, 0, 0.975, 0) }, Enum.EasingStyle.Back)
-	tween(ui.scale, 0.55, { Scale = 1 }, Enum.EasingStyle.Back)
 
 	local done = false
-	local advance = ui.button.Activated:Connect(function() done = true end)
+	local advance = button.Activated:Connect(function() done = true end)
 	local accept = UserInputService.InputBegan:Connect(function(input, processed)
 		if not processed and (input.KeyCode == Enum.KeyCode.Return or input.KeyCode == Enum.KeyCode.KeypadEnter) then done = true end
 	end)
 	local previous = GuiService.SelectedObject
-	if UserInputService:GetLastInputType().Name:match("^Gamepad") then GuiService.SelectedObject = ui.button end
+	if UserInputService:GetLastInputType().Name:match("^Gamepad") then GuiService.SelectedObject = button end
 	gui.Destroying:Once(function()
-		if GuiService.SelectedObject == ui.button then GuiService.SelectedObject = (previous and previous.Parent) and previous or nil end
+		if GuiService.SelectedObject == button then GuiService.SelectedObject = (previous and previous.Parent) and previous or nil end
 		accept:Disconnect()
 		advance:Disconnect()
-		resize:Disconnect()
 	end)
 	local started = os.clock()
 	local finalOdds = math.max(1, C.BallOdds(it))
 	local startCam = cam.CFrame
 	local startFov = cam.FieldOfView
+	local function ease(x) x = math.clamp(x, 0, 1); return 1 - (1 - x) ^ 3 end
+	local function back(x) x = math.clamp(x, 0, 1); local c = 2.2; return 1 + (c + 1) * (x - 1) ^ 3 + c * (x - 1) ^ 2 end
 	while not done and not options.cancelled() and gui.Parent do
 		local time = os.clock() - started
-		local settle = 1 - (1 - math.clamp(time / 0.8, 0, 1)) ^ 3
+		local settle = ease(time / 0.8)
 		if world and world.Parent then
-			-- the prize turns in place; the camera eases into a slow close orbit, the ball sits above the card
+			-- the prize turns in place; the camera eases into a slow close orbit, the ball sits in the upper half
 			world:PivotTo(worldPivot * CFrame.Angles(0, time * 0.7, 0))
 			local a = time * 0.22
-			local dist = 2.9 + worldRadius * 2.6
+			local dist = 2.9 + worldRadius * 2.9
 			local target = worldPivot.Position
-			local eye = target + V(math.sin(a) * dist, worldRadius * 0.55, math.cos(a) * dist)
-			local look = CFrame.lookAt(eye, target - V(0, worldRadius * 0.75, 0))
-			cam.CFrame = startCam:Lerp(look, settle)
-			cam.FieldOfView = startFov + (44 - startFov) * settle
+			local eye = target + V(math.sin(a) * dist, worldRadius * 0.5, math.cos(a) * dist)
+			cam.CFrame = startCam:Lerp(CFrame.lookAt(eye, target - V(0, worldRadius * 1.15, 0)), settle)
+			cam.FieldOfView = startFov + (46 - startFov) * settle
 		elseif viewport then
-			local rotation = CFrame.Angles(0.055, math.sin(time * 0.55) * 0.52 - 0.23 * (1 - settle), 0)
-			shown:PivotTo(rotation * CFrame.new(-center))
-			viewportCamera.CFrame = CFrame.new(0, 0, fittedDistance * (1 + 0.27 * (1 - settle)))
+			shown:PivotTo(CFrame.Angles(0.055, math.sin(time * 0.55) * 0.52, 0) * CFrame.new(-center))
+			viewportCamera.CFrame = CFrame.new(0, 0, fitted)
 		end
-		ui.borderGrad.Rotation = (time * 90) % 360
-		ui.halo.BackgroundTransparency = 0.66 + 0.16 * math.sin(time * 3)
-		ui.bodyGrad.Offset = Vector2.new(0, 0.08 * math.sin(time * 0.9))
-		ui.ribbonGrad.Offset = Vector2.new(math.sin(time * 1.6) * 0.35, 0)
-		local spin = time * 14 + 120 * (1 - settle)
-		for i, r in ui.rays do r.Rotation = i * 22.5 + spin end
-		ui.glow.BackgroundTransparency = 0.45 + 0.2 * math.sin(time * 2.4)
-		ui.burst.Size = UDim2.fromScale(1.5 * settle, 1.5 * settle)
-		local sw = (time % 2.6) / 2.6
-		ui.sweep.Position = UDim2.fromScale(-0.3 + 1.6 * sw, 0.5)
-		ui.ring.Size = UDim2.fromScale(0.52 + 0.04 * (0.5 + 0.5 * math.sin(time * 4)), 0.23 + 0.04 * (0.5 + 0.5 * math.sin(time * 4)))
-		ui.ring.BackgroundTransparency = 0.45 + 0.4 * (0.5 + 0.5 * math.sin(time * 4))
-		for _, st in ui.stars do
+		-- variant + rarity: pop in with an overshoot and a flash behind
+		if variantLabel then
+			variantLabel.TextTransparency = 1 - ease((time - 0.05) / 0.3)
+			variantLabel.Rotation = math.sin(time * 3) * 4
+		end
+		local r = back((time - 0.15) / 0.45)
+		rarityScale.Scale = math.max(0.01, r)
+		rarityLabel.TextTransparency = 1 - ease((time - 0.15) / 0.2)
+		rarityLabel:FindFirstChildOfClass("UIStroke").Transparency = rarityLabel.TextTransparency
+		rarityGrad.Offset = Vector2.new(math.sin(time * 1.4) * 0.6, 0)
+		local f = math.clamp((time - 0.3) / 0.6, 0, 1)
+		flash.TextTransparency = f > 0 and (0.2 + 0.8 * f) or 1
+		flashScale.Scale = 1 + 0.6 * f
+		-- the name: letters drop in one after another with a bounce, then a gentle wave
+		for i, L in nameLetters do
+			if not L.blank then
+				local t0 = 0.45 + i * 0.04
+				local k = back((time - t0) / 0.35)
+				local wave = math.sin(time * 3 - i * 0.45) * nameSize * 0.06 * ease((time - t0 - 0.4) / 0.5)
+				L.l.Position = UDim2.new(0.5, 0, 0.5, (1 - k) * -nameSize * 1.4 + wave)
+				L.l.TextTransparency = 1 - ease((time - t0) / 0.15)
+				L.l:FindFirstChildOfClass("UIStroke").Transparency = L.l.TextTransparency
+				local G = glowLetters[i]
+				G.l.Position = L.l.Position + UDim2.fromOffset(0, 4)
+				G.l.TextTransparency = 1 - 0.55 * (1 - L.l.TextTransparency) * (0.7 + 0.3 * math.sin(time * 4 + i))
+			end
+		end
+		-- stats
+		local s0 = 0.45 + #nameLetters * 0.04 + 0.2
+		odds.TextTransparency = 1 - ease((time - s0) / 0.3)
+		income.TextTransparency = 1 - ease((time - s0 - 0.1) / 0.3)
+		odds:FindFirstChildOfClass("UIStroke").Transparency = odds.TextTransparency
+		income:FindFirstChildOfClass("UIStroke").Transparency = income.TextTransparency
+		incomeScale.Scale = 1 + 0.05 * math.sin(time * 4)
+		local t = math.clamp((time - s0) / 0.92, 0, 1)
+		local shownOdds = t >= 1 and finalOdds or finalOdds ^ (1 - (1 - t) ^ 2)
+		local value = "1 IN " .. C.FullNumber(shownOdds)
+		if odds.Text ~= value then odds.Text = value end
+		tap.TextTransparency = time < s0 + 0.5 and 1 or (0.15 + 0.55 * (0.5 + 0.5 * math.sin(time * 4)))
+		tap:FindFirstChildOfClass("UIStroke").Transparency = tap.TextTransparency
+		for _, st in stars do
 			local y = 1.05 - ((time * st.speed + st.phase) % 1.1)
 			st.l.Position = UDim2.fromScale(st.x + 0.01 * math.sin(time * 2 + st.phase * 9), y)
 			st.l.TextTransparency = 0.2 + 0.6 * (0.5 + 0.5 * math.sin(time * 3 + st.phase * 20))
 		end
-		for i, s in ui.sparks do
-			local px, py = perimeter(time * 0.12 + i / #ui.sparks)
-			s.Position = UDim2.fromScale(px, py)
-			s.BackgroundTransparency = 0.15 + 0.6 * (0.5 + 0.5 * math.sin(time * 4 + i))
-		end
-		local t = math.clamp(time / 0.92, 0, 1)
-		local shownOdds = t >= 1 and finalOdds or finalOdds ^ (1 - (1 - t) ^ 2)
-		local value = "1 in " .. C.FullNumber(shownOdds)
-		if ui.odds.Text ~= value then ui.odds.Text = value end
 		options.renderStep:Wait()
 	end
 	if done and not options.cancelled() and gui.Parent and options.transition then
-		for _, sp in ui.sparks do sp.Visible = false end
-		for _, st in ui.stars do st.l.Visible = false end
-		ui.halo.Visible = false
-		ui.burst.Visible = false
-		options.transition(gui, ui.card, ui.halo, viewport, accent)
+		for _, st in stars do st.l.Visible = false end
+		flash.Visible = false
+		options.transition(gui, root, flash, viewport, accent)
 	end
 	if gui.Parent then gui:Destroy() end
 end

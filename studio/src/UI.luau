@@ -33,7 +33,24 @@ for k, id in C.Sounds do
 end
 sounds.Music.Looped = true
 sounds.Music:Play()
-local levels={Jump=.5,Swing=.45,Assemble=.45,Impact=.6,VoidIn=.5,Hit=.40,Break=.32,Ball1=.20,Ball2=.18,Ball3=.17,Cushion=.13,Pocket=.28,TrainingRep=.13,CuePurchase=.32,Click=.22,Reward=.32}
+task.spawn(function() -- if the lounge track cannot load, fall back to the previous library track so there is music
+	local ok = true
+	pcall(function()
+		game:GetService("ContentProvider"):PreloadAsync({ sounds.Music }, function(_, status)
+			if status ~= Enum.AssetFetchStatus.Success then ok = false end
+		end)
+	end)
+	local t0 = os.clock()
+	while ok and sounds.Music.TimeLength <= 0 and os.clock() - t0 < 8 do task.wait(0.5) end
+	if not ok or sounds.Music.TimeLength <= 0 then
+		warn("[CUE HUNTERS] music did not load, using the fallback track")
+		sounds.Music.SoundId = "rbxassetid://1837849285"
+		sounds.Music:Play()
+	elseif not sounds.Music.IsPlaying then
+		sounds.Music:Play()
+	end
+end)
+local levels={Jump=.55,Spin=.45,Land=.6,Assemble=.5,Impact=.8,Hit=.40,Break=.32,Ball1=.20,Ball2=.18,Ball3=.17,Cushion=.13,Pocket=.28,TrainingRep=.13,CuePurchase=.32,Click=.22,Reward=.32}
 local pitches={Break=.89,Ball1=1.10,Ball2=1.02,Ball3=1.17,Cushion=.72,TrainingRep=.82}
 for key,volume in levels do
  sounds[key].Volume=volume
