@@ -58,7 +58,7 @@ MODEL = {
     "maklaren_speedtayl": ["speedtail"], "rimak_konsept1": ["concept one", "concept_one"],
     "lamborgini_tsentenario": ["centenario"], "bugati_diwo": ["divo"], "henessy_venom_f5": ["venom f5", "f5"],
     "konigseg_cc850": ["cc850", "cc 850"], "ferarri_fxxk": ["fxx k", "fxxk", "fxx"], "pagany_zonda_r": ["zonda r", "zonda"],
-    "mursides_amg_won": ["amg one", "project one"], "pagany_utopya": ["utopia"], "lamborgini_venenno": ["veneno"],
+    "mursides_amg_won": ["amg one", "project one"], "pagany_utopya": ["huayra bc", "imola", "codalunga", "utopia"], "lamborgini_venenno": ["veneno"],
     "konigseg_one1": ["one:1", "one 1", "agera one"], "bugati_tsentodieci": ["centodieci"], "bugati_bolid": ["bolide"],
     "bugati_shiron_ss": ["chiron super sport", "chiron sport", "chiron"],
 }
