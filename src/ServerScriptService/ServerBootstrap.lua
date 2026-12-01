@@ -124,7 +124,7 @@ local S = {}
 local names = { Data = "DataService", Inventory = "InventoryService", Base = "BaseService", PartSpawn = "PartSpawnService",
 	Traffic = "TrafficService", Capture = "CaptureService", Cars = "CarCollectionService", Income = "IncomeService",
 	Upgrade = "UpgradeService", Zone = "ZoneService", Warp = "WarpService", Shop = "ShopService", Donate = "DonateService",
-	HotDrop = "HotDropService", Contracts = "ContractService", Gears = "GearService", Mechanic = "MechanicService", Boss = "BossService", Rebirth = "RebirthService", Leaderboard = "LeaderboardService", Checkpoint = "CheckpointService", Rewards = "RewardsService", Trade = "TradeService", Trap = "TrapService" }
+	HotDrop = "HotDropService", Contracts = "ContractService", Gears = "GearService", Mechanic = "MechanicService", Boss = "BossService", Rebirth = "RebirthService", Leaderboard = "LeaderboardService", Checkpoint = "CheckpointService", Rewards = "RewardsService", Trade = "TradeService", Trap = "TrapService", Owner = "OwnerService" }
 for key, moduleName in pairs(names) do
 	S[key] = require(Services:WaitForChild(moduleName))
 end
@@ -166,6 +166,8 @@ Net.Get("TokenPerk").OnServerEvent:Connect(function(p, id) S.Rebirth.TokenPerk(p
 Net.Get("BossThrow").OnServerEvent:Connect(function(p) S.Boss.Throw(p) end)
 Net.Get("UpgradeTrap").OnServerEvent:Connect(function(p) S.Trap.Upgrade(p) end)
 Net.Get("ApplyGear").OnServerEvent:Connect(function(p, uid, id) S.Gears.Apply(p, uid, id) end)
+-- owner-only test toggles: OwnerService re-checks the owner and the arguments
+Net.Get("OwnerToggle").OnServerEvent:Connect(function(p, key, on) S.Owner.Toggle(p, key, on) end)
 
 local function hookCharacter(player, char)
 	local hum = char:WaitForChild("Humanoid", 10)

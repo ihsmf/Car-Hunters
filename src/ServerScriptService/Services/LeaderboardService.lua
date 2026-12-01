@@ -50,8 +50,10 @@ local function worldLoop()
 		for _, p in ipairs(Players:GetPlayers()) do
 			local sess = S.Data.Get(p)
 			if sess and sess.ready and not sess.ephemeral then
+				-- owner sandbox (OwnerService): the world board gets the real collection, never the sandbox one
+				local value = sess.sandbox and sess.sandbox.realCollection or sess.collectionValue or 0
 				pcall(function()
-					ordered:SetAsync(tostring(p.UserId), math.floor(math.min(sess.collectionValue or 0, 9e15)))
+					ordered:SetAsync(tostring(p.UserId), math.floor(math.min(value, 9e15)))
 				end)
 				task.wait(0.5)
 			end

@@ -345,6 +345,16 @@ function Tut.Skip()
 	sendStep()
 end
 
+-- forget everything cached about the current profile's tutorial (owner NEWBIE MODE swaps the profile: OwnerTools)
+function Tut.Reset()
+	localStep = nil
+	skippedLocal = false
+	lastSent = 0
+	events = { banked = false, checkpoint = false, gearUsed = false }
+	stepSince = {}
+	lastGearTotal = nil
+end
+
 function Tut.Start(ui, cine, guide)
 	UI = ui
 	K = UI.Kit()

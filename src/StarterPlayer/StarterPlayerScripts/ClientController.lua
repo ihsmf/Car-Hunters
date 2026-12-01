@@ -36,6 +36,7 @@ local Rewards = require(Client:WaitForChild("Rewards"))
 local Trade = require(Client:WaitForChild("Trade"))
 local CarPreload = require(Client:WaitForChild("CarPreload"))
 local TrapVisuals = require(Client:WaitForChild("TrapVisuals"))
+local OwnerTools = require(Client:WaitForChild("OwnerTools"))
 
 local player = Players.LocalPlayer
 -- keep the camera close: no flying out over the map edge
@@ -126,6 +127,7 @@ Checkpoint.Start(UI, CineFx)
 Tutorial.Start(UI, CineFx, Guidance)
 Rewards.Start(UI)
 Settings.Start(UI)
+OwnerTools.Start(UI, Tutorial) -- owner only: HIDE ALL UI (eye button / H), tutorial reset on a sandbox swap
 Trade.Start(UI)
 Backpack.Start(UI)
 IntroFx.Start(UI, CineFx)

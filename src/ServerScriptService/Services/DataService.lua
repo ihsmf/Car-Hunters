@@ -104,6 +104,7 @@ local function newProfile(isNew)
 	end
 	return p
 end
+DataService.NewProfile = newProfile
 
 local function toCount(v, maxV)
 	if type(v) == "number" and v == v and v >= 0 and v ~= math.huge then
@@ -535,8 +536,38 @@ function DataService.PlayTime(s)
 	return d.play.sec
 end
 
+-- the profile that is saved: the real one, also while the owner plays in a sandbox (OwnerService: INFINITE MONEY /
+-- NEWBIE MODE swap s.data for a throw-away copy and keep the real profile in s.sandbox.real)
+function DataService.RealData(s)
+	return s.sandbox and s.sandbox.real or s.data
+end
+
+-- seconds played inside the sandbox count for the real profile's playtime (same UTC day only)
+function DataService.SandboxPlay(s, real)
+	local sb = s.sandbox
+	local today = math.floor(os.time() / 86400)
+	if sb and type(real.play) == "table" and real.play.day == today then
+		return math.min(86400, real.play.sec + math.max(0, os.clock() - (sb.since or os.clock())))
+	end
+	return nil
+end
+
 local function snapshot(s, mergeCarried)
 	DataService.PlayTime(s) -- fold the running playtime into the saved number
+	if s.sandbox then
+		-- sandbox: never write the sandbox data. The real profile as it was when the sandbox started (loot carried
+		-- then was banked into it; Robux purchases since are credited to it), carried sandbox loot is not merged
+		local real = s.sandbox.real
+		local d = Util.CopyTable(real)
+		local sec = DataService.SandboxPlay(s, real)
+		if sec then
+			d.play.sec = sec
+		end
+		d.schemaVersion = SCHEMA_VERSION
+		d.saveCount = (d.saveCount or 0) + 1
+		d.lastSeen = os.time()
+		return d
+	end
 	local d = Util.CopyTable(s.data)
 	if mergeCarried then
 		for id, n in pairs(s.carried) do
@@ -591,7 +622,7 @@ function DataService.Save(player, release)
 	end
 	s.saving = false
 	if success then
-		s.data.saveCount = snap.saveCount
+		DataService.RealData(s).saveCount = snap.saveCount
 		s.lastSaved = os.time()
 	elseif stolen then
 		warn("[CarHunters] Profile of", player.Name, "is locked by another server - this session stops saving")
@@ -679,6 +710,8 @@ function DataService.BuildState(s)
 		walkSpeed = S.Shop.WalkSpeed(s),
 		pickupRadius = S.Shop.PickupRadius(s),
 		airbagIn = S.Shop.AirbagReadyIn(s),
+		-- owner toggles (OwnerService; session only, never saved): only the owner's state carries them
+		owner = s.owner and { god = s.owner.god == true, money = s.owner.money == true, newbie = s.owner.newbie == true } or nil,
 		run = { picked = s.run and s.run.picked or 0, mult = s.run and s.run.mult or 1, firstAt = s.run and s.run.firstAt, risk = s.run and s.run.risk or 1 },
 	}
 end
@@ -707,6 +740,9 @@ function DataService.SaveSettings(player, t)
 		return
 	end
 	s.data.settings = DataService.SanitizeSettings(t) -- saved with the next autosave; no state push needed
+	if s.sandbox then
+		s.sandbox.real.settings = DataService.SanitizeSettings(t) -- volumes are not part of the sandbox
+	end
 end
 
 -- tutorial progress: only moves forward; finishing (not skipping) pays a small reward once

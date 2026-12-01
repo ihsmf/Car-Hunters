@@ -118,9 +118,20 @@ local function uphill(from, to, offer)
 	return not empty(offer) and rebirthsOf(from) < rebirthsOf(to)
 end
 
+-- owner sandbox (OwnerService): sandbox items must never reach a real player (or real items vanish into a sandbox)
+local function sandboxed(p)
+	local s = S.Data.Get(p)
+	return s ~= nil and s.sandbox ~= nil
+end
+Trade.Sandboxed = sandboxed
+
 local function execute(t)
 	local a, b = t.a, t.b
 	local oa, ob = t.offers[a], t.offers[b]
+	if sandboxed(a) or sandboxed(b) then
+		close(t, "Trade cancelled: owner test mode is on")
+		return
+	end
 	if not valid(a, oa) or not valid(b, ob) then
 		close(t, "Trade cancelled: an offer changed")
 		return
@@ -176,7 +187,7 @@ function Trade.Request(player, targetId)
 		return
 	end
 	local target = Players:GetPlayerByUserId(targetId)
-	if not target or target == player or active[player] or active[target] then
+	if not target or target == player or active[player] or active[target] or sandboxed(player) or sandboxed(target) then
 		S.Data.Notify(player, "tradeBusy", nil, "warn")
 		return
 	end
@@ -198,7 +209,7 @@ function Trade.Respond(player, fromId, accept)
 		S.Data.Notify(from, "tradeDeclined", { player.DisplayName }, "warn")
 		return
 	end
-	if os.clock() - at > 30 or active[player] or active[from] then
+	if os.clock() - at > 30 or active[player] or active[from] or sandboxed(player) or sandboxed(from) then
 		S.Data.Notify(player, "tradeBusy", nil, "warn")
 		return
 	end

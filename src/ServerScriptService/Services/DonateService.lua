@@ -66,19 +66,22 @@ local function grantGoldenCar(player, s)
 	S.Data.Push(player)
 end
 
--- applies one product; returns true when granted
+-- applies one product; returns true when granted. While the owner plays in a sandbox (OwnerService) the product goes
+-- to the REAL profile (the one that is saved), sized on the real income, never into the throw-away sandbox data
 function Donate.Grant(player, key)
 	local s = S.Data.Get(player)
 	local item = DonateConfig.ById[key]
 	if not s or not s.ready or not item then
 		return false
 	end
-	local d = s.data
+	local d = S.Data.RealData(s)
+	local sandbox = s.sandbox ~= nil
+	local refIncome = sandbox and (s.sandbox.refIncome or 0) or S.Income.RefIncome(s)
 	if item.boost then
 		local now = os.time()
 		d.boosts[item.boost] = math.max(d.boosts[item.boost] or 0, now) + item.seconds
 	elseif item.cash then
-		local amount = math.max(item.cash[2], math.floor(S.Income.RefIncome(s) * item.cash[1]))
+		local amount = math.max(item.cash[2], math.floor(refIncome * item.cash[1]))
 		d.money = math.min(d.money + amount, EconomyConfig.MaxMoney)
 	elseif item.parts then
 		for id, n in pairs(item.parts) do
@@ -89,7 +92,7 @@ function Donate.Grant(player, key)
 		d.garageSlotCount = math.min(d.floors * 6, before + item.slots)
 		local missing = item.slots - (d.garageSlotCount - before)
 		if missing > 0 then -- already maxed: pay it out instead
-			d.money = math.min(d.money + missing * math.max(500000, S.Income.RefIncome(s) * 600), EconomyConfig.MaxMoney)
+			d.money = math.min(d.money + missing * math.max(500000, refIncome * 600), EconomyConfig.MaxMoney)
 		end
 	elseif key == "offline_x2" then
 		local off = s.offline
@@ -97,14 +100,14 @@ function Donate.Grant(player, key)
 			off.doubled = true
 			d.money = math.min(d.money + off.amount, EconomyConfig.MaxMoney)
 		else
-			d.money = math.min(d.money + math.max(50000, S.Income.RefIncome(s) * 600), EconomyConfig.MaxMoney)
+			d.money = math.min(d.money + math.max(50000, refIncome * 600), EconomyConfig.MaxMoney)
 		end
 	elseif key == "pity" then
 		d.pity = math.max(d.pity, EconomyConfig.PityThreshold - 1)
 	elseif key == "hotdrop" then
 		S.HotDrop.SpawnFor(player)
 	elseif key == "revive" then
-		local lost = s.lastLost
+		local lost = not sandbox and s.lastLost -- loot lost in a sandbox is sandbox loot: never restored into the real save
 		if lost then
 			for id, n in pairs(lost) do
 				d.parts[id] = (d.parts[id] or 0) + n
@@ -132,7 +135,7 @@ local function processReceipt(info)
 	if not s or not s.ready then
 		return Enum.ProductPurchaseDecision.NotProcessedYet
 	end
-	local d = s.data
+	local d = S.Data.RealData(s) -- owner sandbox: receipts live in the real (saved) profile, like the product itself
 	if hasReceipt(d, info.PurchaseId) then
 		return Enum.ProductPurchaseDecision.PurchaseGranted
 	end
@@ -177,6 +180,13 @@ Donate.RefreshPasses = refreshPasses
 function Donate.Request(player, key)
 	local item = type(key) == "string" and DonateConfig.ById[key]
 	if not item or not S.Data.RateLimit(player, "donate", 1) then
+		return
+	end
+	local sess = S.Data.Get(player)
+	if sess and sess.sandbox then
+		-- owner sandbox (INFINITE MONEY / NEWBIE MODE): no new Robux purchases until it is off (a receipt that still
+		-- arrives is credited to the real profile by Grant / processReceipt)
+		S.Data.Notify(player, "sandboxNoBuy", nil, "warn")
 		return
 	end
 	if item.random then

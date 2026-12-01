@@ -7,8 +7,9 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local ContextActionService = game:GetService("ContextActionService")
 local Workspace = game:GetService("Workspace")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local OWNERS = { [1221663569] = true }
+local Owner = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Owner"))
 
 local Photo = {}
 local UI, Cine, K
@@ -88,7 +89,7 @@ local function toggle()
 end
 
 function Photo.Start(ui, cine)
-	if not (OWNERS[Players.LocalPlayer.UserId] or Players.LocalPlayer.UserId == game.CreatorId) then
+	if not Owner.Is(Players.LocalPlayer) then
 		return -- nobody else gets the button
 	end
 	UI, Cine = ui, cine

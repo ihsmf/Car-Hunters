@@ -51,6 +51,7 @@ Net.Names = {
 	"TradeEvent",
 	"UpgradeTrap",
 	"TrapUpgraded",
+	"OwnerToggle",
 }
 
 function Net.Folder()

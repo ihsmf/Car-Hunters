@@ -183,7 +183,8 @@ function Renderer.Start()
 		local char = Players.LocalPlayer.Character
 		local hrp = char and char:FindFirstChild("HumanoidRootPart")
 		local hum = char and char:FindFirstChildOfClass("Humanoid")
-		if hrp and hum and hum.Health > 0 and os.clock() - lastReport > 0.5 then
+		-- owner GOD MODE: nothing to report (the server ignores hits on that player anyway)
+		if hrp and hum and hum.Health > 0 and os.clock() - lastReport > 0.5 and not Players.LocalPlayer:GetAttribute("OwnerGod") then
 			local pos = hrp.Position
 			local ri = TrafficMath.RoadAtZ(pos.Z, 3)
 			if ri then

@@ -53,7 +53,8 @@ end
 local function eligible(player)
 	local s = S.Data.Get(player)
 	local now = os.clock()
-	if s and s.ready and now > s.protectedUntil and now - s.lastHit >= EconomyConfig.HitCooldown then
+	-- owner GOD MODE (OwnerService): never hit
+	if s and s.ready and not (s.owner and s.owner.god) and now > s.protectedUntil and now - s.lastHit >= EconomyConfig.HitCooldown then
 		local hrp, hum = S.Data.GetRoot(player)
 		if hrp then
 			local pos = hrp.Position
@@ -103,12 +104,12 @@ function Traffic.Start()
 	end)
 end
 
--- shared instant death for bosses, rivers, etc. (airbag still applies)
+-- shared instant death for bosses, rivers, etc. (airbag still applies; owner GOD MODE: never)
 function Traffic.Wreck(player, dirX)
 	local s = S.Data.Get(player)
 	local _, hum = S.Data.GetRoot(player)
 	local now = os.clock()
-	if s and s.ready and hum and hum.Health > 0 and now > s.protectedUntil and now - s.lastHit >= EconomyConfig.HitCooldown then
+	if s and s.ready and hum and hum.Health > 0 and not (s.owner and s.owner.god) and now > s.protectedUntil and now - s.lastHit >= EconomyConfig.HitCooldown then
 		wreck(player, s, hum, { dir = dirX or 1 })
 		return true
 	end
