@@ -30,6 +30,8 @@ local started = false
 
 local CORE = { Enum.CoreGuiType.PlayerList, Enum.CoreGuiType.Chat, Enum.CoreGuiType.Backpack, Enum.CoreGuiType.Health, Enum.CoreGuiType.EmotesMenu }
 local CINE_GUI = "CineBars" -- CineFx letterbox: kept while a cinematic runs
+local MAIN_GUI = "MainUI" -- holds the throw vignette, titles and the reveal card: shown while a cinematic runs (UI.SetCinematic
+-- already hides the HUD and notifications then), so a THROW / WRECKED never waits behind a hidden screen
 
 function OwnerTools.IsOwner()
 	return Owner.Is(Players.LocalPlayer)
@@ -50,7 +52,7 @@ local function hideGui(g)
 	if prev[g] == nil then
 		prev[g] = g.Enabled
 	end
-	g.Enabled = g.Name == CINE_GUI and prev[g] and UI.IsCinematic() or false
+	g.Enabled = (g.Name == CINE_GUI or g.Name == MAIN_GUI) and prev[g] and UI.IsCinematic() or false
 end
 
 function OwnerTools.SetHidden(on)
@@ -77,7 +79,7 @@ function OwnerTools.SetHidden(on)
 		-- the letterbox follows the cinematic state (a wreck or a throw while the UI is hidden)
 		table.insert(conns, RunService.Heartbeat:Connect(function()
 			for g, was in pairs(prev) do
-				if g.Name == CINE_GUI and g.Parent then
+				if (g.Name == CINE_GUI or g.Name == MAIN_GUI) and g.Parent then
 					local want = was and UI.IsCinematic() or false
 					if g.Enabled ~= want then
 						g.Enabled = want

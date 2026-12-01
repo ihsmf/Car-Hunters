@@ -135,6 +135,10 @@ local function processReceipt(info)
 	if not s or not s.ready then
 		return Enum.ProductPurchaseDecision.NotProcessedYet
 	end
+	if s.sandbox then
+		-- owner sandbox: a hot drop / boost would land in the throw-away world; Roblox retries after the sandbox ends
+		return Enum.ProductPurchaseDecision.NotProcessedYet
+	end
 	local d = S.Data.RealData(s) -- owner sandbox: receipts live in the real (saved) profile, like the product itself
 	if hasReceipt(d, info.PurchaseId) then
 		return Enum.ProductPurchaseDecision.PurchaseGranted
