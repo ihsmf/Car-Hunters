@@ -178,7 +178,14 @@ local function refreshDonate(st, open)
 			local owned = it.isPass and st.passes and st.passes[it.id]
 			-- v23: white card + ink outline + shadow (the near-cream fill with a gold rim melted into the panel); gold top strip
 			local card = K.card(w.donateGrid, { Accent = GOLD, AccentTop = true, AccentSize = 6, Radius = 20, LayoutOrder = it.order, ZIndex = 23 })
-			K.text(card, { Text = it.icon, Font = K.BODY, TextSize = 40, Size = UDim2.new(1, 0, 0, 48), Position = UDim2.fromOffset(0, 6), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 24 })
+			-- v27: the Blender-rendered donate_<id> icon (same image as the Roblox product/pass); emoji until it is uploaded
+			local img = Icons.Get("donate_" .. it.id)
+			if img then
+				K.new("ImageLabel", { Image = img, BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 4), Size = UDim2.fromOffset(50, 50),
+					ScaleType = Enum.ScaleType.Fit, ZIndex = 24 }, card)
+			else
+				K.text(card, { Text = it.icon, Font = K.BODY, TextSize = 40, Size = UDim2.new(1, 0, 0, 48), Position = UDim2.fromOffset(0, 6), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 24 })
+			end
 			K.text(card, { Text = string.upper(it.name), TextSize = 19, TextColor3 = P.ink, Outline = false, Position = UDim2.fromOffset(0, 54), Size = UDim2.new(1, 0, 0, 24), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 24 })
 			local desc = it.desc
 			if it.boost and st.boosts and (st.boosts[it.boost] or 0) > 0 then

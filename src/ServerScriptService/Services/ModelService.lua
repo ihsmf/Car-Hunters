@@ -33,7 +33,7 @@ local function style(model, anchored)
 				d.CanCollide = look[5] ~= false
 			end
 			d.Anchored = anchored
-			d.CastShadow = key ~= "Glow" and key ~= "Glass" and key ~= "Water"
+			d.CastShadow = key ~= "Glow" and key ~= "Glass" and key ~= "Water" and key ~= "Violet" and key ~= "Plasma"
 			d.TopSurface, d.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
 		end
 	end
