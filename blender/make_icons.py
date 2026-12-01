@@ -4,7 +4,7 @@ Every icon is fitted to its real silhouette (object fills ~88% of the canvas, 6%
 with lighter "icon" versions of the dark looks so the small HUD buttons stay readable.
 Render only some icons:  python3 blender/make_icons.py --only teleport,garage   (or ICONS_ONLY=teleport,garage).
 Donate stall icons (one per DonateConfig item) are donate_<id>.png at 512x512 (also used as the Roblox product/pass
-images); rendering only donate_* icons skips the parts.fbx export."""
+images); toy UI icons are toy_<name>.png at 512x512; rendering only donate_* / toy_* icons skips the parts.fbx export."""
 import math, os, runpy, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy
@@ -17,7 +17,7 @@ if "--only" in saved:
     ONLY = saved[saved.index("--only") + 1]
 ONLY = {n.strip() for n in ONLY.split(",") if n.strip()}
 sys.argv = [saved[0]]
-if ONLY and all(n.startswith("donate_") for n in ONLY):
+if ONLY and all(n.startswith(("donate_", "toy_")) for n in ONLY):
     import make_cars  # donate icons only: make_parts must not re-export assets/parts/parts.fbx
     make_cars.export = lambda *a, **k: None
 P = runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "make_parts.py"))
@@ -992,6 +992,348 @@ sparkle(g, 1.55, -1.3, 2.6, 0.3)
 sparkle(g, -1.6, -1.3, 1.9, 0.24)
 roots["donate_golden_garage"] = finish("donate_golden_garage", g)
 
+# ---------------------------------------------------------------- toy UI icons (v27 garage/settings redo): toy_<name>, 512x512
+# chunky glossy "simulator" toys in the donate-icon style; thick bevelled slabs, a white rim behind the flat symbols
+P["LOOK"].update({
+    "ToyWhite": ((0.74, 0.77, 0.84, 1), 0.0, 0.22), "UpBlue": ((0.02, 0.38, 1.0, 1), 0.1, 0.18),
+    "PlusGreen": ((0.05, 0.7, 0.1, 1), 0.1, 0.2), "Card": ((0.55, 0.22, 0.04, 1), 0.0, 0.45),
+    "CardDeep": ((0.4, 0.17, 0.04, 1), 0.0, 0.55), "Tape": ((0.95, 0.62, 0.22, 1), 0.0, 0.3),
+    "Silver": ((0.4, 0.46, 0.6, 1), 0.75, 0.3), "SilverShine": ((0.72, 0.77, 0.86, 1), 0.85, 0.16),
+    "Twinkle": ((1.0, 0.72, 0.08, 1), 0.0, 0.25), "SparkCore": ((1.0, 0.93, 0.6, 1), 0.0, 0.25),
+    "CoinField": ((0.85, 0.4, 0.02, 1), 0.6, 0.38), "LineYellow": ((1.0, 0.75, 0.05, 1), 0.0, 0.35), "RedDeep": ((0.55, 0.02, 0.04, 1), 0.1, 0.3),
+    "Asphalt": ((0.14, 0.16, 0.27, 1), 0.0, 0.55),
+    "StarGold": ((1.0, 0.66, 0.04, 1), 0.35, 0.22), "SilverDeep": ((0.26, 0.31, 0.44, 1), 0.7, 0.3),
+    "CoinSign": ((1.0, 0.8, 0.2, 1), 0.4, 0.22), "BagGreen": ((0.03, 0.45, 0.1, 1), 0.0, 0.38),
+    "Terra": ((0.85, 0.33, 0.12, 1), 0.0, 0.45), "Soil": ((0.24, 0.13, 0.06, 1), 0.0, 0.8),
+    "EyeWhite": ((0.8, 0.83, 0.9, 1), 0.0, 0.15), "Iris": ((0.05, 0.5, 1.0, 1), 0.1, 0.15),
+    "Navy": ((0.05, 0.07, 0.2, 1), 0.2, 0.3), "DoorOrange": ((1.0, 0.45, 0.04, 1), 0.1, 0.3),
+    "CyanCog": ((0.0, 0.72, 0.95, 1), 0.3, 0.22),
+})
+EMIT["Twinkle"] = 0.35
+EMIT["SparkCore"] = 0.25
+
+
+def grow(pts, d):
+    """offset a simple polygon (x,z) outwards by d (mitred, clamped)"""
+    n = len(pts)
+    area = sum(pts[i][0] * pts[(i + 1) % n][1] - pts[(i + 1) % n][0] * pts[i][1] for i in range(n))
+    sg = 1 if area > 0 else -1
+    out = []
+    for i in range(n):
+        a, p, b = Vector(pts[i - 1]), Vector(pts[i]), Vector(pts[(i + 1) % n])
+        e1, e2 = (p - a).normalized(), (b - p).normalized()
+        n1, n2 = Vector((e1.y, -e1.x)) * sg, Vector((e2.y, -e2.x)) * sg
+        m = n1 + n2
+        m = n1 if m.length < 1e-6 else m.normalized()
+        out.append(tuple(p + m * (d / max(m.dot(n1), 0.4))))
+    return out
+
+
+def clip_x(pts, left=True):
+    """Sutherland-Hodgman: keep the part of the polygon with x <= 0 (left) or x >= 0"""
+    ins = (lambda q: q[0] <= 0) if left else (lambda q: q[0] >= 0)
+    out = []
+    for i in range(len(pts)):
+        a, b = pts[i - 1], pts[i]
+        if ins(b):
+            if not ins(a):
+                t = a[0] / (a[0] - b[0])
+                out.append((0.0, a[1] + t * (b[1] - a[1])))
+            out.append(b)
+        elif ins(a):
+            t = a[0] / (a[0] - b[0])
+            out.append((0.0, a[1] + t * (b[1] - a[1])))
+    ded = []
+    for q in out:  # drop near-duplicate points (the star tip sits on x=0)
+        if not ded or math.dist(q, ded[-1]) > 1e-4:
+            ded.append(q)
+    if len(ded) > 2 and math.dist(ded[0], ded[-1]) <= 1e-4:
+        ded.pop()
+    return ded
+
+
+def rimmed(g, pts, look, rim="ToyWhite", depth=0.6, bev=0.14, rim_w=0.2):
+    """flat chunky symbol with a white rim behind it (front face at y=-depth/2)"""
+    g.setdefault(look, []).append(bevslab(pts, -depth / 2, depth, bev))
+    g.setdefault(rim, []).append(bevslab(grow(pts, rim_w), -depth / 2 + 0.14, depth - 0.1, bev * 0.8))
+
+
+def cog_pts(n, R, r, tooth=0.42):
+    pts = []
+    for k in range(n):
+        a = k * 2 * math.pi / n
+        w = math.pi / n
+        for da, rr in ((-w, r), (-w * tooth, R), (w * tooth, R), (w, r)):
+            pts.append((rr * math.cos(a + da * (0.8 if rr == R else 1.0)), rr * math.sin(a + da * (0.8 if rr == R else 1.0))))
+    return pts
+
+
+def cog(g, body, hub, hole="Navy", R=1.6, r=1.22, n=8):
+    c = bevslab(cog_pts(n, R, r), -0.32, 0.64, 0.12)
+    cut = cyl((0, 0, 0), 0.5, 3.0, rot=Y90, verts=48)
+    bo = c.modifiers.new("cut", "BOOLEAN")
+    bo.operation = "DIFFERENCE"
+    bo.object = cut
+    mc.apply_mods(c)
+    bpy.data.objects.remove(cut)
+    g.setdefault(body, []).append(c)
+    g.setdefault(hub, []).append(torus((0, -0.33, 0), 0.82, 0.13, rot=Y90, seg=64, minor=14))
+    g.setdefault(hub, []).append(torus((0, 0, 0), 0.5, 0.1, rot=Y90, seg=48, minor=12))
+    g.setdefault(hole, []).append(cyl((0, 0.2, 0), 0.52, 0.1, rot=Y90, verts=48))
+
+
+def big_coin(g, sign="$", r=1.5):
+    c = cyl((0, 0, 0), r, 0.44, rot=Y90, verts=96)
+    mc.bevel(c, 0.08, 3)
+    g.setdefault("Gold", []).append(c)
+    g.setdefault("CoinField", []).append(cyl((0, 0, 0), r * 0.8, 0.46, rot=Y90, verts=96))
+    for sy in (-1, 1):
+        g.setdefault("GoldShine", []).append(torus((0, sy * 0.21, 0), r * 0.89, 0.1, rot=Y90, seg=96, minor=14))
+    g.setdefault("CoinSign", []).append(text3d(sign, (0, -0.25, -0.04), r * 1.55, extrude=0.12, bev=0.03))
+
+
+def toy(name, g, f=None, rz=None):
+    roots["toy_" + name] = finish("toy_" + name, g)
+    if f is not None:
+        front(roots["toy_" + name], f)
+    if rz is not None:
+        roots["toy_" + name].rotation_euler = (0, 0, rz)
+
+
+# coin
+g = {}
+big_coin(g)
+toy("coin", g, 0.8)
+
+# cash_rate: gold coin with a big green arrow going up and speed streaks
+g = {}
+big_coin(g, r=1.25)
+place(g["Gold"] + g["CoinField"] + g["GoldShine"] + g["CoinSign"], 1.0, None, (-0.45, 0.1, -0.35))
+rimmed(g, arrow_up(0, 0, 2.6, 1.7), "PlusGreen", depth=0.45, bev=0.1, rim_w=0.14)
+place(g["PlusGreen"] + g["ToyWhite"], 1.0, Quaternion((0, 1, 0), 0.4), (1.0, -0.45, -0.75))
+for z, L in ((0.75, 0.9), (0.2, 1.3), (-0.35, 0.8)):
+    g["ToyWhite"].append(box((-2.0 - L / 2 + 0.4, -0.3, z - 0.3), (L, 0.18, 0.2), bev=0.08))
+toy("cash_rate", g, 0.8)
+
+# upgrade: big blue chunky up-arrow with a white rim
+g = {}
+rimmed(g, arrow_up(0, -1.5, 3.2, 2.9), "UpBlue", depth=0.7, bev=0.16, rim_w=0.24)
+toy("upgrade", g, 0.8)
+
+# plus
+g = {}
+a, b_ = 0.48, 1.45
+rimmed(g, [(-a, -b_), (a, -b_), (a, -a), (b_, -a), (b_, a), (a, a), (a, b_), (-a, b_), (-a, a), (-b_, a), (-b_, -a), (-a, -a)], "PlusGreen", depth=0.7, bev=0.16, rim_w=0.24)
+toy("plus", g, 0.8)
+
+# close: red round button with a white X
+g = {"Accent": [], "RedDeep": [], "ToyWhite": []}
+d = cyl((0, 0, 0), 1.5, 0.55, rot=Y90, verts=96)
+mc.bevel(d, 0.16, 3)
+g["Accent"].append(d)
+g["RedDeep"].append(cyl((0, 0.1, 0), 1.62, 0.5, rot=Y90, verts=96))
+g["ToyWhite"].append(torus((0, -0.05, 0), 1.5, 0.1, rot=Y90, seg=96, minor=12))
+for a in (math.pi / 4, -math.pi / 4):
+    g["ToyWhite"].append(box((0, -0.32, 0), (2.0, 0.3, 0.46), bev=0.13, rot=(0, a, 0)))
+toy("close", g, 0.85)
+
+# stars: full (gold), half (gold left / silver right), empty (silver)
+SO, SI = star_pts(5, 1.75, 0.82), star_pts(5, 1.3, 0.62)
+for nm, parts in (("star_full", ((SO, SI, "GoldDeep", "StarGold"),)),
+                  ("star_empty", ((SO, SI, "SilverDeep", "Silver"),)),
+                  ("star_half", ((clip_x(SO, True), clip_x(SI, True), "GoldDeep", "StarGold"), (clip_x(SO, False), clip_x(SI, False), "SilverDeep", "Silver")))):
+    g = {}
+    for so, si, lo, li in parts:
+        g.setdefault(lo, []).append(bevslab(so, -0.3, 0.6, 0.14))
+        g.setdefault(li, []).append(bevslab(si, -0.38, 0.6, 0.1))
+    toy(nm, g, 0.8)
+
+# sparkle: big 4-point star burst with two small ones
+g = {"Twinkle": [], "SparkCore": []}
+g["Twinkle"].append(bevslab(star_pts(4, 1.7, 0.42), -0.25, 0.5, 0.14))
+g["SparkCore"].append(bevslab(star_pts(4, 0.95, 0.24), -0.33, 0.5, 0.08))
+for x, z, R in ((1.45, 1.35, 0.55), (-1.35, -1.25, 0.45)):
+    g["Twinkle"].append(bevslab(star_pts(4, R, R * 0.28, x, z), -0.15, 0.3, 0.06))
+toy("sparkle", g, 0.8)
+
+# gear: cyan cog with a sparkle / settings: silver cog
+g = {}
+cog(g, "CyanCog", "ToyWhite")
+g.setdefault("Twinkle", []).append(bevslab(star_pts(4, 0.6, 0.15, 1.45, 1.4), -0.5, 0.3, 0.06))
+toy("gear", g, 0.75)
+g = {}
+cog(g, "Silver", "SilverShine", R=1.6, r=1.25, n=10)
+toy("settings", g, 0.75)
+
+# wand: purple stick with white tips, gold star on top, sparkles
+g = {"Purple": [], "ToyWhite": [], "Gold": [], "GoldShine": [], "Twinkle": []}
+g["Purple"].append(rod((-1.5, 0, -1.5), (0.55, 0, 0.55), 0.2, verts=32))
+g["ToyWhite"].append(rod((-1.75, 0, -1.75), (-1.3, 0, -1.3), 0.23, verts=32))
+g["ToyWhite"].append(sphere((-1.75, 0, -1.75), 0.23))
+g["ToyWhite"].append(rod((0.35, 0, 0.35), (0.65, 0, 0.65), 0.23, verts=32))
+st = star_pts(5, 1.05, 0.5, 0.95, 0.95, math.pi / 2 - 0.3)
+g["GoldDeep"] = [bevslab(st, -0.3, 0.6, 0.12)]
+g["StarGold"] = [bevslab(star_pts(5, 0.72, 0.35, 0.95, 0.95, math.pi / 2 - 0.3), -0.38, 0.6, 0.08)]
+for x, z, R in ((-0.55, 1.4, 0.4), (1.9, -0.1, 0.36), (-0.15, 2.15, 0.24)):
+    g["Twinkle"].append(bevslab(star_pts(4, R, R * 0.28, x, z), -0.2, 0.3, 0.05))
+toy("wand", g, 0.8)
+
+# shield (GOD MODE): blue shield, gold rim, white check
+g = {"Gold": [], "Shield": [], "ToyWhite": []}
+g["Gold"].append(bevslab(shield_pts(1.0), -0.25, 0.5, 0.1))
+g["Shield"].append(bevslab([(x, z + 0.06) for x, z in shield_pts(0.86)], -0.3, 0.5, 0.06))
+for (x0, z0), (x1, z1) in (((-0.62, 0.32), (-0.12, -0.28)), ((-0.12, -0.28), (0.68, 0.82))):
+    L = math.hypot(x1 - x0, z1 - z0) + 0.3
+    a = math.atan2(z1 - z0, x1 - x0)
+    g["ToyWhite"].append(box(((x0 + x1) / 2, -0.45, (z0 + z1) / 2), (L, 0.3, 0.36), bev=0.12, rot=(0, -a, 0)))
+toy("shield", g, 0.75)
+
+# money_bag (INFINITE MONEY): green bag with a gold $, gold tie, coins
+g = {"BagGreen": [], "Gold": [], "GoldShine": []}
+g["BagGreen"].append(sphere((0, 0, 1.15), 1.3, scale=(1, 0.9, 0.95)))
+g["BagGreen"].append(cone((0, 0, 2.35), 0.55, 0.34, 0.55, verts=48))
+g["BagGreen"].append(cone((0, 0, 2.8), 0.34, 0.78, 0.42, verts=48))
+g["Gold"].append(torus((0, 0, 2.5), 0.43, 0.13, seg=48, minor=12))
+g["GoldShine"].append(text3d("$", (0, -1.18, 1.1), 1.9, extrude=0.18))
+for loc, r_ in (((1.4, -0.75, 0.22), 0.38), ((-1.3, -0.85, 0.18), 0.34)):
+    coin_y(g, loc, r_, 0.14, rot=(1.2, 0, random.uniform(-0.5, 0.5)))
+toy("money_bag", g, rz=HW * 0.6)
+
+# sprout (NEWBIE): two leaves in a terracotta pot
+g = {"Terra": [], "Soil": [], "Leaf": [], "Lime": [], "LeafDeep": []}
+g["Terra"].append(cone((0, 0, 0.6), 0.85, 1.12, 1.2, verts=64))
+rim_ = cyl((0, 0, 1.32), 1.25, 0.4, verts=64)
+mc.bevel(rim_, 0.08, 3)
+g["Terra"].append(rim_)
+g["Soil"].append(cyl((0, 0, 1.5), 1.08, 0.1, verts=64))
+g["Leaf"].append(rod((0, 0, 1.4), (0, 0, 2.45), 0.12, verts=16))
+for s_ in (-1, 1):
+    lf = sphere((s_ * 0.72, 0, 2.6), 0.75, scale=(1, 0.38, 0.55), rot=(0, -s_ * 0.45, 0))
+    g["Lime"].append(lf)
+    g["LeafDeep"].append(box((s_ * 0.62, -0.25, 2.55), (0.9, 0.06, 0.07), rot=(0, -s_ * 0.45, 0)))
+toy("sprout", g, rz=HW)
+
+# eye (HIDE UI): cartoon eye with navy outline, blue iris, glint
+g = {"Navy": [], "EyeWhite": [], "Iris": [], "Spark": []}
+g["Navy"].append(sphere((0, 0.15, 0), 1.0, scale=(1.75, 0.5, 1.25)))
+g["EyeWhite"].append(sphere((0, 0, 0), 1.0, scale=(1.55, 0.55, 1.05)))
+ir = cyl((0.05, -0.5, 0), 0.68, 0.16, rot=Y90, verts=64)
+mc.bevel(ir, 0.04, 2)
+g["Iris"].append(ir)
+g["Navy"].append(cyl((0.05, -0.57, 0), 0.34, 0.06, rot=Y90, verts=48))
+g["Spark"].append(sphere((0.3, -0.62, 0.28), 0.15, scale=(1, 0.5, 1)))
+for k in range(3):
+    a = math.radians(60 + k * 30)
+    g["Navy"].append(box((math.cos(a) * 1.3, 0.0, math.sin(a) * 1.05 + 0.15), (0.14, 0.14, 0.45), bev=0.05, rot=(0, -(a - math.pi / 2), 0)))
+toy("eye", g, 0.8)
+
+# lock: gold padlock with a chrome shackle
+g = {"Gold": [], "GoldShine": [], "Chrome": [], "Navy": []}
+g["Gold"].append(box((0, 0, 0), (2.4, 1.0, 1.9), bev=0.3))
+g["StarGold"] = [box((0, -0.12, 0), (2.0, 0.9, 1.5), bev=0.25)]
+g["Silver"] = [arc_tube(0.78, 0.22, 0, math.pi, z0=0.95)]
+for sx in (-1, 1):
+    g["Silver"].append(cyl((sx * 0.78, 0, 0.8), 0.22, 0.5, verts=32))
+g["Navy"].append(cyl((0, -0.6, 0.15), 0.24, 0.12, rot=Y90, verts=32))
+g["Navy"].append(box((0, -0.6, -0.2), (0.2, 0.12, 0.6), bev=0.04))
+toy("lock", g, 0.75)
+
+# crown + trophy
+g = {}
+crown(g, (0, 0, 0), 1.5)
+sparkle(g, 1.3, -1.2, 2.1, 0.3)
+g["Twinkle"] = g.pop("Spark")
+toy("crown", g)
+g = {"Gold": [], "GoldShine": [], "GoldDeep": [], "Wax": []}
+g["Gold"].append(cone((0, 0, 2.45), 0.32, 1.15, 1.5, verts=64))
+g["Gold"].append(sphere((0, 0, 1.75), 0.45, scale=(1, 1, 0.6)))
+g["GoldShine"].append(torus((0, 0, 3.2), 1.12, 0.12, seg=64, minor=12))
+g["GoldDeep"].append(cyl((0, 0, 3.2), 1.05, 0.06, verts=64))
+for sx in (-1, 1):
+    g["Gold"].append(arc_tube(0.42, 0.11, 0, 2 * math.pi, z0=0))
+    place([g["Gold"][-1]], 1.0, None, (sx * 1.05, 0, 2.55))
+g["Gold"].append(cyl((0, 0, 1.25), 0.18, 0.7, verts=24))
+g["Wax"].append(box((0, 0, 0.55), (1.6, 1.2, 0.8), bev=0.12))
+g["GoldShine"].append(box((0, -0.62, 0.55), (1.0, 0.06, 0.4), bev=0.03))
+g["GoldShine"].append(box((0, 0, 0.98), (1.1, 0.9, 0.15), bev=0.05))
+g["GoldShine"].append(bevslab(star_pts(5, 0.42, 0.2, 0, 2.5), -0.85, 0.2, 0.04))
+toy("trophy", g, rz=HW)
+
+# store_box: closed cardboard box with tape
+g = {"Card": [], "CardDeep": [], "Tape": []}
+g["Card"].append(box((0, 0, 0.95), (2.6, 2.2, 1.9), bev=0.1))
+g["CardDeep"].append(box((0, 0, 1.9), (2.62, 0.06, 0.04)))
+g["Tape"].append(box((0, 0, 1.9), (0.6, 2.24, 0.06)))
+g["Tape"].append(box((0, -1.1, 1.55), (0.6, 0.06, 0.75)))
+g["Tape"].append(box((0, 1.1, 1.55), (0.6, 0.06, 0.75)))
+for x in (-0.65, 0.65):
+    g["CardDeep"].append(box((x, -1.11, 0.5), (0.5, 0.03, 0.12)))
+toy("store_box", g)
+
+# sell: stacked cash bundles with a red price tag
+g = {"Cash": [], "CashDeep": [], "Cream": [], "Gold": []}
+bundle(g, 0, -0.55, 0, 0.05)
+bundle(g, 0.1, 0.55, 0, -0.08)
+bundle(g, 0.05, 0.0, 0.68, 0.25)
+sub = {"Accent": [], "Gold": [], "Navy": [], "ToyWhite": []}
+tag = [(-0.75, 0.0), (-0.25, 0.55), (1.05, 0.55), (1.05, -0.55), (-0.25, -0.55)]
+sub["Accent"].append(bevslab(tag, -0.12, 0.24, 0.07))
+sub["Gold"].append(torus((-0.3, -0.13, 0), 0.15, 0.05, rot=Y90, seg=32, minor=8))
+sub["Navy"].append(cyl((-0.3, -0.05, 0), 0.12, 0.3, rot=Y90, verts=24))
+sub["ToyWhite"].append(text3d("$", (0.45, -0.16, -0.02), 0.85, extrude=0.06))
+merge(g, sub, 1.25, DQ.slerp(Quaternion(), 0.2) @ Quaternion((0, 1, 0), 0.35), (0.9, -1.4, 1.2))
+toy("sell", g)
+
+# park: blue P road sign on a short post
+g = {"ToyWhite": [], "SignBlue": [], "Metal": []}
+g["ToyWhite"].append(box((0, 0, 2.2), (2.5, 0.26, 2.5), bev=0.22))
+g["SignBlue"].append(box((0, -0.06, 2.2), (2.1, 0.26, 2.1), bev=0.18))
+g["ToyWhite"].append(text3d("P", (0.04, -0.2, 2.2), 1.85, extrude=0.1))
+g["Metal"].append(cyl((0, 0.25, 0.5), 0.14, 1.4, verts=24))
+toy("park", g, 0.8)
+
+# garage: cute garage, cream walls, red roof, orange roller door
+g = {"Cream": [], "Accent": [], "DoorOrange": [], "CardDeep": [], "Navy": [], "Iris": [], "ToyWhite": []}
+g["Cream"].append(box((0, 0, 0.95), (2.8, 2.2, 1.9), bev=0.1))
+g["Cream"].append(mc.prism("gable", [(-1.4, 1.85), (1.4, 1.85), (0.0, 2.75)], -1.1, 2.2))
+sl = math.atan2(0.9, 1.4)
+L = math.hypot(1.4, 0.9) + 0.35
+for s_ in (-1, 1):
+    dd = Vector((0, s_ * math.cos(sl), -math.sin(sl)))
+    nn = Vector((0, s_ * math.sin(sl), math.cos(sl)))
+    c = Vector((0, s_ * 0.7, 1.85 + 0.45)) + nn * 0.12 + dd * 0.175
+    rf = box(tuple(c), (2.6, L, 0.26), bev=0.08, rot=(-s_ * sl, 0, 0))
+    g["Accent"].append(rf)
+place(g["Cream"][-1:] + g["Accent"], 1.0, Quaternion((0, 0, 1), math.pi / 2), (0, 0, 0))
+g["Navy"].append(box((0, -1.08, 0.78), (2.0, 0.1, 1.56), bev=0.03))
+g["DoorOrange"].append(box((0, -1.12, 0.74), (1.8, 0.1, 1.45), bev=0.04))
+for k in range(5):
+    g["CardDeep"].append(box((0, -1.18, 0.2 + k * 0.26), (1.8, 0.04, 0.06), bev=0.015))
+g["ToyWhite"].append(box((0, -1.19, 0.47), (0.5, 0.05, 0.1), bev=0.02))
+toy("garage", g)
+
+# car_toy: chunky red toy sports car
+g = {}
+sports_car(g, body="Accent", rim="Chrome", trim="Navy")
+toy("car_toy", g, rz=-0.25)
+roots["toy_car_toy"].scale = (1.0, 1.1, 1.25)
+
+# slot: parking bay with white lines and a big gold key standing in it
+g = {"Asphalt": [], "LineYellow": []}
+g["Asphalt"].append(box((0, 0, 0.15), (3.4, 3.6, 0.3), bev=0.1))
+for sx in (-1, 1):
+    g["LineYellow"].append(box((sx * 1.35, 0, 0.32), (0.32, 3.1, 0.06), bev=0.03))
+g["LineYellow"].append(box((0, 1.4, 0.32), (3.02, 0.32, 0.06), bev=0.03))
+sub = {"Gold": [], "GoldShine": [], "Iris": []}
+sub["Gold"].append(torus((0, 0, 2.45), 0.62, 0.24, rot=Y90, seg=64, minor=16))
+sub["Iris"].append(sphere((0, 0, 2.45), 0.26, scale=(1, 0.6, 1)))
+sub["Gold"].append(box((0, 0, 1.25), (0.34, 0.26, 1.9), bev=0.08))
+sub["GoldShine"].append(box((0.3, 0, 0.55), (0.34, 0.22, 0.24), bev=0.05))
+sub["GoldShine"].append(box((0.26, 0, 0.95), (0.26, 0.22, 0.2), bev=0.05))
+sub["GoldShine"].append(torus((0, 0, 1.95), 0.24, 0.06, seg=32, minor=8))
+merge(g, sub, 1.45, Quaternion((0, 0, 1), HW), (0, -0.1, 0.3))
+toy("slot", g)
+
 # scene: transparent background, key + rim + fill
 sc = bpy.context.scene
 sc.render.engine = "CYCLES"
@@ -1083,7 +1425,7 @@ for name, r in roots.items():
     cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
     co.location = co.location + right * (cx - co.location.dot(right)) + up * (cy - co.location.dot(up))
     cam.ortho_scale = max(max(xs) - min(xs), max(ys) - min(ys)) / 0.88
-    sc.render.resolution_x = sc.render.resolution_y = 512 if key == "coin" or key.startswith("donate_") else 256
+    sc.render.resolution_x = sc.render.resolution_y = 512 if key == "coin" or key.startswith(("donate_", "toy_")) else 256
     sc.render.filepath = os.path.join(OUT, key + ".png")
     bpy.ops.render.render(write_still=True)
 print("icons ok", sorted(ONLY) if ONLY else sorted(os.listdir(OUT)))
