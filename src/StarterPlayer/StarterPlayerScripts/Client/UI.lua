@@ -692,6 +692,9 @@ local function buildTrapCard()
 		hud.trapOdds[r] = new("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = rarityColor(r), BorderSizePixel = 0, LayoutOrder = i, Visible = false }, bar)
 	end
 	hud.trapChances = text(body, { Text = "", Font = BODY, TextSize = 13, TextColor3 = P.ink, RichText = true, Position = UDim2.fromOffset(10, 50), Size = UDim2.fromOffset(250, 18) })
+	-- up to 4 rarities on one line: shrink to fit the 250 px column instead of overflowing
+	hud.trapChances.TextScaled = true
+	new("UITextSizeConstraint", { MaxTextSize = 13, MinTextSize = 8 }, hud.trapChances)
 	hud.trapPity = text(body, { Text = "", Font = BODY, TextSize = 13, TextColor3 = P.orange, Position = UDim2.fromOffset(10, 68), Size = UDim2.fromOffset(250, 18) })
 	hud.trapUpgradeBtn = toy(body, { Name = "Upgrade", Text = "UPGRADE", Sub = "", SubSize = 15, TextSize = 19, Color = P.green, Size = UDim2.fromOffset(118, 76),
 		Position = UDim2.fromOffset(266, 6), Depth = 5, Radius = 14,
