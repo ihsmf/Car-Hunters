@@ -1050,55 +1050,32 @@ function UI.Confirm(title, body, okText, okColor, onOk, def)
 	end)
 end
 
+-- v27 GARAGE (Figma "garage_v27", docs/figma/garage_v27_*.png): header row (income + bays, PARK BEST, SLOT), MY CARS /
+-- STORAGE tabs (SELL COMMONS on the storage tab), a 2-column grid of car cards sorted by income, and a detail pop-up
+-- per car (UPGRADE, PARK / STORE, GEAR, SELL). Upgrades cost money only. Portrait phones (the 1180 px panel does not
+-- fit the scaled screen) get the stacked 374 px layout, scaled up to the screen width.
+-- The cards are rebuilt only when the car data changes (or the tab / layout does); money ticks only recolour the
+-- buttons and update prices and income figures (garageMoney).
 state.garageTab = "parked"
--- v25 simpler garage: one clear header line + PARK BEST / BUY SLOT, big PARKED / STORAGE tabs, SELL COMMONS on the
--- storage tab only. Rows are 100 px with a single main action (PARK or REMOVE) and UPGRADE with its price; tapping a
--- row (or "...") opens the car's detail card with GEAR, SELL and the stats. No small sub-labels anywhere.
-local function buildGarage()
-	local p = panelShell("garage", T("garage_title"), 940, 640, P.orange)
-	local c = p.content
-	panels.garageInfo = text(c, { Text = "", TextSize = 30, TextColor3 = P.ink, Outline = false, Position = UDim2.fromOffset(4, 0), Size = UDim2.new(1, -456, 0, 60), ZIndex = 22, RichText = true })
-	panels.autoBtn = toy(c, { Text = T("btn_autopark"), Color = P.green, Size = UDim2.fromOffset(200, 64), TextSize = 24, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -236, 0, -2), ZIndex = 23,
-		OnClick = function() actions.AutoPark() end })
-	panels.slotBtn = toy(c, { Text = "BUY SLOT", Color = P.blue, Size = UDim2.fromOffset(226, 64), TextSize = 22, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, -2), ZIndex = 23,
-		OnClick = function()
-			local st = store.State
-			if st.slots + 1 > (st.floors or 1) * 6 then
-				actions.BuyFloor(st.floors or 1)
-			else
-				actions.BuySlot(st.slots)
-			end
-		end })
-	-- tabs; the one bulk sell (Commons) sits on the right of the same row, storage tab only
-	local tabs = new("Frame", { Position = UDim2.fromOffset(0, 74), Size = UDim2.new(1, -260, 0, 62), BackgroundTransparency = 1, ZIndex = 22 }, c)
-	list(tabs, Enum.FillDirection.Horizontal, 12)
-	panels.garageTabs = {}
-	for i, tab in ipairs({ "parked", "storage" }) do
-		panels.garageTabs[tab] = toy(tabs, { Text = string.upper(tab), Color = P.grey, Size = UDim2.fromOffset(230, 60), TextSize = 26, LayoutOrder = i, ZIndex = 23, OnClick = function()
-			state.garageTab = tab
-			UI.Refresh()
-		end })
+local G = { cards = {} } -- the current garage widgets (rebuilt with the panel when the layout changes)
+local GARAGE_VIEWPORTS = 24 -- only the first cards get a 3D preview
+
+local function isCompact()
+	return (state.logical and state.logical.X or 1280) < 1200
+end
+-- the scale that fits a w x h phone pop-up on the (logical) screen
+local function fitScale(w, h)
+	local L = state.logical or Vector2.new(1280, 760)
+	return math.max(0.5, math.min(L.X * 0.96 / w, (L.Y - 28) / h))
+end
+
+local function findCar(st, uid)
+	for _, c in ipairs(st.cars) do
+		if c.uid == uid then
+			return c
+		end
 	end
-	panels.sellCommons = toy(c, { Text = "SELL COMMONS", Color = P.red, Size = UDim2.fromOffset(240, 60), TextSize = 22, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 74), ZIndex = 23,
-		OnClick = function()
-			local st = store.State
-			local uids, total = {}, 0
-			for _, car in ipairs(st.cars) do
-				local def = CarConfig.ById[car.typeId]
-				if not car.slot and def.rarity == "Common" and #uids < 100 then
-					table.insert(uids, car.uid)
-					total = total + CarConfig.SellPrice(def, car.level)
-				end
-			end
-			if #uids == 0 then
-				UI.Toast("No Common cars in storage", "warn")
-				return
-			end
-			UI.Confirm("SELL " .. #uids .. " CARS?", string.format("All Common cars in storage for <b>$%s</b>.\nParked cars are never sold.", Util.FormatNumber(total)), "SELL ALL", P.red, function()
-				actions.SellMany(uids)
-			end)
-		end })
-	panels.carList = scroller(c, UDim2.fromOffset(0, 146), UDim2.new(1, 0, 1, -146))
+	return nil
 end
 
 local function sortedCars(st)
@@ -1144,8 +1121,67 @@ local function upgradeInfo(def, c)
 	return ucost, store.Money >= ucost
 end
 
--- car detail card (GEAR / SELL / UPGRADE / PARK or REMOVE + stats); one at a time, updated in place by refreshGarage.
--- It sits under the gear chooser (ZIndex 70) and the confirm dialog (85), which open on top of it.
+local function money(n)
+	return "$" .. Util.FormatNumber(n)
+end
+
+local function confirmSell(c)
+	local cdef = c and CarConfig.ById[c.typeId]
+	if not cdef then
+		return
+	end
+	local price = CarConfig.SellPrice(cdef, c.level)
+	UI.Confirm("SELL THIS CAR?", string.format("<b>%s</b>  Lv %d\nfor <b>$%s</b>", cdef.name, c.level, Util.FormatNumber(price)), "SELL $" .. Util.FormatNumber(price), P.red, function()
+		actions.Sell(c.uid)
+	end, cdef)
+end
+
+local function upgradeCar(c)
+	local cdef = c and CarConfig.ById[c.typeId]
+	if not cdef then
+		return
+	end
+	if c.level >= cdef.maxLevel then
+		UI.Toast(T("n_maxLevel"), "warn")
+	else
+		actions.Upgrade(c.uid, c.level)
+	end
+end
+
+local function parkOrStore(c)
+	local st = store.State
+	if c.slot then
+		actions.Remove(c.uid)
+	elseif st then
+		actions.Place(c.uid, freeSlot(st))
+	end
+end
+
+-- the car stage: rarity soft fill + rarity outline, a white glow, the 3D car (optional), the rarity badge top-left;
+-- o: Position, Radius, Stroke, BadgeH, BadgeSize, Viewport, ZIndex
+local function previewBox(parent, def, w, h, o)
+	local z = o.ZIndex or 24
+	local rr = CarConfig.Rarities[def.rarity]
+	local f = new("Frame", { Name = "Preview", Position = o.Position, Size = UDim2.fromOffset(w, h), BackgroundColor3 = rr.soft or P.inset, BorderSizePixel = 0, ZIndex = z }, parent)
+	corner(f, o.Radius or 14)
+	stroke(f, rr.color, o.Stroke or 3)
+	local glow = new("Frame", { Name = "Glow", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.56), Size = UDim2.fromScale(0.9, 0.72), BackgroundColor3 = P.white,
+		BackgroundTransparency = 0.15, BorderSizePixel = 0, ZIndex = z }, f)
+	corner(glow, 999)
+	new("UIGradient", { Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.2), NumberSequenceKeypoint.new(1, 1) }) }, glow)
+	if o.Viewport then
+		carViewport(f, def, { Size = UDim2.fromScale(1, 1), ZIndex = z + 1 })
+	else
+		text(f, { Text = "🚗", Font = BODY, TextSize = math.floor(h * 0.4), Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, TextTransparency = 0.4, ZIndex = z + 1 })
+	end
+	local pad = o.BadgeH <= 22 and 3 or 5
+	badge(f, string.upper(T("rarity_" .. def.rarity)), o.BadgeH, o.BadgeSize, { Rarity = def.rarity, Position = UDim2.fromOffset(pad, pad), Pad = o.BadgeH <= 22 and 6 or 9, ZIndex = z + 2 })
+	return f
+end
+
+---------------------------------------------------------------- detail pop-up
+-- one at a time, updated in place by refreshGarage / money ticks / the gear countdown. It sits under the gear chooser
+-- (ZIndex 70) and the confirm dialog (85), which open on top of it.
 local detail
 local function closeDetail()
 	if detail then
@@ -1159,38 +1195,49 @@ local function updateDetail(st)
 	if not detail then
 		return
 	end
-	local c
-	for _, car in ipairs(st.cars) do
-		if car.uid == detail.uid then
-			c = car
-			break
-		end
-	end
+	local c = findCar(st, detail.uid)
 	if not c then
 		closeDetail() -- sold
 		return
 	end
+	local d = detail
 	local def = CarConfig.ById[c.typeId]
-	detail.car = c
-	local rc = lift(rarityColor(def.rarity), -0.3):ToHex()
-	local gearTag = UI.GearTag and UI.GearTag(c)
-	detail.stats.Text = string.format(
-		'RARITY  <font color="#%s">%s</font>\nLEVEL  %d / %d\nINCOME  <font color="#1E9E40">+$%s/s</font>\nSELL VALUE  $%s\nWHERE  %s\nGEAR  %s',
-		rc, string.upper(T("rarity_" .. def.rarity)), c.level, def.maxLevel, Util.FormatNumber(CarConfig.CarIncome(c, store.ServerNow())),
-		Util.FormatNumber(CarConfig.SellPrice(def, c.level)), c.slot and ("Bay " .. c.slot) or "Storage", gearTag or "none")
+	d.car = c
+	d.setStars(c.level)
+	d.lv.Text = "LV " .. c.level
+	d.earns.Text = "+" .. money(CarConfig.CarIncome(c, store.ServerNow())) .. "/s"
+	local worth = CarConfig.SellPrice(def, c.level)
+	d.worth.Text = money(worth)
+	local tag = UI.GearTag and UI.GearTag(c)
+	d.gearTile.Visible = tag ~= nil
+	if tag then
+		local mult, left = string.match(tag, "^(%S+)%s+(.+)$")
+		d.gearLab.Text = "GEAR " .. (mult or "")
+		d.gearVal.Text = (left or tag) .. (d.compact and "" or " LEFT")
+	end
+	if d.compact then
+		d.worthTile.Size = UDim2.fromOffset(tag and 160 or 330, 69)
+	end
 	local ucost, ok = upgradeInfo(def, c)
 	if ucost then
-		detail.upInfo.Text = string.format("Next level: $%s", Util.FormatNumber(ucost))
-		detail.upBtn.SetText(T("btn_upgrade"), nil)
-		detail.upBtn.SetColor(ok and P.blue or P.grey)
+		d.nextLab.Text = "NEXT STAR:"
+		d.nextVal.Text = money(ucost)
+		d.nextVal.Visible = true
+		d.upBtn.SetColor(ok and P.blue or P.grey)
+		d.upBtn.SetIcon("up")
+		d.upBtn.SetText(T("btn_upgrade"), money(ucost))
 	else
-		detail.upInfo.Text = "Max level reached"
-		detail.upBtn.SetText(T("btn_max"), nil)
-		detail.upBtn.SetColor(P.grey)
+		d.nextLab.Text = "ALL STARS - MAX LEVEL"
+		d.nextVal.Visible = false
+		d.upBtn.SetColor(P.gold)
+		d.upBtn.SetIcon("star")
+		d.upBtn.SetText("MAX LEVEL", nil)
 	end
-	detail.mainBtn.SetText(c.slot and T("btn_remove") or T("btn_place"), nil)
-	detail.mainBtn.SetColor(c.slot and P.orange or P.green)
-	detail.gearBtn.SetColor(gearTag and P.cyan or P.yellow)
+	d.mainBtn.SetColor(c.slot and P.orange or P.green)
+	d.mainBtn.SetIcon(c.slot and "store" or "park")
+	d.mainBtn.SetText(c.slot and "STORE" or T("btn_place"), nil)
+	d.gearBtn.SetColor(tag and P.cyan or P.yellow)
+	d.sellBtn.SetText(T("btn_sell"), (not d.compact) and money(worth) or nil)
 end
 
 local function openDetail(uid)
@@ -1199,61 +1246,108 @@ local function openDetail(uid)
 	if not st or state.cine then
 		return
 	end
-	local car
-	for _, c in ipairs(st.cars) do
-		if c.uid == uid then
-			car = c
-			break
-		end
-	end
+	local car = findCar(st, uid)
 	local def = car and CarConfig.ById[car.typeId]
 	if not def then
 		return
 	end
+	local ph = G.compact == true
+	local W, H = ph and 366 or 680, ph and 680 or 620
 	local dim = new("TextButton", { Name = "CarDetail", Text = "", AutoButtonColor = false, Size = UDim2.fromScale(1, 1), BackgroundColor3 = C(0, 0, 0), BackgroundTransparency = 0.45, ZIndex = 62 }, overlay)
-	local box, shell = dialogShell(dim, { Class = "TextButton", Size = UDim2.fromOffset(580, 540), ZIndex = 63, Color = rarityColor(def.rarity), HeadH = 60, Title = string.upper(def.name), TitleSize = 28 })
+	local host = dim
+	if ph then
+		host = new("Frame", { Name = "Fit", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(W, H), ZIndex = 62 }, dim)
+		new("UIScale", { Scale = fitScale(W, H) }, host)
+	end
+	local box, shell, head = dialogShell(host, { Class = "TextButton", Size = UDim2.fromOffset(W, H), ZIndex = 63, Color = rarityColor(def.rarity), HeadH = ph and 56 or 64,
+		Title = string.upper(def.name), TitleSize = ph and 24 or 32, Radius = ph and 24 or 26 })
+	if isPrism(def.rarity) and head then
+		local g = head:FindFirstChildOfClass("UIGradient")
+		if g then
+			g.Color, g.Rotation = PRISM, 0
+		end
+	end
 	local sc = new("UIScale", { Scale = 0.6 }, shell)
 	tween(sc, 0.25, { Scale = 1 }, Enum.EasingStyle.Back)
-	toy(box, { Text = "X", Color = P.red, Size = UDim2.fromOffset(56, 60), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 12, 0, -16), ZIndex = 67, OnClick = closeDetail })
-	local stage = card(box, { Position = UDim2.fromOffset(24, 76), Size = UDim2.fromOffset(250, 190), Radius = 18, ZIndex = 65 })
-	carViewport(stage, def, { Size = UDim2.fromScale(1, 1), ZIndex = 67 })
-	local stats = text(box, { Text = "", Font = BODY, TextSize = 19, TextColor3 = P.ink, RichText = true, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top,
-		LineHeight = 1.15, Position = UDim2.fromOffset(292, 78), Size = UDim2.fromOffset(268, 196), ZIndex = 66 })
-	local upInfo = text(box, { Text = "", Font = BODY, TextSize = 18, TextColor3 = P.muted, Position = UDim2.fromOffset(24, 300), Size = UDim2.new(1, -48, 0, 26),
-		TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 66 })
-	local btns = new("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -22), Size = UDim2.fromOffset(532, 160), BackgroundTransparency = 1, ZIndex = 66 }, box)
-	new("UIGridLayout", { CellSize = UDim2.fromOffset(260, 70), CellPadding = UDim2.fromOffset(12, 14), HorizontalAlignment = Enum.HorizontalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder }, btns)
-	local function cell(order)
-		return new("Frame", { BackgroundTransparency = 1, LayoutOrder = order, ZIndex = 66 }, btns)
+	htoy(box, { Name = "Close", Icon = "close", IconSize = ph and 29 or 32, Gap = 0, Color = P.red, Size = ph and UDim2.fromOffset(50, 60) or UDim2.fromOffset(56, 66),
+		AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, ph and 6 or 14, 0, ph and -14 or -16), ZIndex = 68, OnClick = closeDetail })
+	local d = { dim = dim, uid = uid, car = car, compact = ph }
+	-- a stat tile: white card, icon, small muted label, big value
+	local function tile(x, y, w, h, icon, label, vcol, vsize, bg)
+		local face, holder = card(box, { Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, h), Radius = 18, Shadow = 5, Color = bg, ZIndex = 65 })
+		local is = vsize > 28 and (h >= 72 and 44 or 40) or 34
+		uiIcon(face, icon, is, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 12, 0.5, 0), ZIndex = 67 })
+		local tx = 12 + is + (vsize > 28 and 12 or 8)
+		local lab = text(face, { Text = label, Font = BODY, TextSize = vsize > 28 and 15 or 13, TextColor3 = P.muted, Position = UDim2.fromOffset(tx, h / 2 - (vsize + 18) / 2),
+			Size = UDim2.new(1, -tx - 8, 0, 18), ZIndex = 67 })
+		local val = sink(text(face, { Text = "", TextSize = vsize, TextColor3 = vcol, Outline = false, Position = UDim2.fromOffset(tx, h / 2 - (vsize + 18) / 2 + 17),
+			Size = UDim2.new(1, -tx - 8, 0, vsize + 4), ZIndex = 67 }), vsize)
+		return holder, lab, val
 	end
-	local d = { dim = dim, uid = uid, car = car, stats = stats, upInfo = upInfo }
-	d.mainBtn = toy(cell(1), { Text = T("btn_place"), Color = P.green, Size = UDim2.fromOffset(260, 66), TextSize = 26, ZIndex = 67, OnClick = function()
-		local s = store.State
-		if d.car.slot then
-			actions.Remove(d.car.uid)
-		elseif s then
-			actions.Place(d.car.uid, freeSlot(s))
-		end
-	end })
-	d.upBtn = toy(cell(2), { Text = T("btn_upgrade"), Color = P.blue, Size = UDim2.fromOffset(260, 66), TextSize = 26, ZIndex = 67, OnClick = function()
-		local cdef = CarConfig.ById[d.car.typeId]
-		if cdef and d.car.level < cdef.maxLevel then
-			actions.Upgrade(d.car.uid, d.car.level)
-		end
-	end })
-	d.gearBtn = toy(cell(3), { Text = T("gears_btn"), Color = P.yellow, Size = UDim2.fromOffset(260, 66), TextSize = 26, ZIndex = 67, OnClick = function()
+	-- the NEXT STAR line (money only since v27)
+	local function nextLine(y, ls, vs)
+		local row = new("Frame", { Name = "NextStar", BackgroundTransparency = 1, Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, vs + 6), ZIndex = 66 }, box)
+		list(row, Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center)
+		d.nextLab = text(row, { Text = "", Font = BODY, TextSize = ls, TextColor3 = P.muted, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, vs + 6), LayoutOrder = 1, ZIndex = 66 })
+		d.nextVal = sink(text(row, { Text = "", TextSize = vs, TextColor3 = P.ink, Outline = false, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, vs + 6), LayoutOrder = 2, ZIndex = 66 }), vs)
+	end
+	local function onUpgrade()
+		upgradeCar(d.car)
+	end
+	local function onMain()
+		parkOrStore(d.car)
+	end
+	local function onGear()
 		if UI.OnGear then
 			UI.OnGear(d.car.uid) -- the gear chooser opens on top of this card
 		end
-	end })
-	toy(cell(4), { Text = T("btn_sell"), Color = P.red, Size = UDim2.fromOffset(260, 66), TextSize = 26, ZIndex = 67, OnClick = function()
-		local c = d.car
-		local cdef = CarConfig.ById[c.typeId]
-		local price = CarConfig.SellPrice(cdef, c.level)
-		UI.Confirm("SELL THIS CAR?", string.format("<b>%s</b>  Lv %d\nfor <b>$%s</b>", cdef.name, c.level, Util.FormatNumber(price)), "SELL $" .. Util.FormatNumber(price), P.red, function()
-			actions.Sell(c.uid)
-		end, cdef)
-	end })
+	end
+	local function onSell()
+		confirmSell(d.car)
+	end
+	if not ph then
+		previewBox(box, def, 296, 292, { Position = UDim2.fromOffset(22, 82), Radius = 18, Stroke = 4, BadgeH = 32, BadgeSize = 18, Viewport = true, ZIndex = 65 })
+		local stars
+		stars, d.setStars = starRow(box, 38, 2, { Position = UDim2.fromOffset(336, 84), ZIndex = 66 })
+		d.lv = sink(text(box, { Text = "", TextSize = 24, TextColor3 = P.muted, Outline = false, Position = UDim2.fromOffset(336 + stars.Size.X.Offset + 10, 84), Size = UDim2.fromOffset(110, 40), ZIndex = 66 }), 24)
+		local _, _, earns = tile(336, 132, 322, 72, "sell", "EARNS", P.money, 32)
+		d.earns = earns
+		d.worthTile, _, d.worth = tile(336, 216, 322, 72, "store", "WORTH", P.ink, 32)
+		d.gearTile, d.gearLab, d.gearVal = tile(336, 300, 322, 72, "gear", "GEAR", P.ink, 32, C(221, 249, 249))
+		nextLine(386, 19, 22)
+		local btns = new("Frame", { Name = "Buttons", BackgroundTransparency = 1, Position = UDim2.fromOffset(22, 424), Size = UDim2.fromOffset(634, 168), ZIndex = 66 }, box)
+		new("UIGridLayout", { CellSize = UDim2.fromOffset(311, 78), CellPadding = UDim2.fromOffset(12, 12), SortOrder = Enum.SortOrder.LayoutOrder }, btns)
+		local function btn(order, color, icon, label, onClick)
+			local cell = new("Frame", { BackgroundTransparency = 1, LayoutOrder = order, ZIndex = 66 }, btns)
+			return htoy(cell, { Color = color, Icon = icon, IconSize = 40, Text = label, TextSize = 28, ChipSize = 20, Gap = 10, Size = UDim2.fromOffset(311, 78), ZIndex = 67, OnClick = onClick })
+		end
+		d.upBtn = btn(1, P.blue, "up", T("btn_upgrade"), onUpgrade)
+		d.mainBtn = btn(2, P.green, "park", T("btn_place"), onMain)
+		d.gearBtn = btn(3, P.yellow, "gear", T("gears_btn"), onGear)
+		d.sellBtn = btn(4, P.red, "sell", T("btn_sell"), onSell)
+	else
+		previewBox(box, def, 330, 170, { Position = UDim2.fromOffset(14, 70), Radius = 16, Stroke = 4, BadgeH = 28, BadgeSize = 15, Viewport = true, ZIndex = 65 })
+		local srow = new("Frame", { Name = "Level", BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 252), Size = UDim2.new(1, 0, 0, 38), ZIndex = 66 }, box)
+		list(srow, Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center)
+		d.setStars = select(2, starRow(srow, 34, 2, { LayoutOrder = 1, ZIndex = 66 }))
+		d.lv = sink(text(srow, { Text = "", TextSize = 22, TextColor3 = P.muted, Outline = false, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 30), LayoutOrder = 2, ZIndex = 66 }), 22)
+		local _, _, earns = tile(14, 298, 330, 70, "sell", "EARNS", P.money, 30)
+		d.earns = earns
+		d.worthTile, _, d.worth = tile(14, 380, 160, 64, "store", "WORTH", P.ink, 24)
+		d.gearTile, d.gearLab, d.gearVal = tile(184, 380, 160, 64, "gear", "GEAR", P.ink, 24, C(221, 249, 249))
+		nextLine(456, 16, 19)
+		d.upBtn = htoy(box, { Color = P.blue, Icon = "up", IconSize = 38, Text = T("btn_upgrade"), TextSize = 28, ChipSize = 20, Gap = 10, Position = UDim2.fromOffset(14, 490),
+			Size = UDim2.fromOffset(330, 74), ZIndex = 67, OnClick = onUpgrade })
+		local row = new("Frame", { Name = "Buttons", BackgroundTransparency = 1, Position = UDim2.fromOffset(14, 576), Size = UDim2.fromOffset(330, 82), ZIndex = 66 }, box)
+		list(row, Enum.FillDirection.Horizontal, 10)
+		local function small(order, color, icon, label, onClick)
+			return htoy(row, { Color = color, Icon = icon, IconSize = 34, Text = label, TextSize = 18, Vertical = true, Gap = 2, Size = UDim2.fromOffset(103, 82), LayoutOrder = order,
+				ZIndex = 67, OnClick = onClick })
+		end
+		d.mainBtn = small(1, P.green, "park", T("btn_place"), onMain)
+		d.gearBtn = small(2, P.yellow, "gear", T("gears_btn"), onGear)
+		d.sellBtn = small(3, P.red, "sell", T("btn_sell"), onSell)
+	end
 	dim.Activated:Connect(closeDetail)
 	detail = d
 	UI.SetDialog(true)
@@ -1266,109 +1360,425 @@ local function openDetail(uid)
 	updateDetail(st)
 end
 
-local function refreshGarage()
-	local st = store.State
-	if not st or state.open ~= "garage" then
-		closeDetail()
+---------------------------------------------------------------- cards
+-- prices / colours / income of one card (money ticks)
+local function updateCard(e, now)
+	local c, def = e.car, e.def
+	e.income.Text = "+" .. money(CarConfig.CarIncome(c, now)) .. "/s"
+	if e.tab ~= "parked" then
 		return
 	end
-	local parked, stored = 0, 0
-	for _, c in ipairs(st.cars) do
-		if c.slot then
-			parked = parked + 1
+	local ucost, ok = upgradeInfo(def, c)
+	if ucost then
+		e.prim.SetColor(ok and P.blue or P.grey)
+		e.prim.SetIcon("up")
+		if G.compact then
+			e.prim.SetText(money(ucost), nil)
 		else
-			stored = stored + 1
+			e.prim.SetText(T("btn_upgrade"), money(ucost))
+		end
+	else
+		e.prim.SetColor(P.gold)
+		e.prim.SetIcon("star")
+		e.prim.SetText(G.compact and "MAX" or "MAX LEVEL", nil)
+	end
+end
+
+local function buildCard(c, i, tab, withVp)
+	local def = CarConfig.ById[c.typeId]
+	if not def then
+		return
+	end
+	local ph = G.compact
+	local bandH = ph and 8 or 10
+	local r = ph and 16 or 20
+	-- the face is the rarity band; a white body covers all but the top bandH px (plus a filler so the band keeps a
+	-- straight lower edge inside the rounded corners)
+	local body, _, face = card(G.grid, { Class = "TextButton", Radius = r, Shadow = 5, Accent = rarityColor(def.rarity), AccentTop = true, AccentSize = bandH, LayoutOrder = i, ZIndex = 23 })
+	if isPrism(def.rarity) then
+		face.BackgroundColor3 = P.white
+		new("UIGradient", { Name = "Prism", Color = PRISM }, face)
+	end
+	new("Frame", { Name = "Filler", BackgroundColor3 = P.card, BorderSizePixel = 0, Position = UDim2.fromOffset(3, bandH), Size = UDim2.new(1, -6, 0, r), ZIndex = 24 }, face)
+	body.ZIndex = 25 -- above the filler
+	face.Activated:Connect(function()
+		UI.Sfx("click")
+		openDetail(c.uid)
+	end)
+	local e = { car = c, def = def, tab = tab }
+	local z = 26
+	local prev, setStars
+	if not ph then
+		prev = previewBox(body, def, 220, 146, { Position = UDim2.fromOffset(12, 10), Radius = 14, Stroke = 3, BadgeH = 26, BadgeSize = 14, Viewport = withVp, ZIndex = z })
+		setStars = select(2, starRow(prev, 26, 2, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -4), ZIndex = z + 3 }))
+		text(body, { Text = def.name, TextSize = 26, NoFit = true, TextTruncate = Enum.TextTruncate.AtEnd, TextColor3 = P.ink, Outline = false, Position = UDim2.fromOffset(246, 8),
+			Size = UDim2.fromOffset(293, 32), ZIndex = z })
+		uiIcon(body, "sell", 36, { Position = UDim2.fromOffset(246, 44), ZIndex = z })
+		e.income = sink(text(body, { Text = "", TextSize = 36, TextColor3 = P.money, Outline = false, Position = UDim2.fromOffset(288, 42), Size = UDim2.fromOffset(251, 40), ZIndex = z }), 36)
+	else
+		prev = previewBox(body, def, 146, 100, { Position = UDim2.fromOffset(8, 6), Radius = 12, Stroke = 3, BadgeH = 20, BadgeSize = 11, Viewport = withVp, ZIndex = z })
+		setStars = select(2, starRow(prev, 14, 0, { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 3, 1, -3), ZIndex = z + 3 }))
+		text(body, { Text = def.name, TextSize = 17, NoFit = true, TextTruncate = Enum.TextTruncate.AtEnd, TextColor3 = P.ink, Outline = false, Position = UDim2.fromOffset(8, 110),
+			Size = UDim2.fromOffset(146, 22), ZIndex = z })
+		uiIcon(body, "sell", 24, { Position = UDim2.fromOffset(8, 136), ZIndex = z })
+		e.income = sink(text(body, { Text = "", TextSize = 22, TextColor3 = P.money, Outline = false, Position = UDim2.fromOffset(36, 134), Size = UDim2.fromOffset(118, 28), ZIndex = z }), 22)
+	end
+	-- the level as stars (drawn once: a level change rebuilds the list)
+	setStars(c.level)
+	-- gear chip while a gear runs (ticked every second by UI.TickGarageGears)
+	local tag = UI.GearTag and UI.GearTag(c)
+	if ph then
+		e.gearChip, e.gearLabel = badge(prev, tag or "", 20, 10, { Color = P.cyan, Icon = "gear", IconSize = 13, Pad = 5, AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -3, 1, -3), ZIndex = z + 3 })
+	else
+		e.gearChip, e.gearLabel = badge(prev, tag or "", 26, 13, { Color = P.cyan, Icon = "gear", IconSize = 18, Pad = 7, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -5, 0, 5), ZIndex = z + 3 })
+	end
+	e.gearChip.Visible = tag ~= nil
+	-- action row: primary (UPGRADE / PARK) + the square secondary (STORE / SELL)
+	local bx, by, bw, bh, sw = 246, 94, 219, 70, 64
+	if ph then
+		bx, by, bw, bh, sw = 8, 168, 84, 62, 56
+	end
+	local uid = c.uid
+	local function cur()
+		local ent = G.cards[uid]
+		return ent and ent.car or c
+	end
+	if tab == "parked" then
+		e.prim = htoy(body, { Name = "Upgrade", Color = P.blue, Icon = "up", IconSize = ph and 22 or 34, Text = ph and "" or T("btn_upgrade"), TextSize = ph and 17 or 20, ChipSize = 18,
+			Gap = ph and 3 or 5, Position = UDim2.fromOffset(bx, by), Size = UDim2.fromOffset(bw, bh), ZIndex = z, OnClick = function() upgradeCar(cur()) end })
+		htoy(body, { Name = "Store", Color = P.orange, Icon = "store", IconSize = ph and 36 or 46, Gap = 0, Position = UDim2.fromOffset(bx + bw + (ph and 6 or 10), by), Size = UDim2.fromOffset(sw, bh),
+			ZIndex = z, OnClick = function() actions.Remove(uid) end })
+	else
+		e.prim = htoy(body, { Name = "Park", Color = P.green, Icon = "park", IconSize = ph and 22 or 34, Text = T("btn_place"), TextSize = ph and 17 or 26, Gap = 4,
+			Position = UDim2.fromOffset(bx, by), Size = UDim2.fromOffset(bw, bh), ZIndex = z, OnClick = function()
+				local st = store.State
+				if st then
+					actions.Place(uid, freeSlot(st))
+				end
+			end })
+		htoy(body, { Name = "Sell", Color = P.red, Icon = "sell", IconSize = ph and 36 or 46, Gap = 0, Position = UDim2.fromOffset(bx + bw + (ph and 6 or 10), by), Size = UDim2.fromOffset(sw, bh),
+			ZIndex = z, OnClick = function() confirmSell(cur()) end })
+	end
+	G.cards[uid] = e
+	return e
+end
+
+---------------------------------------------------------------- panel
+local refreshGarage
+
+local function buyBay()
+	local st = store.State
+	if not st then
+		return
+	end
+	if not EconomyConfig.SlotCosts[st.slots + 1] then
+		UI.Toast("All parking bays are bought!", "warn")
+	elseif st.slots + 1 > (st.floors or 1) * 6 then
+		actions.BuyFloor(st.floors or 1)
+	else
+		actions.BuySlot(st.slots)
+	end
+end
+
+local function sellCommons()
+	local st = store.State
+	if not st then
+		return
+	end
+	local uids, total = {}, 0
+	for _, car in ipairs(st.cars) do
+		local def = CarConfig.ById[car.typeId]
+		if def and not car.slot and def.rarity == "Common" and #uids < 100 then
+			table.insert(uids, car.uid)
+			total = total + CarConfig.SellPrice(def, car.level)
 		end
 	end
-	panels.garageInfo.Text = string.format('<font color="#1E9E40">+$%s/s</font>  ·  Bays %d/%d  ·  Cars %d', Util.FormatNumber(store.Income), parked, st.slots, #st.cars)
+	if #uids == 0 then
+		UI.Toast("No Common cars in storage", "warn")
+		return
+	end
+	UI.Confirm("SELL " .. #uids .. " CARS?", string.format("All Common cars in storage for <b>$%s</b>.\nParked cars are never sold.", Util.FormatNumber(total)), "SELL ALL", P.red, function()
+		actions.SellMany(uids)
+	end)
+end
+
+-- the empty-state GO THROW!: there is no throw menu any more, the garage closes and the player is sent to the platform
+local function goThrow()
+	UI.TogglePanel(nil)
+	if store.BankedTotal() > 0 then
+		UI.Toast("Press THROW at your platform: all your parts go in, one car comes out", "info")
+	else
+		UI.Toast(T("n_noPart"), "warn")
+	end
+end
+
+local function buildGarage()
+	local ph = isCompact()
+	G = { cards = {}, compact = ph }
+	local W, H = ph and 374 or 1180, ph and 786 or 680
+	local p = panelShell("garage", T("btn_garage"), W, H, P.orange, ph and {
+		HeadH = 60, TitleSize = 30, TitleX = 20, Radius = 24, CloseIcon = true, CloseW = 52, CloseH = 62, CloseX = 4, CloseY = -14,
+		PadX = 10, PadTop = 12, PadBottom = 12, Fit = fitScale(W, H),
+	} or { CloseIcon = true })
+	local c = p.content
+	local cw = W - (ph and 20 or 44)
+	local ch = H - (ph and 84 or 104)
+	G.cw, G.ch = cw, ch
+
+	-- income card: coin + income per second, bays chip on the right
+	local incH = ph and 64 or 80
+	local inc = card(c, { Name = "Income", Size = UDim2.fromOffset(ph and cw or cw - 270 - 250 - 28, incH), Radius = 18, Shadow = 5, ZIndex = 23 })
+	uiIcon(inc, "sell", ph and 42 or 58, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, ph and 10 or 16, 0.5, 0), ZIndex = 24 })
+	local bays = inset(c, { Name = "Bays", AutomaticSize = Enum.AutomaticSize.X, AnchorPoint = Vector2.new(1, 0.5), Size = UDim2.fromOffset(0, ph and 40 or 54), Radius = ph and 12 or 14, ZIndex = 24 })
+	bays.Parent = inc
+	bays.Position = UDim2.new(1, ph and -8 or -12, 0.5, 0)
+	new("UIPadding", { PaddingLeft = UDim.new(0, ph and 6 or 10), PaddingRight = UDim.new(0, ph and 9 or 14) }, bays)
+	list(bays, Enum.FillDirection.Horizontal, ph and 5 or 8, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
+	uiIcon(bays, "park", ph and 28 or 40, { LayoutOrder = 1, ZIndex = 25 })
+	G.bays = sink(text(bays, { Text = "", TextSize = ph and 22 or 32, TextColor3 = P.ink, Outline = false, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, ph and 30 or 40),
+		LayoutOrder = 2, ZIndex = 25 }), ph and 22 or 32)
+	local ix = ph and 58 or 86
+	G.income = sink(text(inc, { Text = "", TextSize = ph and 34 or 52, TextColor3 = P.money, Outline = false, Position = UDim2.fromOffset(ix, 0), Size = UDim2.new(1, -ix - (ph and 100 or 150), 1, 0),
+		ZIndex = 24 }), ph and 34 or 52)
+
+	-- PARK BEST + SLOT
+	local rowY = ph and 76 or 0
+	local bw1, bw2, bh = 270, 250, 86
+	local x1, x2 = cw - 250 - 14 - 270, cw - 250
+	if ph then
+		bw1 = (cw - 10) / 2
+		bw2, bh, x1, x2 = bw1, 66, 0, bw1 + 10
+	end
+	G.autoBtn = htoy(c, { Name = "ParkBest", Color = P.green, Icon = "wand", IconSize = ph and 32 or 46, Text = T("btn_autopark"), TextSize = ph and 20 or 30, Gap = ph and 6 or 10,
+		Position = UDim2.fromOffset(x1, rowY), Size = UDim2.fromOffset(bw1, bh), ZIndex = 23, OnClick = function()
+			local st = store.State
+			if st and #st.cars == 0 then
+				UI.Toast("No cars yet - throw parts on your platform first", "warn")
+			else
+				actions.AutoPark()
+			end
+		end })
+	G.slotBtn = htoy(c, { Name = "Slot", Color = P.blue, Icon = "plus", IconSize = ph and 26 or 36, Text = "SLOT", TextSize = ph and 20 or 28, ChipSize = ph and 16 or 24, Gap = ph and 6 or 8,
+		Position = UDim2.fromOffset(x2, rowY), Size = UDim2.fromOffset(bw2, bh), ZIndex = 23, OnClick = buyBay })
+	panels.autoBtn, panels.slotBtn = G.autoBtn, G.slotBtn -- (older references)
+
+	-- tabs (+ SELL COMMONS: storage tab only; on the right on desktop, its own row on phones)
+	local tabY = ph and 148 or 94
+	local tw, th = ph and (cw - 10) / 2 or 270, ph and 62 or 68
+	G.tabs = {}
+	for i, tab in ipairs({ "parked", "storage" }) do
+		G.tabs[tab] = htoy(c, { Name = tab == "parked" and "TabMyCars" or "TabStorage", Color = P.orange, Icon = tab == "parked" and "park" or "store", IconSize = ph and 26 or 34,
+			Text = tab == "parked" and "MY CARS" or "STORAGE", TextSize = ph and 18 or 26, ChipSize = ph and 15 or 20, Bubble = true, Gap = ph and 6 or 10,
+			Position = UDim2.fromOffset((i - 1) * (tw + (ph and 10 or 12)), tabY), Size = UDim2.fromOffset(tw, th), ZIndex = 23, OnClick = function()
+				if state.garageTab ~= tab then
+					state.garageTab = tab
+					refreshGarage()
+				end
+			end })
+	end
+	panels.garageTabs = G.tabs
+	G.sellCommons = htoy(c, { Name = "SellCommons", Color = P.red, Icon = "sell", IconSize = ph and 32 or 36, Text = "SELL COMMONS", TextSize = ph and 22 or 24, ChipSize = ph and 15 or 20,
+		Bubble = true, Gap = 8, Position = ph and UDim2.fromOffset(0, 216) or UDim2.fromOffset(cw - 300, tabY), Size = UDim2.fromOffset(ph and cw or 300, th), ZIndex = 23,
+		OnClick = sellCommons })
+	panels.sellCommons = G.sellCommons
+
+	-- the card grid
+	G.gridY = ph and 216 or 170
+	local grid = new("ScrollingFrame", { Name = "Cars", BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromOffset(0, G.gridY), Size = UDim2.fromOffset(cw, ch - G.gridY),
+		ScrollBarThickness = ph and 6 or 8, ScrollBarImageColor3 = P.ink, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y,
+		ZIndex = 22 }, c)
+	new("UIGridLayout", { CellSize = UDim2.fromOffset(ph and 162 or 553, (ph and 252 or 184) + 5), CellPadding = UDim2.fromOffset(ph and 10 or 16, ph and 9 or 13),
+		SortOrder = Enum.SortOrder.LayoutOrder }, grid)
+	new("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 10), PaddingLeft = UDim.new(0, ph and 1 or 2) }, grid)
+	G.grid = grid
+	panels.carList = grid
+
+	-- empty state: bay art + line + sub line (+ GO THROW! when there is no car at all)
+	local empty = new("Frame", { Name = "Empty", BackgroundTransparency = 1, Position = UDim2.fromOffset(0, G.gridY), Size = UDim2.fromOffset(cw, ch - G.gridY), Visible = false, ZIndex = 22 }, c)
+	new("UIPadding", { PaddingTop = UDim.new(0, ph and 24 or 6) }, empty)
+	list(empty, Enum.FillDirection.Vertical, ph and 12 or 14, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Top)
+	local aw, ah = ph and 300 or 420, ph and 107 or 150
+	local art = new("ImageLabel", { Name = "Art", BackgroundTransparency = 1, Size = UDim2.fromOffset(aw, ah), Image = Icons.Get("ui_empty_bay") or "", ScaleType = Enum.ScaleType.Fit,
+		LayoutOrder = 1, ZIndex = 23 }, empty)
+	if art.Image == "" then -- not uploaded: a plain recessed bay
+		inset(art, { Position = UDim2.fromScale(150 / 420, 4 / 150), Size = UDim2.fromScale(250 / 420, 140 / 150), Radius = 22, Stroke = 4, ZIndex = 23 })
+	end
+	local qs = ph and 46 or 64
+	text(art, { Text = "?", TextSize = qs, NoFit = true, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(275 / 420, 0.42), Size = UDim2.fromOffset(qs, qs + 8),
+		TextXAlignment = Enum.TextXAlignment.Center, Outline = ph and 4 or 5, ZIndex = 25 })
+	G.emptyTitle = sink(text(empty, { Text = "", TextSize = ph and 30 or 38, TextColor3 = P.ink, Outline = false, TextWrapped = true, Size = UDim2.new(1, -12, 0, ph and 70 or 46),
+		TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 2, ZIndex = 23 }), ph and 30 or 38)
+	G.emptySub = text(empty, { Text = "", Font = BODY, TextSize = ph and 18 or 22, TextColor3 = P.muted, TextWrapped = true, Size = UDim2.new(1, -12, 0, ph and 46 or 28),
+		TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 3, ZIndex = 23 })
+	local goHolder = new("Frame", { Name = "Go", BackgroundTransparency = 1, Size = UDim2.fromOffset(ph and 280 or 330, ph and 82 or 88), LayoutOrder = 4, ZIndex = 23 }, empty)
+	htoy(goHolder, { Name = "GoThrow", Color = P.yellow, Icon = "nut", IconSize = ph and 40 or 44, Text = "GO THROW!", TextSize = ph and 28 or 32, Gap = 10, Position = UDim2.fromOffset(0, 4),
+		Size = UDim2.fromOffset(ph and 280 or 330, ph and 78 or 84), ZIndex = 24, OnClick = goThrow })
+	G.goThrow = goHolder
+	G.empty = empty
+end
+
+-- drops the cards (and their 3D previews); the next refresh builds them again
+local function clearCards()
+	if G.grid then
+		clear(G.grid)
+	end
+	G.cards = {}
+	G.sig = nil
+end
+
+-- money ticks: income figures, button colours and prices (no rebuild)
+local function garageMoney()
+	local st = store.State
+	if not st or state.open ~= "garage" or not G.grid then
+		return
+	end
+	G.income.Text = "+" .. money(store.Income) .. "/s"
 	local cost = EconomyConfig.SlotCosts[st.slots + 1]
 	local floors = st.floors or 1
 	if cost and st.slots + 1 > floors * 6 then
 		local fc = EconomyConfig.FloorCosts[floors + 1]
-		panels.slotBtn.SetText("LEVEL " .. (floors + 1) .. "  $" .. Util.FormatNumber(fc), nil)
-		panels.slotBtn.SetColor(store.Money >= fc and P.orange or P.grey)
+		G.slotBtn.SetColor(fc and store.Money >= fc and P.orange or P.grey)
+		G.slotBtn.SetText("LEVEL " .. (floors + 1), fc and money(fc) or nil)
 	elseif cost then
-		panels.slotBtn.SetText("BUY SLOT  $" .. Util.FormatNumber(cost), nil)
-		panels.slotBtn.SetColor(store.Money >= cost and P.blue or P.grey)
+		G.slotBtn.SetColor(store.Money >= cost and P.blue or P.grey)
+		G.slotBtn.SetText("SLOT", money(cost))
 	else
-		panels.slotBtn.SetText("SLOTS " .. T("btn_max"), nil)
-		panels.slotBtn.SetColor(P.grey)
+		G.slotBtn.SetColor(P.grey)
+		G.slotBtn.SetText("SLOT", T("btn_max"))
+	end
+	local now = store.ServerNow()
+	for _, e in pairs(G.cards) do
+		updateCard(e, now)
+	end
+	updateDetail(st)
+end
+
+refreshGarage = function()
+	local st = store.State
+	if not st or state.open ~= "garage" or not G.grid then
+		closeDetail()
+		if G.sig then
+			clearCards() -- frees the 3D previews while the panel is closed
+		end
+		G.sigTab = nil
+		return
+	end
+	local ph = G.compact
+	local parked, stored, commons = 0, 0, 0
+	for _, car in ipairs(st.cars) do
+		if car.slot then
+			parked = parked + 1
+		else
+			stored = stored + 1
+			local def = CarConfig.ById[car.typeId]
+			if def and def.rarity == "Common" then
+				commons = commons + 1
+			end
+		end
 	end
 	local tab = state.garageTab
-	panels.garageTabs.parked.SetText(string.format("PARKED %d", parked), nil)
-	panels.garageTabs.storage.SetText(string.format("STORAGE %d", stored), nil)
-	panels.garageTabs.parked.SetColor(tab == "parked" and P.orange or P.grey)
-	panels.garageTabs.storage.SetColor(tab == "storage" and P.orange or P.grey)
-	panels.sellCommons.holder.Visible = tab == "storage"
-	updateDetail(st)
-	clear(panels.carList)
-	panels.gearBtns = {}
+	G.bays.Text = string.format("%d/%d", parked, st.slots)
+	G.autoBtn.SetColor(#st.cars > 0 and P.green or P.grey)
+	G.tabs.parked.SetText(nil, tostring(parked))
+	G.tabs.storage.SetText(nil, tostring(stored))
+	G.tabs.parked.SetFlat(tab ~= "parked")
+	G.tabs.storage.SetFlat(tab ~= "storage")
+	G.sellCommons.holder.Visible = tab == "storage" and #st.cars > 0
+	G.sellCommons.SetText(nil, tostring(commons))
+	G.sellCommons.SetColor(commons > 0 and P.red or P.grey)
+	if ph then
+		-- phones: SELL COMMONS takes its own row above the grid
+		local y = G.sellCommons.holder.Visible and 284 or 216
+		G.grid.Position = UDim2.fromOffset(0, y)
+		G.grid.Size = UDim2.fromOffset(G.cw, G.ch - y)
+		G.empty.Position = G.grid.Position
+		G.empty.Size = G.grid.Size
+	end
 	local cars = {}
 	for _, car in ipairs(sortedCars(st)) do
-		if (tab == "parked") == (car.slot ~= nil) then
+		if (tab == "parked") == (car.slot ~= nil) and CarConfig.ById[car.typeId] then
 			table.insert(cars, car)
 		end
 	end
+	-- rebuild only when what the cards show changed
+	local sig = { tab }
+	for _, car in ipairs(cars) do
+		local g = type(car.gear) == "table" and car.gear or nil
+		local active = UI.GearTag and UI.GearTag(car) ~= nil
+		table.insert(sig, string.format("%s:%s:%s:%s:%s:%s", tostring(car.uid), tostring(car.typeId), tostring(car.level), tostring(car.slot),
+			g and tostring(g.id) .. "/" .. tostring(g.exp) or "-", active and "g" or ""))
+	end
+	sig = table.concat(sig, "|")
+	if sig ~= G.sig then
+		clearCards()
+		G.sig = sig
+		for i, car in ipairs(cars) do
+			buildCard(car, i, tab, i <= GARAGE_VIEWPORTS)
+		end
+		if G.sigTab ~= tab then
+			G.grid.CanvasPosition = Vector2.zero -- a new tab starts at the top (an upgrade keeps the scroll)
+			G.sigTab = tab
+		end
+	else
+		-- same cards: point them at this push's car tables (gear countdowns read them)
+		for _, car in ipairs(cars) do
+			local e = G.cards[car.uid]
+			if e then
+				e.car = car
+			end
+		end
+	end
+	G.grid.Visible = #cars > 0
+	G.empty.Visible = #cars == 0
 	if #cars == 0 then
-		local msg = #st.cars == 0 and T("garage_empty") or (tab == "parked" and "No cars parked. Open STORAGE and press PARK." or "Storage is empty. Cars you REMOVE from the garage wait here.")
-		text(panels.carList, { Text = msg, Font = BODY, TextSize = 20, TextColor3 = P.muted, TextWrapped = true, Size = UDim2.new(1, 0, 0, 60), ZIndex = 23 })
-		return
-	end
-	local now = store.ServerNow()
-	for i, c in ipairs(cars) do
-		local def = CarConfig.ById[c.typeId]
-		local rc = rarityColor(def.rarity)
-		-- the whole row is a button: a tap opens the detail card (the toy buttons on it take their own taps)
-		local row, _, face = card(panels.carList, { Class = "TextButton", Size = UDim2.new(1, 0, 0, 100), Accent = rc, Radius = 18, LayoutOrder = i, ZIndex = 23 })
-		face.Activated:Connect(function()
-			UI.Sfx("click")
-			openDetail(c.uid)
-		end)
-		if i <= 24 then
-			carViewport(row, def, { Position = UDim2.fromOffset(8, 6), Size = UDim2.fromOffset(136, 88), ZIndex = 24 })
-		end
-		text(row, { Text = def.name, TextSize = 24, TextColor3 = P.ink, Outline = false, TextTruncate = Enum.TextTruncate.AtEnd, Position = UDim2.fromOffset(154, 6), Size = UDim2.fromOffset(300, 30), ZIndex = 24 })
-		local chips = new("Frame", { Position = UDim2.fromOffset(154, 39), Size = UDim2.fromOffset(300, 28), BackgroundTransparency = 1, ZIndex = 24 }, row)
-		list(chips, Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
-		pill(chips, string.upper(T("rarity_" .. def.rarity)), lift(rc, -0.15), { H = 26, TextSize = 17, LayoutOrder = 1 })
-		pill(chips, "Lv " .. c.level, P.blue, { H = 26, TextSize = 17, LayoutOrder = 2 })
-		-- v24 gears: a small "x2 4:12" chip while a gear runs (ticked every second by UI.TickGarageGears)
-		local gearTag = UI.GearTag and UI.GearTag(c)
-		local gearChip, gearLabel = pill(chips, gearTag or "", P.cyan, { H = 26, TextSize = 17, LayoutOrder = 3 })
-		gearChip.Visible = gearTag ~= nil
-		panels.gearBtns[c.uid] = { car = c, chip = gearChip, label = gearLabel }
-		text(row, { Text = "+$" .. Util.FormatNumber(CarConfig.CarIncome(c, now)) .. "/s", Font = BODY, TextSize = 20, TextColor3 = C(30, 158, 64), Position = UDim2.fromOffset(154, 70),
-			Size = UDim2.fromOffset(300, 26), ZIndex = 24 })
-		local btns = new("Frame", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(420, 70), BackgroundTransparency = 1, ZIndex = 24 }, row)
-		list(btns, Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center)
-		if c.slot then
-			toy(btns, { Text = T("btn_remove"), Color = P.orange, Size = UDim2.fromOffset(120, 64), TextSize = 20, LayoutOrder = 1, ZIndex = 25, OnClick = function() actions.Remove(c.uid) end })
+		if #st.cars == 0 then
+			G.emptyTitle.Text = "Throw parts to catch your first car!"
+			G.emptySub.Text = "Grab parts in the city, then throw them on your trap."
+		elseif tab == "storage" then
+			G.emptyTitle.Text = "All your cars are parked!"
+			G.emptySub.Text = "Cars you STORE wait here."
 		else
-			toy(btns, { Text = T("btn_place"), Color = P.green, Size = UDim2.fromOffset(120, 64), TextSize = 22, LayoutOrder = 1, ZIndex = 25, OnClick = function() actions.Place(c.uid, freeSlot(st)) end })
+			G.emptyTitle.Text = "No cars parked yet!"
+			G.emptySub.Text = "Open STORAGE and press PARK."
 		end
-		local ucost, ok = upgradeInfo(def, c)
-		if ucost then
-			toy(btns, { Text = T("btn_upgrade") .. "  $" .. Util.FormatNumber(ucost), Color = ok and P.blue or P.grey, Size = UDim2.fromOffset(212, 64), TextSize = 18, LayoutOrder = 2, ZIndex = 25,
-				OnClick = function() actions.Upgrade(c.uid, c.level) end })
-		else
-			toy(btns, { Text = T("btn_max"), Color = P.grey, Size = UDim2.fromOffset(212, 64), TextSize = 22, LayoutOrder = 2, ZIndex = 25 })
-		end
-		toy(btns, { Name = "More", Text = "...", Color = P.yellow, Size = UDim2.fromOffset(64, 64), TextSize = 26, LayoutOrder = 3, ZIndex = 25, OnClick = function() openDetail(c.uid) end })
+		G.goThrow.Visible = #st.cars == 0
 	end
+	garageMoney()
 end
 
 -- v24: the gear chips' countdowns, every second while the garage is open (no list rebuild)
 function UI.TickGarageGears()
-	if state.open ~= "garage" or not panels.gearBtns then
+	if state.open ~= "garage" then
 		return
 	end
-	for _, e in pairs(panels.gearBtns) do
-		local tag = UI.GearTag and UI.GearTag(e.car)
-		e.chip.Visible = tag ~= nil
-		e.label.Text = tag or ""
+	for _, e in pairs(G.cards) do
+		if e.gearChip then
+			local tag = UI.GearTag and UI.GearTag(e.car)
+			e.gearChip.Visible = tag ~= nil
+			e.gearLabel.Text = tag or ""
+		end
 	end
 	if detail and store.State then
 		updateDetail(store.State)
+	end
+end
+
+-- the screen changed size: phones switch between the desktop and the stacked layout, the phone panel re-fits
+local function garageRelayout()
+	local p = panels.garage
+	if not p then
+		return
+	end
+	if isCompact() ~= G.compact then
+		local wasOpen = state.open == "garage"
+		closeDetail()
+		p.root:Destroy()
+		panels.garage = nil
+		buildGarage()
+		panels.garage.root.Visible = wasOpen
+		refreshGarage()
+	elseif p.fit then
+		p.fit.Scale = fitScale(374, 786)
 	end
 end
 
@@ -2111,6 +2521,9 @@ function UI.Init(storeModule, actionTable)
 		uiScale.Scale, ovScale.Scale = s, s
 		root.Size = UDim2.fromScale(1 / s, 1 / s)
 		overlay.Size = UDim2.fromScale(1 / s, 1 / s)
+		-- the logical screen (what the panels are laid out in); the garage picks its desktop / phone layout from it
+		state.logical = Vector2.new(vp.X / s, vp.Y / s)
+		garageRelayout()
 	end
 	rescale()
 	if Workspace.CurrentCamera then
@@ -2173,6 +2586,7 @@ function UI.Init(storeModule, actionTable)
 		end
 		lastMoney = store.Money
 		refreshHud()
+		garageMoney() -- open garage: prices / button colours only
 	end)
 	UI.Refresh()
 end
