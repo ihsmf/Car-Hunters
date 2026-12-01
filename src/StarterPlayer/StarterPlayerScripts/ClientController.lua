@@ -25,7 +25,6 @@ local GaragePrompts = require(Client:WaitForChild("GaragePrompts"))
 local GearFx = require(Client:WaitForChild("GearFx"))
 local ZoneFx = require(Client:WaitForChild("ZoneFx"))
 local BossFx = require(Client:WaitForChild("BossFx"))
-local BatchReveal = require(Client:WaitForChild("BatchReveal"))
 local Settings = require(Client:WaitForChild("Settings"))
 local Backpack = require(Client:WaitForChild("Backpack"))
 local IntroFx = require(Client:WaitForChild("IntroFx"))
@@ -44,8 +43,40 @@ player.CameraMaxZoomDistance = 45
 player.CameraMinZoomDistance = 6
 Strings.SetLocale(player.LocaleId)
 
+-- v27 one-button THROW: the screen fades to black at once and the void cinematic (TrapFx) picks up from the black
+-- frame. The hold (one UI.SetCinematic count) ends when TrapFx takes over, when the server refuses the throw (its
+-- notify), when the player is wrecked, or after 3 s without an answer
+local throwHold -- token of the running hold, nil when none
+local THROW_REFUSED = { trapBusy = true, tooFar = true, noPart = true, noBase = true }
+local function releaseThrowHold(fadeBack)
+	if not throwHold then
+		return
+	end
+	throwHold = nil
+	if fadeBack then
+		CineFx.Darken(0, 0.3)
+		CineFx.Letterbox(false, 0.3)
+	end
+	UI.SetCinematic(false)
+end
+
 local actions = {
-	ThrowBatch = function(counts, merge, cars) Net.Get("ThrowBatch"):FireServer(counts, merge, cars) end,
+	Throw = function()
+		if throwHold or TrapFx.IsBusy() or UI.IsCinematic() then
+			return
+		end
+		local token = {}
+		throwHold = token
+		UI.SetCinematic(true)
+		CineFx.Letterbox(true, 0.3)
+		CineFx.Darken(1, 0.3)
+		Net.Get("Throw"):FireServer()
+		task.delay(3, function()
+			if throwHold == token then
+				releaseThrowHold(true)
+			end
+		end)
+	end,
 	Place = function(uid, slot) Net.Get("PlaceCar"):FireServer(uid, slot) end,
 	Remove = function(uid) Net.Get("RemoveCar"):FireServer(uid) end,
 	Upgrade = function(uid, level) Net.Get("UpgradeCar"):FireServer(uid, level) end,
@@ -91,7 +122,6 @@ end)
 UIExtra.Init(UI)
 ZoneFx.Start()
 BossFx.Start(UI, CineFx)
-BatchReveal.Start(UI, CineFx, TrapFx)
 Checkpoint.Start(UI, CineFx)
 Tutorial.Start(UI, CineFx, Guidance)
 Rewards.Start(UI)
@@ -120,6 +150,9 @@ Net.Get("Notify").OnClientEvent:Connect(function(payload)
 	if payload and (payload.key == "lost" or payload.key == "picked" or payload.key == "banked2" or payload.key == "banked") then
 		return -- shown by the WRECKED screen
 	end
+	if payload and THROW_REFUSED[payload.key] then
+		releaseThrowHold(true) -- the throw was refused: fade back in
+	end
 	UI.Notify(payload)
 end)
 local deathHeld = false
@@ -130,13 +163,16 @@ Net.Get("HitFx").OnClientEvent:Connect(function(dir, kind)
 	end
 	local lost = Store.State and Util.CopyTable(Store.State.carried) or {}
 	TrapFx.Abort()
-	BatchReveal.Close()
 	UI.CloseOverlays() -- first: a live trade marks itself to reopen, so closing its panel does not cancel it
 	UI.TogglePanel(nil)
 	UI.HideReveal()
 	if not deathHeld then -- the WRECKED screen hides the HUD like any cinematic; released on respawn
 		deathHeld = true
 		UI.SetCinematic(true)
+	end
+	if throwHold then
+		CineFx.Darken(0, 0.2) -- the THROW fade must not hide the wreck (DeathFx keeps the letterbox)
+		releaseThrowHold(false)
 	end
 	DeathFx.Play(dir or Vector3.new(1, 0, 0), lost, UI.Sfx)
 end)
@@ -145,17 +181,8 @@ Net.Get("ThrowResult").OnClientEvent:Connect(function(res)
 	if res and res.typeId then
 		CarPreload.Ensure({ res.typeId }) -- top priority: ready long before the blackout reveal
 	end
-	TrapFx.Play(res, idx)
-end)
--- batch throws: BatchReveal plays them (its own listener); the cars start loading right away for its grid
-Net.Get("ThrowBatchResult").OnClientEvent:Connect(function(res)
-	if res and type(res.cars) == "table" then
-		local ids = {}
-		for _, r in ipairs(res.cars) do
-			table.insert(ids, r.typeId)
-		end
-		CarPreload.Ensure(ids)
-	end
+	TrapFx.Play(res, idx) -- takes its own cinematic count first, so releasing the THROW hold shows no HUD flicker
+	releaseThrowHold(false)
 end)
 player.CharacterAdded:Connect(function()
 	DeathFx.Recover()

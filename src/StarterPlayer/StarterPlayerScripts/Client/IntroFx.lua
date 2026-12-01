@@ -174,7 +174,7 @@ local function sceneHub()
 	local centre = Vector3.new(hub.x, hub.top or 0, hub.z)
 	local tour = {}
 	for _, stop in ipairs({
-		{ MapConfig.Shop, "PIT STOP  -  perks: run faster, carry more, catch more cars" },
+		{ MapConfig.Shop, "PIT STOP  -  perks: run faster, carry more, luckier throws" },
 		{ MapConfig.Leaderboard, "LEADERBOARD  -  the top hunters on this server" },
 		{ MapConfig.Tony, "BIG TONY'S GEARS  -  huge timed boosts for your cars" },
 	}) do

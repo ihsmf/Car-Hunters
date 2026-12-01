@@ -45,16 +45,11 @@ EconomyConfig.SellFraction = 0.35
 EconomyConfig.DiscoverBonusMult = 3 -- v25: a first-time catch pays 3x the car's value (jackpot feel)
 EconomyConfig.IndexTierBonus = 0.05
 EconomyConfig.IndexFullBonus = 0.10
-EconomyConfig.PityThreshold = 25 -- v13: counted per car caught (1 car per throw at the start)
+EconomyConfig.PityThreshold = 25 -- counted per throw (v27: one car per throw)
 EconomyConfig.MaxLuckShift = 0.15 -- all luck sources together
 
 EconomyConfig.ThrowCooldown = 0.8
-EconomyConfig.MaxBatch = 500 -- parts per throw (any amount: they add rarity points)
--- cars caught per throw: 1 at the start, +1 per "Multi Catch" level in the Pit Stop (ShopConfig), max 4
-EconomyConfig.MaxCatch = 4
-function EconomyConfig.CatchLimit(multiLevel)
-	return math.clamp(1 + (tonumber(multiLevel) or 0), 1, EconomyConfig.MaxCatch)
-end
+EconomyConfig.MaxBatch = 500 -- parts per throw: THROW puts in every banked part (rarest first) up to this; one car comes out
 EconomyConfig.MergeMaxLevel = 3 -- duplicates level a car up to this; beyond needs upgrades
 EconomyConfig.ThrowAnimTime = 5.2
 EconomyConfig.ThrowMaxDistance = 45

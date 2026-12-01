@@ -85,7 +85,7 @@ local function refreshScanner()
 			local pid = m:GetAttribute("PartId")
 			local root = m:FindFirstChild("Root")
 			local part = pid and PartConfig.Parts[pid]
-			if root and part and (part.rarity == "Epic" or part.rarity == "Legendary") then
+			if root and part and (part.rarity == "Epic" or part.rarity == "Legendary" or part.rarity == "Mythic") then
 				local key = "rare_" .. tostring(m:GetAttribute("PointId"))
 				seen[key] = true
 				if not marks[key] then

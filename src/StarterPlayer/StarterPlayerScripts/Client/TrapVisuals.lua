@@ -1,7 +1,7 @@
 -- Throw platform levels on the client (v24):
 --   * spins the "TrapSpin" models (the geared turntable ring) that BaseService builds on every owned base nearby
 --   * scales the "TrapSpark" emitters (metal grinding sparks) with Perf (LOW = fewer sparks)
---   * an "Upgrade Platform" prompt at your own trap (client-only, so only the owner sees it) that opens the throw menu
+--   * an "Upgrade Platform" prompt at your own trap (client-only, so only the owner sees it): hold to buy the next level
 --   * the upgrade burst (dust puff, metal sparks, clank + cash sound, small shake) when the server says "TrapUpgraded"
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -15,6 +15,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared:WaitForChild("Net"))
 local BaseLayout = require(Shared:WaitForChild("BaseLayout"))
 local TrapConfig = require(Shared:WaitForChild("TrapConfig"))
+local Strings = require(Shared:WaitForChild("Strings"))
+local Util = require(Shared:WaitForChild("Util"))
 local Perf = require(script.Parent:WaitForChild("Perf"))
 
 local TrapVisuals = {}
@@ -131,7 +133,7 @@ local function refreshPrompt()
 			p.Parent = Workspace
 			local pp = Instance.new("ProximityPrompt")
 			pp.ActionText = "Upgrade Platform"
-			pp.HoldDuration = 0
+			pp.HoldDuration = 0.5
 			pp.MaxActivationDistance = 14
 			pp.RequiresLineOfSight = false
 			pp.Parent = p
@@ -139,17 +141,26 @@ local function refreshPrompt()
 				if UI.IsCinematic and UI.IsCinematic() then
 					return
 				end
-				local K = UI.Kit()
-				if K.state.open ~= "throw" then
-					UI.TogglePanel("throw") -- the PLATFORM row with the UPGRADE button is in the throw menu
+				-- v27: upgrades right here (the server checks money and level again)
+				local cost = TrapConfig.NextCost(trapLevel())
+				local actions = UI.Kit().actions
+				if not cost then
+					return
+				elseif (store.Money or 0) < cost then
+					UI.Toast(Strings.T("n_noMoney"), "error")
+				elseif actions and actions.UpgradeTrap then
+					actions.UpgradeTrap()
 				end
 			end)
 			promptPart, prompt = p, pp
 		end
 	end
 	if prompt then
-		local lvl = trapLevel()
-		prompt.ObjectText = lvl >= TrapConfig.MaxLevel and string.format("PLATFORM Lv %d (MAX)", lvl) or string.format("PLATFORM Lv %d", lvl)
+		local cost = TrapConfig.NextCost(trapLevel())
+		prompt.Enabled = cost ~= nil -- fully upgraded: nothing left to buy here
+		if cost then
+			prompt.ObjectText = string.format("$%s · +%d%% luck", Util.FormatNumber(cost), math.floor(TrapConfig.LuckPerLevel * 100 + 0.5))
+		end
 	end
 end
 
@@ -275,13 +286,6 @@ function TrapVisuals.Start(ui, storeModule, cine)
 	RunService.RenderStepped:Connect(step)
 	store.Changed.Event:Connect(refreshPrompt)
 	refreshPrompt()
-	-- money ticks only refresh the HUD: keep the throw menu's UPGRADE button colour live too
-	store.MoneyChanged.Event:Connect(function()
-		local K = UI.Kit()
-		if K.state.open == "throw" and K.panels.trapRefresh then
-			K.panels.trapRefresh()
-		end
-	end)
 	Net.Get("TrapUpgraded").OnClientEvent:Connect(function(level, baseIndex)
 		TrapVisuals.Burst(level, baseIndex)
 	end)

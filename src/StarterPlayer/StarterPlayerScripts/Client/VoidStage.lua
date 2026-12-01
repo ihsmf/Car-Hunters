@@ -62,7 +62,14 @@ local AURA = {
 	Rare = { c1 = C(72, 152, 255), c2 = C(170, 225, 255), swirl = 46, rings = 1.6, beams = 5, bolts = 0, rays = 0, arms = 3 },
 	Epic = { c1 = C(255, 77, 109), c2 = C(255, 140, 230), swirl = 60, rings = 2, beams = 6, bolts = 3, rays = 0, arms = 3 },
 	Legendary = { c1 = C(255, 176, 32), c2 = C(255, 240, 170), swirl = 80, rings = 2.5, beams = 8, bolts = 4, rays = 10, arms = 4, flames = true },
+	-- v27: the strongest aura; prism = its colours rotate through the rainbow (prismAt) while it charges / drives
+	Mythic = { c1 = C(200, 80, 255), c2 = C(140, 230, 255), swirl = 100, rings = 3, beams = 10, bolts = 5, rays = 14, arms = 5, flames = true, prism = true },
 }
+-- rotating rainbow pair for prism auras: c1 = the hue now, c2 = a third of the wheel further, lighter
+local function prismAt(now)
+	local h = (now * 0.35) % 1
+	return Color3.fromHSV(h, 0.75, 1), Color3.fromHSV((h + 0.33) % 1, 0.45, 1)
+end
 local QUALITY = { HIGH = 1, MED = 0.7, LOW = 0.4 }
 local PART_CAP = { HIGH = 12, MED = 8, LOW = 5 }
 
@@ -629,7 +636,7 @@ local function buildCar(def, parent, lvl, rc, aura, q, low)
 	local root = car.PrimaryPart
 	local _, size = car:GetBoundingBox()
 	local L, H, W = size.X, size.Y, size.Z
-	new("Highlight", {
+	local hl = new("Highlight", {
 		Adornee = car,
 		FillColor = rc,
 		FillTransparency = lvl >= 5 and 0.72 or 0.8,
@@ -647,7 +654,7 @@ local function buildCar(def, parent, lvl, rc, aura, q, low)
 		new("Trail", {
 			Attachment0 = a0,
 			Attachment1 = a1,
-			Color = ColorSequence.new(aura.c2, aura.c1),
+			Color = aura.prism and PartVisual.PRISM or ColorSequence.new(aura.c2, aura.c1),
 			LightEmission = 1,
 			LightInfluence = 0,
 			Brightness = 1 + 0.4 * lvl,
@@ -664,7 +671,7 @@ local function buildCar(def, parent, lvl, rc, aura, q, low)
 		new("Trail", {
 			Attachment0 = a0,
 			Attachment1 = a1,
-			Color = ColorSequence.new(aura.c1, aura.c2),
+			Color = aura.prism and PartVisual.PRISM or ColorSequence.new(aura.c1, aura.c2),
 			LightEmission = 1,
 			LightInfluence = 0,
 			Brightness = 1 + 0.3 * lvl,
@@ -714,8 +721,12 @@ local function buildCar(def, parent, lvl, rc, aura, q, low)
 			end
 		end
 	end
-	-- lightning crackling around the body
+	-- lightning crackling around the body (and the prism highlight cycling its colours)
 	function c.crackle(now)
+		if aura.prism then
+			local p1, p2 = prismAt(now)
+			hl.FillColor, hl.OutlineColor = p1, p2
+		end
 		if #bolts == 0 or now < c.nextBolt then
 			return
 		end
@@ -784,10 +795,13 @@ function VS.Play(res, ctx, opts)
 	local rar = CarConfig.Rarities[res.rarity] or CarConfig.Rarities.Common
 	local lvl, rc = rar.index, rar.color
 	local aura = AURA[res.rarity] or AURA.Common
+	if aura.prism then
+		aura = table.clone(aura) -- c1 / c2 are animated per play
+	end
 	local level = Perf.Level()
 	local q = QUALITY[level] or 1
 	local low = level == "LOW"
-	local k = 1 / math.max(1, res.speed or 1) -- a fast trap pass / the batch "best car" shortens the beats
+	local k = 1 / math.max(1, res.speed or 1) -- a fast trap pass (game pass) shortens the beats
 	local cam = Workspace.CurrentCamera
 
 	local st = { tasks = {}, conns = {}, cam = { want = cam.CFrame, cf = cam.CFrame, rate = 4, snap = true } }
@@ -842,10 +856,12 @@ function VS.Play(res, ctx, opts)
 	end)
 	table.insert(st.conns, st.render)
 
-	-- ============ A) fade to black, build the stage, black out the world
+	-- ============ A) fade to black, build the stage, black out the world. The THROW button usually faded the screen
+	-- out already (UI hold): then the fade below just keeps it black (or finishes it) and the stage builds right away
+	local wasDark = Cine.IsDark()
 	Cine.Letterbox(true, 0.3)
-	Cine.Darken(1, 0.25)
-	wait(0.27)
+	Cine.Darken(1, wasDark and 0.05 or 0.25)
+	wait(wasDark and 0.06 or 0.27)
 	st.folder = new("Folder", { Name = "VoidStage" })
 	holdLighting(st)
 	buildRoom(st.folder)
@@ -1057,6 +1073,21 @@ function VS.Play(res, ctx, opts)
 		end
 		local f = math.min(1, (now - spinT0) / chargeT)
 		spinF = f
+		if aura.prism then -- rotate the whole aura through the rainbow (new rings / bolts pick up aura.c1 / c2)
+			aura.c1, aura.c2 = prismAt(now)
+			local seqA, seqB = ColorSequence.new(aura.c2, aura.c1), ColorSequence.new(aura.c1, aura.c2)
+			column.Color, puff.Color = seqA, seqB
+			glow.Color = aura.c1
+			for _, arm in ipairs(arms) do
+				arm.e.Color = seqA
+			end
+			for _, b in ipairs(beams) do
+				b.Color = seqB
+			end
+			for _, ray in ipairs(rays) do
+				ray.b.Color = seqA
+			end
+		end
 		pod.w = 0.5 + 16 * f * f
 		local wc = (1.2 + 0.6 * lvl) * f * f
 		column.Width0, column.Width1 = wc, wc * 0.4
@@ -1134,8 +1165,8 @@ function VS.Play(res, ctx, opts)
 		Cine.Glitch(0.14 + lvl * 0.04, 0.5 + lvl * 0.2)
 	end
 	if lvl >= 4 then
-		-- hype without naming the rarity: the reveal card's tier climb reveals it
-		Cine.Title(lvl >= 5 and "INSANE!!" or "WHOA!", rc, 1.1, 150, 0.28)
+		-- hype without naming the rarity (the reveal card's tier climb reveals it); Mythic gets its own shout
+		Cine.Title(lvl >= 6 and "MYTHIC!!!" or lvl >= 5 and "INSANE!!" or "WHOA!", lvl >= 6 and aura.c2 or rc, lvl >= 6 and 1.3 or 1.1, lvl >= 6 and 170 or 150, 0.28)
 	end
 	partsM:Destroy() -- (and its Highlight: the car's takes its place)
 	auraM:Destroy()

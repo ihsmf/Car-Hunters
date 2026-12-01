@@ -38,6 +38,8 @@ local function tuneRefund(itemId)
 	local k = stage and TUNE_REFUND_STAGE[tonumber(stage)]
 	return (base and k) and base * k or 0
 end
+-- v27 migration: the removed "Multi Catch" Pit Stop perk, its price per level (refunded as money)
+local MULTI_REFUND = { 60000, 600000, 6000000 }
 local LOCK_TIMEOUT = 120
 local SERVER_ID = (game.JobId ~= "" and game.JobId) or ("studio-" .. HttpService:GenerateGUID(false))
 
@@ -252,7 +254,7 @@ local function sanitize(raw)
 	p.trapLevel = math.clamp(toCount(raw.trapLevel, 10), 1, 10)
 	p.peakIncome = toCount(raw.peakIncome, 1e15)
 	p.peakCarIncome = toCount(raw.peakCarIncome, 1e15)
-	if type(raw.pendingNotice) == "table" and (raw.pendingNotice.key == "tuneRefund" or raw.pendingNotice.key == "gearWelcome") then
+	if type(raw.pendingNotice) == "table" and (raw.pendingNotice.key == "tuneRefund" or raw.pendingNotice.key == "gearWelcome" or raw.pendingNotice.key == "multiRefund") then
 		p.pendingNotice = { key = raw.pendingNotice.key, amount = toCount(raw.pendingNotice.amount, 1e12) }
 	end
 	-- v6: tuning is gone. Every owned / installed tuning part is refunded as money, plus one free Cash Turbo gear
@@ -327,6 +329,18 @@ local function sanitize(raw)
 	end
 	if not hasMarker then
 		table.insert(p.receipts, 1, ECON_MARKER) -- profile is now in v8 units (migrated above, or already v8)
+	end
+	-- v27: Multi Catch is gone (one car per throw). Saved levels are refunded once at their Pit Stop prices (v8 units,
+	-- after the x10 above). The perk is not copied into the profile (ShopConfig has no "multi" any more), so the next
+	-- save drops it together with the refunded money: the refund cannot run twice
+	local multi = type(raw.perks) == "table" and toCount(raw.perks.multi, #MULTI_REFUND) or 0
+	if multi > 0 then
+		local refund = 0
+		for lvl = 1, multi do
+			refund = refund + MULTI_REFUND[lvl]
+		end
+		p.money = math.min(p.money + refund, EconomyConfig.MaxMoney)
+		p.pendingNotice = p.pendingNotice or { key = "multiRefund", amount = refund }
 	end
 	p.settings = DataService.SanitizeSettings(raw.settings)
 	if type(raw.play) == "table" then

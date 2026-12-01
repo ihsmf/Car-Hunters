@@ -13,7 +13,6 @@ local Util = require(Shared:WaitForChild("Util"))
 local MapConfig = require(Shared:WaitForChild("MapConfig"))
 local PartConfig = require(Shared:WaitForChild("PartConfig"))
 local Icons = require(Shared:WaitForChild("Icons"))
-local PartVisual = require(Shared:WaitForChild("PartVisual"))
 local CarConfig = require(Shared:WaitForChild("CarConfig"))
 local EconomyConfig = require(Shared:WaitForChild("EconomyConfig"))
 local TrapConfig = require(Shared:WaitForChild("TrapConfig"))
@@ -47,7 +46,7 @@ local store, actions
 local gui, root
 local overlay -- v10: pop-ups (reveal, dialogs, checkpoint, trade request, notifications) on one layer scaled like the HUD
 local hud, panels = {}, {}
-local state = { selectedPart = nil, nearTrap = false, open = nil, sellArm = {} }
+local state = { nearTrap = false, open = nil, sellArm = {} }
 local sounds = {}
 
 local function new(class, props, parent)
@@ -619,9 +618,16 @@ local function buildHud()
 	corner(hud.newDot, 11)
 	stroke(hud.newDot, P.white, 3)
 
-	-- THROW (only near own trap)
+	-- THROW (only near own trap; the PLATFORM card sits above it, buildTrapCard)
 	hud.throw = toy(root, { Name = "Throw", Text = T("btn_throw"), Sub = "", Color = P.yellow, Size = UDim2.fromOffset(300, 104),
-		AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -24), OnClick = function() UI.TogglePanel("throw") end })
+		AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -24), OnClick = function()
+			-- v27: no menu - all banked parts go in at once (ClientController fades to black and fires the throw)
+			if store.BankedTotal() <= 0 then
+				UI.Toast(T("n_noPart"), "error")
+			elseif actions.Throw then
+				actions.Throw()
+			end
+		end })
 	hud.throw.holder.Visible = false
 
 	hud.toasts = new("Frame", { Name = "Notes", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 90 }, overlay) -- items position themselves (UI.Toast)
@@ -655,40 +661,40 @@ local function scroller(parent, pos, size)
 	return s
 end
 
--- THROW menu (Figma "09 — Throw Menu"): pick how many of each part, see the expected cars, throw them all at once
-state.mix = {}
-state.merge = true
-local function mixTotal()
-	local n = 0
-	for _, id in ipairs(PartConfig.Order) do
-		n = n + math.min(state.mix[id] or 0, store.Banked(id))
+-- v27 one-button THROW: every banked part goes in (rarest first, up to MaxBatch, like the server), one car comes out.
+-- Returns the part count and their summed rarity points
+local function throwPoints()
+	local total, points = 0, 0
+	for i = #PartConfig.Order, 1, -1 do
+		local id = PartConfig.Order[i]
+		local n = math.min(store.Banked(id), EconomyConfig.MaxBatch - total)
+		if n > 0 then
+			total = total + n
+			points = points + n * PartConfig.Parts[id].points
+		end
 	end
-	return n
-end
--- how many cars one throw may catch (1..4, "Multi Catch" perk in the Pit Stop)
-local function catchLimit()
-	local st = store.State
-	return EconomyConfig.CatchLimit(st and st.perks and st.perks.multi or 0)
-end
-local function setMix(id, n)
-	local total = mixTotal() - math.min(state.mix[id] or 0, store.Banked(id))
-	state.mix[id] = math.clamp(n, 0, math.max(0, math.min(store.Banked(id), EconomyConfig.MaxBatch - total)))
-	UI.Refresh()
+	return total, points
 end
 
-local function buildThrow()
-	local p = panelShell("throw", T("throw_title"), 940, 600, P.yellow)
-	local c = p.content
-	local rows = scroller(c, UDim2.new(), UDim2.fromOffset(570, 340)) -- 10 parts: scrolling list
-	panels.throwRows = {}
-	-- rarity points of the pick + cars per throw (1 at the start, up to 4 with "Multi Catch")
-	panels.catchInfo = text(c, { Text = "", Font = BODY, TextSize = 17, TextColor3 = P.ink, RichText = true, Position = UDim2.fromOffset(0, 346), Size = UDim2.fromOffset(560, 26), ZIndex = 23 })
-	-- v24: the throw PLATFORM upgrade (luck per level, a cooler look per level; TrapService)
-	local tp = card(c, { Position = UDim2.fromOffset(8, 380), Size = UDim2.fromOffset(540, 96), Accent = P.cyan, Radius = 18, ZIndex = 23 })
-	local tpTitle = text(tp, { Text = "", TextSize = 22, TextColor3 = P.ink, Outline = false, Position = UDim2.fromOffset(14, 8), Size = UDim2.fromOffset(300, 26), ZIndex = 24 })
-	local tpLuck = text(tp, { Text = "", Font = BODY, TextSize = 16, TextColor3 = P.ink, RichText = true, Position = UDim2.fromOffset(14, 38), Size = UDim2.fromOffset(300, 22), ZIndex = 24 })
-	local tpNext = text(tp, { Text = "", Font = BODY, TextSize = 14, TextColor3 = P.muted, RichText = true, Position = UDim2.fromOffset(14, 62), Size = UDim2.fromOffset(300, 20), ZIndex = 24 })
-	local tpBtn = toy(tp, { Text = "UPGRADE", Sub = "", SubSize = 17, TextSize = 22, Color = P.green, Size = UDim2.fromOffset(200, 74), Position = UDim2.fromOffset(318, 8), ZIndex = 25,
+-- PLATFORM card over the THROW button (same near-trap visibility): level + luck, UPGRADE, the odds of the next throw
+-- with all banked parts and the pity countdown
+local function buildTrapCard()
+	local body, holder = card(root, { Name = "TrapCard", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -140), Size = UDim2.fromOffset(400, 96),
+		Radius = 18, Accent = P.cyan, Visible = false })
+	hud.trapCard = holder
+	hud.trapTitle = text(body, { Text = "", TextSize = 19, TextColor3 = P.ink, Outline = false, Position = UDim2.fromOffset(10, 6), Size = UDim2.fromOffset(250, 24) })
+	-- recessed track; one coloured share per rarity (resized on refresh, never rebuilt)
+	local track = inset(body, { Position = UDim2.fromOffset(10, 34), Size = UDim2.fromOffset(250, 14), Radius = 4 })
+	local bar = new("Frame", { Position = UDim2.fromOffset(2, 2), Size = UDim2.new(1, -4, 1, -4), BackgroundTransparency = 1, ClipsDescendants = true }, track)
+	list(bar, Enum.FillDirection.Horizontal, 0)
+	hud.trapOdds = {}
+	for i, r in ipairs(CarConfig.RarityOrder) do
+		hud.trapOdds[r] = new("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = rarityColor(r), BorderSizePixel = 0, LayoutOrder = i, Visible = false }, bar)
+	end
+	hud.trapChances = text(body, { Text = "", Font = BODY, TextSize = 13, TextColor3 = P.ink, RichText = true, Position = UDim2.fromOffset(10, 50), Size = UDim2.fromOffset(250, 18) })
+	hud.trapPity = text(body, { Text = "", Font = BODY, TextSize = 13, TextColor3 = P.orange, Position = UDim2.fromOffset(10, 68), Size = UDim2.fromOffset(250, 18) })
+	hud.trapUpgradeBtn = toy(body, { Name = "Upgrade", Text = "UPGRADE", Sub = "", SubSize = 15, TextSize = 19, Color = P.green, Size = UDim2.fromOffset(118, 76),
+		Position = UDim2.fromOffset(266, 6), Depth = 5, Radius = 14,
 		OnClick = function()
 			local st = store.State
 			local cost = TrapConfig.NextCost(st and st.trapLevel or 1)
@@ -699,263 +705,48 @@ local function buildThrow()
 			elseif actions.UpgradeTrap then
 				actions.UpgradeTrap()
 			end
-		end })
-	panels.trapUpgradeBtn = tpBtn -- (the tutorial pulses it)
-	-- also called on money ticks (TrapVisuals) so the button turns green the moment you can pay
-	function panels.trapRefresh()
-		local st = store.State
-		if not st then
-			return
-		end
-		local lvl = TrapConfig.Clamp(st.trapLevel or 1)
-		local cost = TrapConfig.NextCost(lvl)
-		local maxed = cost == nil
-		tpTitle.Text = string.format("PLATFORM Lv %d", lvl)
-		tpLuck.Text = string.format("<b>LUCK x%.2f</b>  <font color=\"#606674\">·  Lv %d/%d</font>", TrapConfig.LuckMult(lvl), lvl, TrapConfig.MaxLevel)
-		if maxed then
-			tpNext.Text = "Fully upgraded - the golden platform!"
-			tpBtn.SetText("MAX", "Lv " .. lvl)
-			tpBtn.SetColor(P.yellow)
-		else
-			tpNext.Text = string.format("Next: <b>%s</b>  ·  <font color=\"#2EA8FF\">+%d%% luck</font>", TrapConfig.Names[lvl + 1], math.floor(TrapConfig.LuckPerLevel * 100 + 0.5))
-			tpBtn.SetText("UPGRADE", "$" .. Util.FormatNumber(cost))
-			tpBtn.SetColor(store.Money >= cost and P.green or P.grey)
-		end
-	end
-	for i, id in ipairs(PartConfig.Order) do
-		local rc = rarityColor(PartConfig.Parts[id].rarity)
-		-- v23: white card with ink outline + shadow; the rarity is the left band (faded while none is picked)
-		local r, _, band, st = card(rows, { Size = UDim2.fromOffset(540, 74), Accent = rc, Radius = 18, LayoutOrder = i, ZIndex = 23 })
-		-- the real 3D part (same model as on the map), slowly turning
-		local img = new("ViewportFrame", { Position = UDim2.fromOffset(8, 5), Size = UDim2.fromOffset(64, 64), BackgroundTransparency = 1, Ambient = C(190, 190, 200),
-			LightColor = C(255, 250, 240), LightDirection = Vector3.new(-1, -1.5, -1), ZIndex = 24 }, r)
-		local pm = PartVisual.Build(id)
-		for _, d in ipairs(pm:GetDescendants()) do
-			if d:IsA("ParticleEmitter") or d:IsA("Light") then
-				d:Destroy()
-			end
-		end
-		pm:PivotTo(CFrame.new())
-		pm.Parent = img
-		local cam = new("Camera", { FieldOfView = 30 }, img)
-		img.CurrentCamera = cam
-		local _, ext = pm:GetBoundingBox()
-		panels.partSpin = panels.partSpin or {}
-		table.insert(panels.partSpin, { cam = cam, dist = math.max(ext.X, ext.Y, ext.Z) * 2.4, centre = pm:GetBoundingBox().Position })
-		text(r, { Text = string.upper(T("part_" .. id)), TextSize = 20, TextColor3 = P.ink, Outline = false, Position = UDim2.fromOffset(80, 10), Size = UDim2.fromOffset(152, 26), ZIndex = 24 })
-		local owned = text(r, { Text = "", Font = BODY, TextSize = 14, TextColor3 = P.muted, Position = UDim2.fromOffset(80, 40), Size = UDim2.fromOffset(150, 20), ZIndex = 24 })
-		local function stepBtn(label, color, x, w, onClick)
-			return toy(r, { Text = label, Color = color, Size = UDim2.fromOffset(w, 48), Position = UDim2.fromOffset(x, 12), TextSize = label == "MAX" and 18 or 26, ZIndex = 25, OnClick = onClick })
-		end
-		local minus = stepBtn("-", P.red, 240, 46, function() setMix(id, (state.mix[id] or 0) - 1) end)
-		local cnt = inset(r, { Position = UDim2.fromOffset(294, 15), Size = UDim2.fromOffset(72, 44), Radius = 12, ZIndex = 24 })
-		local cntText = text(cnt, { Text = "0", TextSize = 26, TextColor3 = P.ink, Outline = false, Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 25 })
-		local plus = stepBtn("+", P.green, 374, 46, function() setMix(id, (state.mix[id] or 0) + 1) end)
-		local max = stepBtn("MAX", P.blue, 428, 80, function() setMix(id, store.Banked(id)) end)
-		-- hold +/- to repeat
-		for _, pair in ipairs({ { plus, 1 }, { minus, -1 } }) do
-			local held = false
-			pair[1].face.MouseButton1Down:Connect(function()
-				held = true
-				task.delay(0.4, function()
-					while held do
-						setMix(id, (state.mix[id] or 0) + pair[2])
-						task.wait(0.06)
-					end
-				end)
-			end)
-			pair[1].face.MouseButton1Up:Connect(function() held = false end)
-			pair[1].face.MouseLeave:Connect(function() held = false end)
-			pair[1].face.InputEnded:Connect(function() held = false end)
-		end
-		panels.throwRows[id] = { frame = r, stroke = st, band = band, img = img, owned = owned, cnt = cntText, minus = minus, plus = plus, max = max, rc = rc }
-	end
-	-- right column: quick picks, expected cars, merge toggle, throw
-	local right = new("Frame", { Position = UDim2.fromOffset(582, 0), Size = UDim2.fromOffset(312, 480), BackgroundTransparency = 1, ZIndex = 22 }, c)
-	panels.throwAll = toy(right, { Text = "ALL", Color = P.orange, Size = UDim2.fromOffset(98, 46), Position = UDim2.fromOffset(0, 0), TextSize = 20, ZIndex = 23, OnClick = function()
-		-- every part you have (more parts = more rarity points)
-		state.mix = {}
-		local left = EconomyConfig.MaxBatch
-		for i = #PartConfig.Order, 1, -1 do
-			local id = PartConfig.Order[i]
-			local n = math.min(store.Banked(id), left)
-			state.mix[id] = n
-			left = left - n
-		end
-		UI.Refresh()
-	end })
-	toy(right, { Text = "RARE", Color = P.blue, Size = UDim2.fromOffset(98, 46), Position = UDim2.fromOffset(107, 0), TextSize = 20, ZIndex = 23, OnClick = function()
-		-- only Rare, Epic and Legendary parts
-		state.mix = {}
-		local left = EconomyConfig.MaxBatch
-		for i = #PartConfig.Order, 1, -1 do
-			local id = PartConfig.Order[i]
-			local rar = PartConfig.Parts[id].rarity
-			if rar == "Rare" or rar == "Epic" or rar == "Legendary" then
-				local n = math.min(store.Banked(id), left)
-				state.mix[id] = n
-				left = left - n
-			end
-		end
-		UI.Refresh()
-	end })
-	toy(right, { Text = "CLEAR", Color = P.grey, Size = UDim2.fromOffset(98, 46), Position = UDim2.fromOffset(214, 0), TextSize = 18, ZIndex = 23, OnClick = function()
-		state.mix = {}
-		UI.Refresh()
-	end })
-	local odds = card(right, { Position = UDim2.fromOffset(0, 58), Size = UDim2.fromOffset(312, 196), Radius = 18, ZIndex = 23 })
-	text(odds, { Text = "CHANCE PER CAR", TextSize = 18, TextColor3 = P.ink, Outline = false, Position = UDim2.fromOffset(14, 10), Size = UDim2.fromOffset(180, 22), ZIndex = 24 })
-	-- all luck (Pit Stop, tokens, boosts, platform, gears) already applied to the odds below
-	panels.oddsLuck = text(odds, { Text = "", TextSize = 16, TextColor3 = P.blue, Outline = false, Position = UDim2.fromOffset(158, 11), Size = UDim2.fromOffset(140, 22), TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 24 })
-	-- recessed track; the coloured shares live in an inner strip (refresh clears that one, the track keeps its rim)
-	local track = inset(odds, { Position = UDim2.fromOffset(14, 38), Size = UDim2.fromOffset(284, 16), Radius = 4, ZIndex = 24 })
-	local bar = new("Frame", { Position = UDim2.fromOffset(2, 2), Size = UDim2.new(1, -4, 1, -4), BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 24 }, track)
-	list(bar, Enum.FillDirection.Horizontal, 0)
-	panels.oddsBar = bar
-	panels.oddsLines = {}
-	for i, r in ipairs(CarConfig.RarityOrder) do
-		local dot = new("Frame", { Position = UDim2.fromOffset(14, 64 + (i - 1) * 22), Size = UDim2.fromOffset(12, 12), BackgroundColor3 = rarityColor(r), ZIndex = 24 }, odds)
-		corner(dot, 6)
-		panels.oddsLines[r] = text(odds, { Text = "", Font = BODY, TextSize = 15, TextColor3 = P.ink, RichText = true, Position = UDim2.fromOffset(34, 58 + (i - 1) * 22), Size = UDim2.fromOffset(260, 22), ZIndex = 24 })
-	end
-	panels.oddsText = text(odds, { Text = "", Font = BODY, TextSize = 14, TextColor3 = P.orange, Position = UDim2.fromOffset(14, 172), Size = UDim2.fromOffset(284, 20), ZIndex = 24 })
-	-- how many cars this throw catches (Multi Catch): fewer cars = every car rolled on more points
-	local carsRow = new("Frame", { Position = UDim2.fromOffset(0, 262), Size = UDim2.fromOffset(312, 32), BackgroundTransparency = 1, Visible = false, ZIndex = 23 }, right)
-	text(carsRow, { Text = "CARS", TextSize = 16, TextColor3 = P.ink, Outline = false, Position = UDim2.fromOffset(0, 6), Size = UDim2.fromOffset(60, 20), ZIndex = 24 })
-	panels.carsRow, panels.carsBtns = carsRow, {}
-	for n = 1, EconomyConfig.MaxCatch do
-		panels.carsBtns[n] = toy(carsRow, { Text = tostring(n), Color = P.grey, Size = UDim2.fromOffset(52, 32), Position = UDim2.fromOffset(64 + (n - 1) * 62, 0), TextSize = 18,
-			Depth = 4, Radius = 10, ZIndex = 24, OnClick = function()
-				state.cars = n
-				UI.Refresh()
-			end })
-	end
-	-- merge toggle
-	local tg = new("TextButton", { Text = "", AutoButtonColor = false, Position = UDim2.fromOffset(0, 300), Size = UDim2.fromOffset(312, 44), BackgroundTransparency = 1, ZIndex = 23 }, right)
-	local sw = new("Frame", { Position = UDim2.fromOffset(0, 7), Size = UDim2.fromOffset(52, 30), BackgroundColor3 = P.green, ZIndex = 24 }, tg)
-	corner(sw, 15)
-	stroke(sw, P.ink, 3)
-	local knob = new("Frame", { Position = UDim2.fromOffset(25, 4), Size = UDim2.fromOffset(22, 22), BackgroundColor3 = P.white, ZIndex = 25 }, sw)
-	corner(knob, 11)
-	text(tg, { Text = "MERGE DUPLICATES", TextSize = 16, TextColor3 = P.ink, Outline = false, Position = UDim2.fromOffset(62, 2), Size = UDim2.fromOffset(250, 20), ZIndex = 24 })
-	text(tg, { Text = string.format("Same car = +1 level (up to Lv%d)", EconomyConfig.MergeMaxLevel), Font = BODY, TextSize = 13, TextColor3 = P.muted, Position = UDim2.fromOffset(62, 22), Size = UDim2.fromOffset(250, 18), ZIndex = 24 })
-	tg.Activated:Connect(function()
-		state.merge = not state.merge
-		UI.Sfx("click")
-		UI.Refresh()
-	end)
-	panels.mergeSw, panels.mergeKnob = sw, knob
-	panels.throwGo = toy(right, { Text = T("btn_throw"), Color = P.green, Size = UDim2.fromOffset(312, 80), Position = UDim2.fromOffset(0, 344), TextSize = 30, ZIndex = 23,
-		OnClick = function()
-			local total = mixTotal()
-			if total <= 0 then
-				UI.Toast(T("n_noPart"), "error")
-				return
-			end
-			local counts = {}
-			for _, id in ipairs(PartConfig.Order) do
-				local n = math.min(state.mix[id] or 0, store.Banked(id))
-				if n > 0 then
-					counts[id] = n
-				end
-			end
-			actions.ThrowBatch(counts, state.merge, state.cars)
-			state.mix = {}
-			UI.TogglePanel(nil)
-		end })
+		end }) -- (the tutorial pulses it)
 end
 
--- turn the part previews while the throw menu is open
-RunService.RenderStepped:Connect(function()
-	if state.open ~= "throw" or not panels.partSpin then
-		return
-	end
-	local a = os.clock() * 0.9
-	for _, sp in ipairs(panels.partSpin) do
-		local off = Vector3.new(math.cos(a), 0.55, math.sin(a)).Unit * sp.dist
-		sp.cam.CFrame = CFrame.lookAt(sp.centre + off, sp.centre)
-	end
-end)
-
-local function refreshThrow()
+-- the THROW button label + the PLATFORM card (also on money ticks: UPGRADE turns green the moment you can pay)
+local function refreshThrowHud()
 	local st = store.State
 	if not st then
 		return
 	end
-	local ready = store.BankedTotal()
-	-- first open: preselect one of the best part so a single tap still works
-	if mixTotal() == 0 and ready > 0 and not state.mixTouched then
-		for i = #PartConfig.Order, 1, -1 do
-			local id = PartConfig.Order[i]
-			if store.Banked(id) > 0 then
-				state.mix[id] = 1
-				break
-			end
-		end
-	end
+	local ready, points = throwPoints()
 	hud.throw.SetText(T("btn_throw"), ready > 0 and string.format("%d parts ready", ready) or T("throw_none"))
 	hud.throw.SetColor(ready > 0 and P.yellow or P.grey)
-	if not panels.throwRows or state.open ~= "throw" then
+	local show = state.nearTrap and state.open == nil
+	hud.trapCard.Visible = show
+	if not show then
 		return
 	end
-	state.mixTouched = true
-	local lim = catchLimit()
-	local total, points = 0, 0
-	for id, row in pairs(panels.throwRows) do
-		local own = store.Banked(id)
-		local n = math.min(state.mix[id] or 0, own)
-		total = total + n
-		row.owned.Text = own > 0 and string.format("%d owned", own) or "none owned"
-		row.cnt.Text = tostring(n)
-		row.cnt.TextColor3 = n > 0 and P.ink or P.grey
-		-- picked: full rarity band + bolder outline; not picked: faded band, normal outline (never lighter than the panel)
-		row.band.BackgroundColor3 = n > 0 and row.rc or row.rc:Lerp(P.inset, 0.7)
-		row.stroke.Thickness = n > 0 and 4 or 3
-		row.img.ImageTransparency = own > 0 and 0 or 0.55
-		row.minus.SetColor(n > 0 and P.red or P.grey)
-		row.plus.SetColor(n < own and P.green or P.grey)
-		row.max.SetColor(own > 0 and P.blue or P.grey)
-		points = points + n * PartConfig.Parts[id].points
+	local lvl = TrapConfig.Clamp(st.trapLevel or 1)
+	local cost = TrapConfig.NextCost(lvl)
+	hud.trapTitle.Text = string.format("PLATFORM Lv %d  ·  LUCK x%.2f", lvl, TrapConfig.LuckMult(lvl))
+	if cost then
+		hud.trapUpgradeBtn.SetText("UPGRADE", "$" .. Util.FormatNumber(cost))
+		hud.trapUpgradeBtn.SetColor(store.Money >= cost and P.green or P.grey)
+	else
+		hud.trapUpgradeBtn.SetText("MAX", "Lv " .. lvl)
+		hud.trapUpgradeBtn.SetColor(P.yellow)
 	end
-	-- all parts add rarity points; the throw catches `cars` cars (1..limit), each rolled on points * limit / cars
-	state.cars = math.clamp(state.cars or lim, 1, lim)
-	local cars = state.cars
-	local perCar = math.floor(points * lim / cars)
-	panels.carsRow.Visible = lim > 1
-	for n, b in ipairs(panels.carsBtns) do
-		b.holder.Visible = n <= lim
-		b.SetColor(n == cars and P.blue or P.grey)
-	end
-	panels.catchInfo.Text = string.format("<b>%d</b> rarity points  ·  <b>%d</b> car%s%s%s", points, cars, cars > 1 and "s" or "",
-		cars < lim and string.format(" with <b>x%s</b> points each", (lim / cars) % 1 == 0 and tostring(lim // cars) or string.format("%.1f", lim / cars)) or "",
-		lim < EconomyConfig.MaxCatch and "  ·  more with <b>Multi Catch</b>" or "")
-	local chances = CarConfig.ChancesForPoints(math.max(perCar, 1))
-	local luck = tonumber(st.luckMult) or 1
-	if CarConfig.ApplyLuck then
-		chances = CarConfig.ApplyLuck(chances, luck)
-	end
-	panels.oddsLuck.Text = string.format("LUCK x%.2f", luck)
-	panels.oddsLuck.TextColor3 = luck > 1.001 and P.blue or P.grey
-	local expected = {}
+	-- the odds of one car from all banked parts, every luck source (st.luckMult) applied
+	local chances = CarConfig.ApplyLuck(CarConfig.ChancesForPoints(math.max(points, 1)), tonumber(st.luckMult) or 1)
+	local line = {}
 	for _, r in ipairs(CarConfig.RarityOrder) do
-		expected[r] = total > 0 and cars * chances[r] / 100 or 0
-	end
-	clear(panels.oddsBar)
-	for i, r in ipairs(CarConfig.RarityOrder) do
-		local share = total > 0 and chances[r] / 100 or 0
-		if share > 0 then
-			new("Frame", { Size = UDim2.new(math.max(share, 0.012), 0, 1, 0), BackgroundColor3 = rarityColor(r), BorderSizePixel = 0, LayoutOrder = i, ZIndex = 25 }, panels.oddsBar)
+		local share = ready > 0 and (chances[r] or 0) / 100 or 0
+		hud.trapOdds[r].Visible = share > 0
+		hud.trapOdds[r].Size = UDim2.new(math.max(share, 0.012), 0, 1, 0)
+		if ready > 0 and (chances[r] or 0) > 0 and CarConfig.Rarities[r].index >= 3 then
+			table.insert(line, string.format('<font color="#%s">%s %s%%</font>', lift(rarityColor(r), -0.3):ToHex(), T("rarity_" .. r),
+				chances[r] >= 10 and string.format("%.0f", chances[r]) or string.format("%.1f", chances[r])))
 		end
-		panels.oddsLines[r].Text = string.format("<b>%s</b>  <font color=\"#606674\">%s%%</font>", T("rarity_" .. r), total > 0 and (chances[r] >= 10 and string.format("%.0f", chances[r]) or string.format("%.1f", chances[r])) or "0")
 	end
-	local pity = st.pity or 0
-	local left = EconomyConfig.PityThreshold - pity
-	panels.oddsText.Text = left <= 1 and T("throw_pity_now") or T("throw_pity", left)
-	panels.mergeSw.BackgroundColor3 = state.merge and P.green or P.grey
-	panels.mergeKnob.Position = UDim2.fromOffset(state.merge and 25 or 3, 4)
-	panels.throwGo.SetText(total > 0 and string.format("THROW %d PARTS", total) or T("btn_throw"), nil)
-	panels.throwGo.SetColor(total > 0 and P.green or P.grey)
-	panels.trapRefresh()
+	hud.trapChances.Text = ready > 0 and (#line > 0 and table.concat(line, "  ") or "Common / Uncommon only - bring rarer parts") or "Bank parts to see your odds"
+	local left = EconomyConfig.PityThreshold - (st.pity or 0)
+	hud.trapPity.Text = left <= 1 and T("throw_pity_now") or T("throw_pity", left)
 end
 
 -- TELEPORT (also unlocks districts)
@@ -1152,14 +943,13 @@ local function freeSlot(st)
 	return worst or 1
 end
 
--- the car's upgrade: nil at max level, else cost, part id, part amount and whether it can be paid now
-local function upgradeInfo(st, def, c)
+-- the car's upgrade (v27: money only): nil at max level, else the cost and whether it can be paid now
+local function upgradeInfo(def, c)
 	if c.level >= def.maxLevel then
 		return nil
 	end
 	local ucost = CarConfig.UpgradeCost(def, c.level)
-	local partId, amount = CarConfig.UpgradeParts(def, c.level)
-	return ucost, partId, amount, store.Money >= ucost and (st.parts[partId] or 0) >= amount
+	return ucost, store.Money >= ucost
 end
 
 -- car detail card (GEAR / SELL / UPGRADE / PARK or REMOVE + stats); one at a time, updated in place by refreshGarage.
@@ -1196,9 +986,9 @@ local function updateDetail(st)
 		'RARITY  <font color="#%s">%s</font>\nLEVEL  %d / %d\nINCOME  <font color="#1E9E40">+$%s/s</font>\nSELL VALUE  $%s\nWHERE  %s\nGEAR  %s',
 		rc, string.upper(T("rarity_" .. def.rarity)), c.level, def.maxLevel, Util.FormatNumber(CarConfig.CarIncome(c, store.ServerNow())),
 		Util.FormatNumber(CarConfig.SellPrice(def, c.level)), c.slot and ("Bay " .. c.slot) or "Storage", gearTag or "none")
-	local ucost, partId, amount, ok = upgradeInfo(st, def, c)
+	local ucost, ok = upgradeInfo(def, c)
 	if ucost then
-		detail.upInfo.Text = string.format("Next level: $%s + %d %s", Util.FormatNumber(ucost), amount, T("part_" .. partId))
+		detail.upInfo.Text = string.format("Next level: $%s", Util.FormatNumber(ucost))
 		detail.upBtn.SetText(T("btn_upgrade"), nil)
 		detail.upBtn.SetColor(ok and P.blue or P.grey)
 	else
@@ -1364,7 +1154,7 @@ local function refreshGarage()
 		else
 			toy(btns, { Text = T("btn_place"), Color = P.green, Size = UDim2.fromOffset(120, 64), TextSize = 22, LayoutOrder = 1, ZIndex = 25, OnClick = function() actions.Place(c.uid, freeSlot(st)) end })
 		end
-		local ucost, _, _, ok = upgradeInfo(st, def, c)
+		local ucost, ok = upgradeInfo(def, c)
 		if ucost then
 			toy(btns, { Text = T("btn_upgrade") .. "  $" .. Util.FormatNumber(ucost), Color = ok and P.blue or P.grey, Size = UDim2.fromOffset(212, 64), TextSize = 18, LayoutOrder = 2, ZIndex = 25,
 				OnClick = function() actions.Upgrade(c.uid, c.level) end })
@@ -1466,7 +1256,7 @@ function UI.TogglePanel(name)
 	UI.Refresh()
 end
 
--- Cinematic mode (car drop, batch reveal): the whole HUD hides, open panels close and cannot open,
+-- Cinematic mode (THROW fade, car drop, WRECKED screen): the whole HUD hides, open panels close and cannot open,
 -- proximity prompts and movement are off. Calls are counted, every SetCinematic(true) has one SetCinematic(false).
 local cineDepth = 0
 function UI.SetCinematic(on)
@@ -1667,6 +1457,7 @@ function UI.ShowReveal(res, onClosed)
 	end
 	local rc = rarityColor(res.rarity)
 	local lvl = CarConfig.Rarities[res.rarity].index
+	local prism = CarConfig.Rarities[res.rarity].prism == true -- v27 Mythic: the scene cycles through the rainbow
 	local shakeK = Players.LocalPlayer:GetAttribute("Opt_shake") == false and 0 or 1
 	-- build-up: Common 1.5 s, Uncommon 1.9, Rare 2.3, Epic 2.7, Legendary 3.1 (a faster trap pass trims it a little)
 	local buildT = math.max(1, (1.1 + 0.4 * lvl) / math.sqrt(math.max(1, res.speed or 1)))
@@ -1840,7 +1631,13 @@ function UI.ShowReveal(res, onClosed)
 			local p = 0.15 + 0.3 * (0.5 + 0.5 * math.sin(t * 3.2))
 			for _, e in ipairs(rv.rimEdges) do
 				e.BackgroundTransparency = p
+				if prism then
+					e.BackgroundColor3 = Color3.fromHSV((t * 0.3 + 0.5) % 1, 0.65, 1)
+				end
 			end
+		end
+		if prism and imp then
+			tint(Color3.fromHSV((t * 0.3) % 1, 0.7, 1))
 		end
 	end))
 
@@ -1910,10 +1707,16 @@ function UI.ShowReveal(res, onClosed)
 		if lvl >= 4 then
 			-- Epic / Legendary: shine sweeps over the name and the badge
 			rv.name.TextColor3 = P.white
-			rv.nameGrad.Color = ColorSequence.new({
-				ColorSequenceKeypoint.new(0, rc), ColorSequenceKeypoint.new(0.42, rc), ColorSequenceKeypoint.new(0.5, P.white),
-				ColorSequenceKeypoint.new(0.58, rc), ColorSequenceKeypoint.new(1, rc),
-			})
+			rv.nameGrad.Color = prism
+					and ColorSequence.new({ -- Mythic: a rainbow band slides over the letters
+						ColorSequenceKeypoint.new(0, C(255, 90, 130)), ColorSequenceKeypoint.new(0.25, C(255, 200, 70)),
+						ColorSequenceKeypoint.new(0.5, C(120, 255, 140)), ColorSequenceKeypoint.new(0.75, C(90, 200, 255)),
+						ColorSequenceKeypoint.new(1, C(200, 90, 255)),
+					})
+				or ColorSequence.new({
+					ColorSequenceKeypoint.new(0, rc), ColorSequenceKeypoint.new(0.42, rc), ColorSequenceKeypoint.new(0.5, P.white),
+					ColorSequenceKeypoint.new(0.58, rc), ColorSequenceKeypoint.new(1, rc),
+				})
 			rv.nameGrad.Enabled = true
 			table.insert(s.tweens, RevealFx.Sweep(rv.nameGrad, 0.9, 1.1))
 			rv.badgeShine.Visible = true
@@ -1923,11 +1726,14 @@ function UI.ShowReveal(res, onClosed)
 			-- Legendary: gold rim glow + a second, golden flash with its own burst
 			rv.rim.Visible = true
 			later(0.35, function()
-				rv.flash.BackgroundColor3 = GOLD
+				local fc = prism and rc or GOLD
+				rv.flash.BackgroundColor3 = fc
 				rv.flash.BackgroundTransparency = 0.15
 				stw(rv.flash, 0.6, { BackgroundTransparency = 1 })
-				RevealFx.Shockwave(s.front, { pos = CAR_AT, from = Vector2.new(80, 80), to = Vector2.new(1000, 1000), dur = 0.9, color = GOLD, thick = 12 })
-				table.insert(s.stops, RevealFx.Burst(s.front, { at = CAR_AT, colors = { GOLD, P.white, P.yellow }, count = RevealFx.Count(0.5), power = 1.1 }))
+				RevealFx.Shockwave(s.front, { pos = CAR_AT, from = Vector2.new(80, 80), to = Vector2.new(1000, 1000), dur = 0.9, color = fc, thick = 12 })
+				local burstCols = prism and { C(255, 90, 130), C(255, 200, 70), C(120, 255, 140), C(90, 200, 255), C(200, 90, 255), P.white }
+					or { GOLD, P.white, P.yellow }
+				table.insert(s.stops, RevealFx.Burst(s.front, { at = CAR_AT, colors = burstCols, count = RevealFx.Count(prism and 0.8 or 0.5), power = 1.1 }))
 				UI.Sfx("combo")
 			end)
 		end
@@ -2024,6 +1830,7 @@ local function refreshHud()
 		hud.bagFill.Size = UDim2.fromScale(math.clamp(carried / cap, 0, 1), 1)
 	end
 	hud.throw.holder.Visible = state.nearTrap and state.open == nil
+	refreshThrowHud()
 	-- "can unlock" dot on TELEPORT
 	local dot = false
 	for i, zid in ipairs(MapConfig.ZoneOrder) do
@@ -2043,7 +1850,7 @@ local function refreshHint()
 	if store.CarriedTotal() > 0 then
 		goal = { "BANK YOUR LOOT", "Run home to the plaza, or reach the district CHECKPOINT to save it" }
 	elseif store.BankedTotal() > 0 and state.nearTrap then
-		goal = { "THROW YOUR PARTS", "Press THROW and pick how many of each part" }
+		goal = { "THROW YOUR PARTS", "Press THROW: all your parts go in, one car comes out" }
 	end
 	-- (v13: no "unlock the next district" card after the tutorial - the tutorial asks for the Highway once)
 	hud.nextGoal = goal
@@ -2060,7 +1867,6 @@ function UI.Refresh()
 		fn(store.State, state.open)
 	end
 	refreshHud()
-	refreshThrow()
 	refreshHint()
 	refreshGarage()
 	refreshIndex()
@@ -2080,9 +1886,6 @@ end
 function UI.SetNearTrap(v)
 	if state.nearTrap ~= v then
 		state.nearTrap = v
-		if not v and state.open == "throw" then
-			UI.TogglePanel(nil)
-		end
 		refreshHud()
 	end
 end
@@ -2155,7 +1958,7 @@ function UI.Init(storeModule, actionTable)
 		music:Play()
 	end
 	buildHud()
-	buildThrow()
+	buildTrapCard()
 	buildTeleport()
 	buildGarage()
 	buildIndex()

@@ -18,12 +18,18 @@ LOOK = {
     "Glow": ((0.2, 0.9, 1.0, 1), 0.0, 0.2), "Carbon": ((0.05, 0.05, 0.055, 1), 0.3, 0.25),
     "Blue": ((0.08, 0.3, 0.85, 1), 0.3, 0.25), "Gold": ((1.0, 0.72, 0.2, 1), 1.0, 0.2), "Green": ((0.05, 0.4, 0.15, 1), 0.0, 0.5),
     "White": ((0.9, 0.9, 0.88, 1), 0.0, 0.3),
+    # v27 Mythic glows (ModelLooks: Neon)
+    "Violet": ((0.5, 0.12, 1.0, 1), 0.0, 0.2), "Plasma": ((0.2, 0.75, 1.0, 1), 0.0, 0.2),
 }
+EMISSIVE = ("Glow", "Violet", "Plasma")
 
 
 def M(look):
     c, metal, rough = LOOK[look]
-    return mc.mat(look, c, metal=metal, rough=rough, emit=c if look == "Glow" else None)
+    m = mc.mat(look, c, metal=metal, rough=rough, emit=c if look in EMISSIVE else None)
+    if look in ("Violet", "Plasma"):  # saturated, not blown out to white
+        m.node_tree.nodes.get("Principled BSDF").inputs["Emission Strength"].default_value = 1.4
+    return m
 
 
 def finish(name, groups):
@@ -299,6 +305,245 @@ for sx in (-1, 1):
     for sy in (-1, 1):
         g["Glow"].append(cyl((sx * 0.98, sy * 0.98, 0.34), 0.1, 0.1, verts=16))  # corner LEDs z 0.29..0.39
 roots.append(finish("Part_chip", g))
+
+# ---------------------------------------------------------------- v27 pickups (brake kit, radiator, nitro tank, V12, Mythic)
+import bmesh  # after bpy
+from mathutils import Vector
+
+
+def cyl_ab(a, b, r, verts=16):
+    """cylinder from point a to point b"""
+    a, b = Vector(a), Vector(b)
+    d = b - a
+    o = cyl(tuple((a + b) / 2), r, d.length, verts=verts)
+    o.rotation_euler = d.to_track_quat("Z", "Y").to_euler()
+    return o
+
+
+def sphere(loc, r, seg=24, rings=12):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=seg, ring_count=rings, radius=r, location=loc)
+    return bpy.context.active_object
+
+
+def placed(o, mat):
+    o.matrix_world = mat @ o.matrix_world
+    return o
+
+
+def arc_block(r0, r1, a0, a1, y0, y1, zc, seg=12):
+    """a ring segment around the Y axis (centre (0, *, zc)): radius r0..r1, angle a0..a1 (from +X towards +Z), y0..y1"""
+    vs, fs = [], []
+    for i in range(seg + 1):
+        a = a0 + (a1 - a0) * i / seg
+        for r in (r0, r1):
+            for y in (y0, y1):
+                vs.append((math.cos(a) * r, y, zc + math.sin(a) * r))
+    for i in range(seg):
+        b, n = i * 4, (i + 1) * 4
+        fs += [(b, b + 2, n + 2, n), (b + 1, n + 1, n + 3, b + 3), (b, n, n + 1, b + 1), (b + 2, b + 3, n + 3, n + 2)]
+    fs += [(0, 1, 3, 2), (seg * 4, seg * 4 + 2, seg * 4 + 3, seg * 4 + 1)]
+    me = bpy.data.meshes.new("arc")
+    me.from_pydata(vs, [], fs)
+    me.update()
+    o = bpy.data.objects.new("arc", me)
+    bpy.context.collection.objects.link(o)
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(me)
+    bm.free()
+    return o
+
+
+# brake kit: vented, cross-drilled disc standing on its edge, chrome hat with lug holes, red caliper over the top
+g = {"Metal": [], "Dark": [], "Chrome": [], "Accent": []}
+R, zc = 1.3, 1.34
+for sy in (-1, 1):
+    g["Metal"].append(cyl((0, sy * 0.1, zc), R, 0.1, rot=Y90, verts=64))  # friction plates y 0.05..0.15
+g["Dark"].append(cyl((0, 0, zc), R - 0.06, 0.16, rot=Y90, verts=64))  # cooling vanes between the plates
+for ring, rr in enumerate((0.8, 0.95, 1.1)):
+    for k in range(16):  # drilled holes: dark plugs 0.03 proud of both plates
+        a = (k + ring / 3) / 16 * 2 * math.pi
+        g["Dark"].append(cyl((math.cos(a) * rr, 0, zc + math.sin(a) * rr), 0.055, 0.36, rot=Y90, verts=10))
+g["Chrome"].append(cyl((0, -0.32, zc), 0.62, 0.42, rot=Y90, verts=48))  # hat y -0.53..-0.11 (through the front plate)
+g["Metal"].append(torus((0, -0.53, zc), 0.62, 0.05, rot=Y90, seg=48, minor=8))  # hat rim
+g["Dark"].append(cyl((0, -0.55, zc), 0.2, 0.1, rot=Y90, verts=24))  # centre bore, 0.07 proud
+for k in range(5):  # lug holes
+    a = k / 5 * 2 * math.pi + math.pi / 2
+    g["Dark"].append(cyl((math.cos(a) * 0.4, -0.56, zc + math.sin(a) * 0.4), 0.065, 0.1, rot=Y90, verts=10))
+ca = math.radians(55)  # caliper sits on the rim, up and to the front
+cb = arc_block(0.9, 1.5, ca - 0.42, ca + 0.42, -0.4, 0.4, zc)  # curved caliper over the disc edge, y -0.4..0.4
+mc.bevel(cb, 0.08, 2)
+g["Accent"].append(cb)
+g["Accent"].append(arc_block(0.98, 1.42, ca - 0.5, ca + 0.5, -0.3, 0.3, zc))  # mounting ears (inside y, past the ends)
+for t in (-0.3, 0.3):  # caliper bolts on the front face (0.03 proud)
+    a = ca + t / 1.2
+    g["Chrome"].append(cyl((math.cos(a) * 1.2, -0.42, zc + math.sin(a) * 1.2), 0.09, 0.1, rot=Y90, verts=6))
+bn = (math.cos(ca) * 1.52, 0.15, zc + math.sin(ca) * 1.52)  # bleed nipple on the outer face
+g["Metal"].append(cyl_ab(bn, (math.cos(ca) * 1.7, 0.15, zc + math.sin(ca) * 1.7), 0.05, verts=8))
+roots.append(finish("Part_brake_kit", g))
+
+# radiator: copper fins over a dark core, black tanks top and bottom, chrome filler cap, blue silicone hoses with
+# clamps, an electric fan on the back
+g = {"Copper": [], "Dark": [], "Chrome": [], "Blue": [], "Metal": []}
+W, H, zc = 2.6, 1.6, 1.15
+g["Dark"].append(box((0, 0, zc), (W, 0.36, H)))  # core y -0.18..0.18, z 0.35..1.95
+for k in range(24):  # vertical fins, 0.04 proud front and back, 0.02 short of the tanks
+    g["Copper"].append(box((-W / 2 + 0.1 + k * (W - 0.2) / 23, 0, zc), (0.045, 0.44, H - 0.04)))
+for k in range(7):  # flat tubes across the fins
+    g["Copper"].append(box((0, 0, 0.5 + k * 0.22), (W - 0.06, 0.52, 0.05)))  # 0.04 past the fins
+for z in (0.22, 2.08):  # tanks z 0.06..0.38 and 1.92..2.24 (overlap the core)
+    g["Dark"].append(box((0, 0, z), (W + 0.12, 0.56, 0.32), bev=0.06))
+for s in (-1, 1):  # side brackets through the tank ends
+    g["Metal"].append(box((s * (W / 2 + 0.05), 0, zc), (0.08, 0.5, H + 0.5)))
+g["Chrome"].append(cyl((0.85, 0, 2.31), 0.16, 0.2, verts=24))  # filler neck z 2.21..2.41
+cap = cyl((0.85, 0, 2.46), 0.27, 0.12, verts=32)  # cap z 2.40..2.52
+mc.bevel(cap, 0.03, 2)
+g["Chrome"].append(cap)
+g["Dark"].append(cyl((0.85, 0, 2.54), 0.12, 0.08, verts=16))  # cap knob
+g["Chrome"].append(cyl((0.4, -0.29, 0.22), 0.07, 0.1, rot=Y90, verts=6))  # drain plug on the bottom tank front
+# hoses: top one leaves the top tank to the left and bends up, bottom one leaves the bottom tank to the right and bends down
+for (x0, sx, z, up) in ((-W / 2 - 0.06, -1, 2.08, 1), (W / 2 + 0.06, 1, 0.22, -1)):
+    g["Chrome"].append(cyl((x0 + sx * 0.12, 0, z), 0.15, 0.34, rot=X90, verts=24))  # neck
+    xh = x0 + sx * 0.55
+    g["Blue"].append(cyl(((x0 + sx * 0.2 + xh) / 2, 0, z), 0.2, abs(xh - x0 - sx * 0.2), rot=X90, verts=28))
+    g["Blue"].append(sphere((xh, 0, z), 0.2, seg=28, rings=14))  # elbow
+    g["Blue"].append(cyl((xh, 0, z + up * 0.3), 0.2, 0.6, verts=28))  # leg up / down
+    g["Metal"].append(torus((x0 + sx * 0.33, 0, z), 0.2, 0.045, rot=X90, seg=28, minor=8))  # clamp
+g["Dark"].append(box((0, 0.27, zc), (W - 0.3, 0.12, H - 0.1)))  # fan shroud on the back (y 0.21..0.33)
+g["Dark"].append(torus((0, 0.36, zc), 0.66, 0.06, rot=Y90, seg=40, minor=8))  # fan ring
+g["Dark"].append(cyl((0, 0.48, zc), 0.22, 0.3, rot=Y90, verts=24))  # motor
+for k in range(7):  # blades
+    a = k / 7 * 2 * math.pi
+    g["Metal"].append(box((math.cos(a) * 0.38, 0.4, zc + math.sin(a) * 0.38), (0.5, 0.04 if k % 2 else 0.06, 0.18), rot=(0.35, -a, 0)))
+roots.append(finish("Part_radiator", g))
+
+# nitro tank: upright blue bottle with a white label band and red stripes, straps, chrome valve with a red handwheel,
+# a pressure gauge facing front and a braided feed line
+g = {"Blue": [], "Chrome": [], "Dark": [], "White": [], "Accent": [], "Metal": [], "Rubber": []}
+r = 0.62
+g["Blue"].append(cyl((0, 0, 1.2), r, 2.0, verts=48))  # body z 0.2..2.2
+dome = sphere((0, 0, 2.2), r, seg=48, rings=24)
+dome.scale = (1, 1, 0.7)  # shoulder up to z 2.63
+g["Blue"].append(dome)
+foot = sphere((0, 0, 0.2), r, seg=48, rings=24)
+foot.scale = (1, 1, 0.3)
+g["Blue"].append(foot)
+g["Rubber"].append(cyl((0, 0, 0.06), 0.46, 0.12, verts=40))  # foot ring z 0..0.12
+g["White"].append(cyl((0, 0, 1.2), r + 0.035, 0.7, verts=48))  # label band z 0.85..1.55
+for z in (0.85, 1.55):
+    g["Accent"].append(cyl((0, 0, z), r + 0.07, 0.09, verts=48))  # red stripes on the label edges
+for z in (0.45, 1.95):
+    g["Metal"].append(torus((0, 0, z), r + 0.02, 0.045, seg=48, minor=8))  # mounting straps
+g["Chrome"].append(cyl((0, 0, 2.72), 0.16, 0.32, verts=24))  # neck z 2.56..2.88
+g["Chrome"].append(box((0, 0, 2.99), (0.5, 0.42, 0.36), bev=0.06))  # valve body z 2.81..3.17
+g["Metal"].append(cyl((0, 0, 3.28), 0.05, 0.3, verts=12))  # stem z 3.13..3.43
+g["Accent"].append(torus((0, 0, 3.4), 0.3, 0.05, seg=36, minor=8))  # handwheel
+g["Accent"].append(box((0, 0, 3.4), (0.6, 0.06, 0.06)))
+g["Accent"].append(box((0, 0, 3.4), (0.08, 0.6, 0.08)))  # crossed spokes of different size (no shared planes)
+g["Metal"].append(cyl((0, -0.32, 2.99), 0.05, 0.24, rot=Y90, verts=12))  # gauge stem y -0.44..-0.2
+g["Chrome"].append(cyl((0, -0.48, 2.99), 0.27, 0.12, rot=Y90, verts=36))  # gauge case y -0.54..-0.42
+g["White"].append(cyl((0, -0.52, 2.99), 0.22, 0.1, rot=Y90, verts=36))  # face y -0.57 (0.03 proud)
+g["Chrome"].append(torus((0, -0.565, 2.99), 0.235, 0.035, rot=Y90, seg=36, minor=8))  # bezel
+g["Accent"].append(box((0.05, -0.59, 3.03), (0.03, 0.03, 0.17), rot=(0, math.radians(-40), 0)))  # needle
+g["Dark"].append(cyl((0, -0.6, 2.99), 0.035, 0.04, rot=Y90, verts=10))  # needle pin
+g["Chrome"].append(cyl((0.35, 0, 2.99), 0.09, 0.22, rot=X90, verts=16))  # outlet fitting x 0.24..0.46
+g["Dark"].append(cyl((0.6, 0, 2.99), 0.075, 0.3, rot=X90, verts=16))  # braided line
+g["Dark"].append(sphere((0.75, 0, 2.99), 0.075, seg=16, rings=8))
+g["Dark"].append(cyl((0.75, 0, 2.45), 0.075, 1.08, verts=16))  # down the side, clear of the bottle
+g["Chrome"].append(cyl((0.75, 0, 1.88), 0.1, 0.14, verts=16))  # end fitting
+roots.append(finish("Part_nitro_tank", g))
+
+# V12 block: two cylinder banks in a V with red cam covers and coil packs, gold plenum with twelve chrome velocity
+# stacks, copper headers into side collectors, timing cover with pulleys in front, flywheel behind
+g = {"Metal": [], "Dark": [], "Accent": [], "Chrome": [], "Copper": [], "Gold": []}
+L = 3.6
+g["Dark"].append(box((0, 0, 0.25), (3.2, 1.4, 0.44), bev=0.08))  # oil pan z 0.03..0.47
+g["Metal"].append(box((0, 0, 0.95), (L, 1.7, 1.1), bev=0.12))  # crankcase z 0.4..1.5
+for s in (-1, 1):
+    th = -s * math.radians(32)
+    up = Vector((0, -math.sin(th), math.cos(th)))
+    out = Vector((0, math.cos(th), math.sin(th))) * s
+    bc = Vector((0, s * 0.45, 1.75))
+    g["Metal"].append(box(tuple(bc), (L - (0.1 if s > 0 else 0.22), 0.95, 1.0), bev=0.08, rot=(th, 0, 0)))  # bank (ends 0.06 apart)
+    g["Accent"].append(box(tuple(bc + up * 0.62), (L - 0.3, 0.8, 0.32), bev=0.1, rot=(th, 0, 0)))  # cam cover
+    for k in range(6):
+        x = -1.35 + k * 0.54
+        g["Dark"].append(cyl(tuple(bc + up * 0.82 + Vector((x, 0, 0))), 0.11, 0.24, rot=(th, 0, 0), verts=16))  # coil packs
+        a = bc + up * 0.1 + out * 0.3 + Vector((x, 0, 0))
+        b = Vector((x, s * 1.32, 1.05))
+        g["Copper"].append(cyl_ab(tuple(a), tuple(b), 0.11, verts=16))  # header
+    g["Copper"].append(cyl((0, s * 1.32, 1.05), 0.2, 3.2, rot=X90, verts=24))  # collector
+    g["Copper"].append(cyl((-1.75, s * 1.32, 1.05), 0.24, 0.3, rot=X90, verts=24))  # collector flange
+g["Gold"].append(box((0, 0, 2.55), (L - 0.7, 0.62, 0.42), bev=0.1))  # plenum in the V, z 2.34..2.76
+for sy in (-1, 1):
+    for k in range(6):
+        x = -1.25 + k * 0.5
+        g["Chrome"].append(cone((x, sy * 0.17, 2.96), 0.1, 0.15, 0.46))  # stack z 2.73..3.19
+        g["Chrome"].append(torus((x, sy * 0.17, 3.19), 0.15, 0.03, seg=24, minor=6))  # flared lip
+        g["Dark"].append(cyl((x, sy * 0.17, 3.11), 0.12, 0.04, verts=20))  # mouth, 0.06 under the lip
+g["Metal"].append(box((1.88, 0, 1.3), (0.26, 1.4, 1.5), bev=0.06))  # timing cover x 1.75..2.01
+for (y, z, rr) in ((0, 0.9, 0.36), (0.45, 1.8, 0.22), (-0.45, 1.8, 0.22)):
+    g["Chrome"].append(cyl((2.1, y, z), rr, 0.24, rot=X90, verts=32))  # pulleys x 1.98..2.22
+    g["Dark"].append(cyl((2.2, y, z), rr * 0.4, 0.12, rot=X90, verts=12))  # hubs, 0.04 proud
+g["Dark"].append(cyl((-1.9, 0, 1.0), 0.85, 0.16, rot=X90, verts=48))  # flywheel x -1.98..-1.82, bottom z 0.15
+g["Metal"].append(torus((-1.9, 0, 1.0), 0.85, 0.05, rot=X90, seg=48, minor=8))  # ring gear
+roots.append(finish("Part_v12_block", g))
+
+# quantum core (Mythic): a glowing violet crystal held by energy beams in a gold-trimmed octagonal cage
+g = {"Dark": [], "Gold": [], "Violet": [], "Chrome": []}
+base = cyl((0, 0, 0.15), 1.1, 0.3, verts=8)  # z 0..0.3
+mc.bevel(base, 0.04, 2)
+g["Dark"].append(base)
+g["Gold"].append(cyl((0, 0, 0.3), 1.16, 0.08, verts=8))  # trim z 0.26..0.34
+top = cyl((0, 0, 2.86), 1.0, 0.26, verts=8)  # z 2.73..2.99
+mc.bevel(top, 0.04, 2)
+g["Dark"].append(top)
+g["Gold"].append(cyl((0, 0, 2.72), 1.06, 0.08, verts=8))  # trim z 2.68..2.76
+for k in range(8):  # cage bars z 0.3..2.72, inside both plates
+    a = k / 8 * 2 * math.pi + math.pi / 8
+    g["Chrome"].append(cyl((math.cos(a) * 0.84, math.sin(a) * 0.84, 1.51), 0.06, 2.42, verts=12))
+g["Violet"].append(cone((0, 0, 2.0), 0.6, 0.0, 1.0, verts=6))  # crystal: upper point z 1.5..2.5
+g["Violet"].append(cone((0, 0, 1.12), 0.0, 0.6, 0.8, verts=6))  # lower point z 0.72..1.52 (0.02 into the upper)
+for (z0, z1) in ((0.36, 0.95), (2.25, 2.7)):
+    g["Violet"].append(cyl(((0, 0, (z0 + z1) / 2)), 0.05, z1 - z0, verts=12))  # energy beams to the emitters
+g["Chrome"].append(cyl((0, 0, 0.4), 0.24, 0.16, verts=24))  # emitter on the base z 0.32..0.48
+g["Chrome"].append(cyl((0, 0, 2.63), 0.24, 0.16, verts=24))  # emitter under the lid z 2.55..2.71
+for rx, rz in ((0.55, 0.0), (-0.55, 1.1)):
+    g["Gold"].append(torus((0, 0, 1.55), 0.74, 0.03, rot=(rx, 0, rz), seg=48, minor=6))  # orbit rings
+g["Chrome"].append(cyl((0, 0, 3.04), 0.3, 0.12, verts=8))  # lid knob z 2.98..3.10
+roots.append(finish("Part_quantum_core", g))
+
+# plasma turbine (Mythic): jet-style turbine on a cradle; chrome intake lip, pitched fan blades and spinner in front,
+# glowing plasma bands and a plasma ring held by four struts, a nozzle with a plasma glow at the back
+g = {"Metal": [], "Chrome": [], "Dark": [], "Plasma": []}
+zc = 1.6
+g["Metal"].append(cyl((0, 0, zc), 0.95, 2.4, rot=X90, verts=48))  # casing x -1.2..1.2
+g["Chrome"].append(torus((1.2, 0, zc), 0.95, 0.1, rot=X90, seg=48, minor=12))  # intake lip
+g["Dark"].append(cyl((1.12, 0, zc), 0.88, 0.1, rot=X90, verts=48))  # intake throat, recessed
+for k in range(14):  # fan blades: radial, pitched 30 deg, alternating thickness
+    a = k / 14 * 2 * math.pi
+    bl = box((0, 0, 0), (0.05 if k % 2 else 0.07, 0.24, 0.6))
+    bl.location = (0, 0, 0.5)
+    bpy.context.view_layer.update()
+    placed(bl, Matrix.Translation((1.24, 0, zc)) @ Matrix.Rotation(a, 4, "X") @ Matrix.Rotation(0.5, 4, "Z"))
+    g["Metal"].append(bl)
+g["Chrome"].append(cone((1.42, 0, zc), 0.3, 0.02, 0.5, rot=(0, math.pi / 2, 0)))  # spinner x 1.17..1.67
+for x in (0.55, -0.75):
+    g["Plasma"].append(torus((x, 0, zc), 0.95, 0.045, rot=X90, seg=48, minor=8))  # glowing bands in the casing
+g["Plasma"].append(torus((-0.1, 0, zc), 1.35, 0.11, rot=X90, seg=64, minor=12))  # plasma ring
+for k in range(4):
+    a = k / 4 * 2 * math.pi + math.pi / 4
+    p0 = (-0.1, math.cos(a) * 0.9, zc + math.sin(a) * 0.9)
+    p1 = (-0.1, math.cos(a) * 1.3, zc + math.sin(a) * 1.3)
+    g["Chrome"].append(cyl_ab(p0, p1, 0.06, verts=12))  # strut
+    g["Chrome"].append(sphere(p1, 0.13, seg=16, rings=8))  # node on the ring
+g["Chrome"].append(cone((-1.47, 0, zc), 0.9, 0.6, 0.6, rot=(0, -math.pi / 2, 0), verts=48))  # nozzle x -1.77..-1.17
+g["Plasma"].append(cyl((-1.85, 0, zc), 0.52, 0.04, rot=X90, verts=40))  # exhaust glow x -1.87..-1.83 (0.06 off the cap)
+g["Dark"].append(box((0, 0, 0.05), (2.5, 1.5, 0.1), bev=0.03))  # base plate z 0..0.1
+for x in (-0.65, 0.65):
+    g["Dark"].append(box((x, 0, 0.455), (0.4, 1.1, 0.79), bev=0.05))  # saddles z 0.06..0.85 (casing bottom 0.65)
+roots.append(finish("Part_plasma_turbine", g))
 
 # ---------------------------------------------------------------- tuning parts
 # ECU (chip tune): finned aluminium box, connector, exposed board with a gold chip

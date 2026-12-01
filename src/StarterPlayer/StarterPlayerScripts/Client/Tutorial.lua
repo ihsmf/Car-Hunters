@@ -91,15 +91,6 @@ local function anyCarGeared(st)
 	return false
 end
 
-local function mixPicked()
-	for _, v in pairs(K.state.mix or {}) do
-		if (tonumber(v) or 0) > 0 then
-			return true
-		end
-	end
-	return false
-end
-
 -- platform upgrade: next cost (nil at max) and whether the player can pay it now
 local function platformCost(st)
 	local cost = TrapConfig.NextCost(st.trapLevel or 1)
@@ -124,32 +115,22 @@ local STEPS = {
 		-- a point on the run apron on the player's side, inside the safe zone behind the arch
 		function(_, hrp) return archPoint(hrp, -30) end,
 		function() return events.banked end },
-	{ "THROW PARTS AT YOUR PLATFORM", "At your platform open THROW, press ALL, then THROW", nil,
+	{ "THROW YOUR PARTS", "At your platform press THROW - all your parts go in, one car comes out", nil,
 		function(st) return trapPad(st) end,
 		function(st) return (st.stats and st.stats.throws or 0) > 0 end, nil,
-		function()
-			if K.state.open == "throw" then
-				return mixPicked() and K.panels.throwGo or K.panels.throwAll
-			end
-			return K.hud.throw
-		end },
+		function() return K.state.open == nil and K.hud.throw or nil end },
 	{ "YOUR GARAGE", "Open GARAGE: every parked car earns money every second", nil,
 		function() return nil end,
 		function() return K.state.open == "garage" end, nil,
 		function() return K.hud.garageBtn end },
-	{ "UPGRADE YOUR PLATFORM", "Open THROW at your platform and press UPGRADE: more luck for rarer cars", nil,
+	{ "UPGRADE YOUR PLATFORM", "At your platform press UPGRADE on the PLATFORM card: more luck for rarer cars", nil,
 		function(st) return K.state.open == nil and trapPad(st) or nil end,
 		-- also passes when the upgrade can't be paid (after a short look), so a broke player never gets stuck here
 		function(st)
 			local cost, ok = platformCost(st)
 			return (st.trapLevel or 1) >= 2 or cost == nil or (not ok and since(6) > 8)
 		end, nil,
-		function()
-			if K.state.open == "throw" then
-				return K.panels.trapUpgradeBtn
-			end
-			return K.state.open == nil and K.hud.throw or nil
-		end },
+		function() return K.state.open == nil and K.hud.trapUpgradeBtn or nil end },
 	{ "VISIT BIG TONY", "Walk up to Big Tony and APPLY your free gear to a car", nil,
 		function() return K.state.open == nil and mapSpot("TonyGarage", "TonySpot", MapConfig.Tony) or nil end,
 		-- done when a car runs a gear or a gear was used up; no gear and no car to put one on = nothing to do here
@@ -308,7 +289,7 @@ local function tick()
 	elseif step == 6 then
 		local cost, ok = platformCost(st)
 		if cost and ok then
-			body = string.format("Open THROW at your platform and press UPGRADE ($%s): more luck for rarer cars", Util.FormatNumber(cost))
+			body = string.format("At your platform press UPGRADE ($%s) on the PLATFORM card: more luck for rarer cars", Util.FormatNumber(cost))
 		elseif cost then
 			body = string.format("The upgrade costs $%s - you'll do it later, moving on...", Util.FormatNumber(cost))
 			target = nil
@@ -326,7 +307,7 @@ local function tick()
 		d.Size = UDim2.fromOffset(i == step and 9 or 6, i == step and 9 or 6)
 	end
 	show("step" .. step .. def[1], step .. "/" .. (DONE - 1), "STEP", color, def[1], body, prog, progText, true)
-	-- steps that happen inside a panel (garage, throw, Tony, jobs): the card goes on top of the panel's dim, at the very top
+	-- steps that happen inside a panel (garage, Tony, jobs): the card goes on top of the panel's dim, at the very top
 	local inPanel = K.state.open ~= nil
 	w.card.ZIndex = inPanel and 30 or 1
 	K.hud.tutInPanel = inPanel

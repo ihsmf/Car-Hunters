@@ -4,13 +4,15 @@ local EconomyConfig = require(script.Parent.EconomyConfig)
 
 local CarConfig = {}
 
-CarConfig.RarityOrder = { "Common", "Uncommon", "Rare", "Epic", "Legendary" }
+CarConfig.RarityOrder = { "Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic" }
 CarConfig.Rarities = {
 	Common = { index = 1, color = C(176, 184, 196), soft = C(232, 235, 240) },
 	Uncommon = { index = 2, color = C(76, 201, 128), soft = C(214, 245, 226) },
 	Rare = { index = 3, color = C(72, 152, 255), soft = C(214, 232, 255) },
 	Epic = { index = 4, color = C(255, 77, 109), soft = C(255, 220, 226) },
 	Legendary = { index = 5, color = C(255, 176, 32), soft = C(255, 238, 200) },
+	-- v27: prism = animated rainbow effects (aura, reveal shine, exhaust); color = the static fallback
+	Mythic = { index = 6, color = C(200, 80, 255), soft = C(240, 220, 255), prism = true },
 }
 
 CarConfig.MaxLevel = 10
@@ -21,7 +23,7 @@ CarConfig.UpgradeCostBase = 0.5
 CarConfig.UpgradeCostGrowth = 1.35
 -- v22: rarer cars earn proportionally more (base income in the list x this); value / upgrade / sell scale with it
 -- v24: Epic 2.2 -> 2.4, Legendary 3 -> 3.5 (late game lost permanent tuning; late costs re-tuned with tools/econ_sim.py)
-CarConfig.RarityIncomeMult = { Common = 1, Uncommon = 1.3, Rare = 1.7, Epic = 2.4, Legendary = 3.5 }
+CarConfig.RarityIncomeMult = { Common = 1, Uncommon = 1.3, Rare = 1.7, Epic = 2.4, Legendary = 3.5, Mythic = 5 }
 
 -- Fictional parody cars: inspired by familiar body styles, no real names, logos or badges.
 local list = {
@@ -128,9 +130,30 @@ local list = {
 	{ id = "ferarri_enzo", name = "Cavallo Enzio", rarity = "Legendary", style = "proto", income = 900, body = C(200, 10, 20), accent = C(20, 20, 24), neon = C(255, 60, 40), tag = "Named after the boss himself." },
 	{ id = "lamborgini_revuelto", name = "Taurio Revolto", rarity = "Legendary", style = "supercar", income = 1100, body = C(255, 120, 0), accent = C(20, 20, 24), neon = C(255, 170, 40), tag = "A bull with a battery." },
 	{ id = "konigseg_regera", name = "Nordik Regal", rarity = "Legendary", style = "proto", income = 1300, body = C(30, 30, 34), accent = C(220, 180, 60), neon = C(255, 210, 90), tag = "One gear. All the speed." },
+	-- ---- v27: Mythic (20 hypercars and concepts; huge throws and boss districts only)
+	{ id = "lotos_evija", name = "Lumen Eviya", rarity = "Mythic", style = "proto", income = 2000, body = C(30, 34, 40), accent = C(255, 220, 40), neon = C(255, 230, 80), tag = "Two thousand horses, zero noise." },
+	{ id = "czinjer_21c", name = "Forgia Twenty-One", rarity = "Mythic", style = "proto", income = 2100, body = C(60, 64, 70), accent = C(255, 90, 20), neon = C(255, 120, 40), tag = "Printed, not built." },
+	{ id = "ssc_tuatarra", name = "Saltflat Tuatarra", rarity = "Mythic", style = "proto", income = 2200, body = C(240, 240, 244), accent = C(20, 20, 24), neon = C(80, 200, 255), tag = "Fastest lizard on the salt." },
+	{ id = "ferarri_daytona_sp3", name = "Cavallo Daytonna", rarity = "Mythic", style = "supercar", income = 2300, body = C(200, 10, 20), accent = C(20, 20, 24), neon = C(255, 70, 50), tag = "A 24-hour race in one car." },
+	{ id = "gordon_t50", name = "Murrow Fan-Fifty", rarity = "Mythic", style = "supercar", income = 2400, body = C(0, 110, 120), accent = C(20, 20, 24), neon = C(60, 255, 230), tag = "A fan that sucks it to the road." },
+	{ id = "maklaren_speedtayl", name = "Orbital Longtail", rarity = "Mythic", style = "proto", income = 2500, body = C(200, 210, 225), accent = C(20, 20, 24), neon = C(120, 180, 255), tag = "Three seats, one very long tail." },
+	{ id = "rimak_konsept1", name = "Volta Concept Uno", rarity = "Mythic", style = "proto", income = 2550, body = C(20, 120, 200), accent = C(20, 20, 24), neon = C(80, 220, 255), tag = "The first spark of a legend." },
+	{ id = "lamborgini_tsentenario", name = "Taurio Centenaro", rarity = "Mythic", style = "proto", income = 2650, body = C(30, 30, 34), accent = C(255, 210, 0), neon = C(255, 220, 40), tag = "A birthday cake with 770 hp." },
+	{ id = "bugati_diwo", name = "Etoile Divino", rarity = "Mythic", style = "proto", income = 2750, body = C(110, 150, 170), accent = C(20, 20, 24), neon = C(120, 220, 255), tag = "Corners like a goddess." },
+	{ id = "henessy_venom_f5", name = "Hexley Tornado F5", rarity = "Mythic", style = "proto", income = 2850, body = C(255, 140, 0), accent = C(20, 20, 24), neon = C(255, 170, 40), tag = "Named after the biggest storm." },
+	{ id = "konigseg_cc850", name = "Nordik CC-Eight-Fifty", rarity = "Mythic", style = "proto", income = 2950, body = C(230, 230, 226), accent = C(200, 30, 30), neon = C(255, 80, 80), tag = "A manual gearbox from the future." },
+	{ id = "ferarri_fxxk", name = "Cavallo FX-Track", rarity = "Mythic", style = "proto", income = 3050, body = C(20, 20, 24), accent = C(220, 16, 20), spoiler = true, neon = C(255, 50, 30), tag = "Too wild for public roads." },
+	{ id = "pagany_zonda_r", name = "Zephyr Zondar", rarity = "Mythic", style = "proto", income = 3150, body = C(40, 42, 46), accent = C(220, 30, 30), spoiler = true, neon = C(255, 60, 60), tag = "A screaming V12 with no rules." },
+	{ id = "mursides_amg_won", name = "Stellar Project Won", rarity = "Mythic", style = "proto", income = 3250, body = C(190, 196, 204), accent = C(20, 20, 24), spoiler = true, neon = C(60, 255, 200), tag = "A race-car engine with a number plate." },
+	{ id = "pagany_utopya", name = "Zephyr Utopio", rarity = "Mythic", style = "supercar", income = 3350, body = C(20, 60, 110), accent = C(220, 180, 60), chrome = true, neon = C(120, 170, 255), tag = "Clockwork art at 200 mph." },
+	{ id = "lamborgini_venenno", name = "Taurio Venomo", rarity = "Mythic", style = "proto", income = 3450, body = C(90, 96, 104), accent = C(30, 200, 80), spoiler = true, neon = C(60, 255, 120), tag = "A stealth fighter with plates." },
+	{ id = "konigseg_one1", name = "Nordik One-to-One", rarity = "Mythic", style = "proto", income = 3600, body = C(30, 30, 34), accent = C(255, 120, 20), spoiler = true, neon = C(255, 150, 40), tag = "One horsepower per kilo." },
+	{ id = "bugati_tsentodieci", name = "Etoile Centodiece", rarity = "Mythic", style = "proto", income = 3750, body = C(236, 238, 242), accent = C(20, 70, 180), neon = C(80, 160, 255), tag = "Ten of them. Ever." },
+	{ id = "bugati_bolid", name = "Etoile Bolide-X", rarity = "Mythic", style = "proto", income = 3900, body = C(20, 40, 110), accent = C(20, 20, 24), spoiler = true, neon = C(60, 140, 255), tag = "A track missile with sixteen cylinders." },
+	{ id = "bugati_shiron_ss", name = "Etoile Shiro Supreme", rarity = "Mythic", style = "proto", income = 4000, body = C(240, 120, 20), accent = C(20, 20, 24), neon = C(255, 150, 40), tag = "Three hundred miles an hour, officially." },
 }
 do -- show order: rarity, then income
-	local idx = { Common = 1, Uncommon = 2, Rare = 3, Epic = 4, Legendary = 5 }
+	local idx = { Common = 1, Uncommon = 2, Rare = 3, Epic = 4, Legendary = 5, Mythic = 6 }
 	table.sort(list, function(a, b)
 		if idx[a.rarity] ~= idx[b.rarity] then
 			return idx[a.rarity] < idx[b.rarity]
@@ -155,7 +178,10 @@ CarConfig.Exclusive = {
 
 CarConfig.List = list
 CarConfig.ById = {}
-CarConfig.ByRarity = { Common = {}, Uncommon = {}, Rare = {}, Epic = {}, Legendary = {} }
+CarConfig.ByRarity = {}
+for _, r in ipairs(CarConfig.RarityOrder) do
+	CarConfig.ByRarity[r] = {}
+end
 for i, def in ipairs(list) do
 	def.order = i
 	def.baseIncome = def.income
@@ -176,14 +202,15 @@ end
 -- v13 catch by RARITY POINTS: a throw adds up the points of every part thrown (PartConfig.Parts[id].points);
 -- the car rarity odds come from this curve (log-interpolated between the rows). Top cars stay rare on purpose.
 CarConfig.PointRows = {
-	{ 1, { Common = 72, Uncommon = 22, Rare = 5.5, Epic = 0.48, Legendary = 0.02 } },
-	{ 4, { Common = 58, Uncommon = 30, Rare = 10, Epic = 1.9, Legendary = 0.1 } },
-	{ 10, { Common = 42, Uncommon = 34, Rare = 19.75, Epic = 4, Legendary = 0.25 } },
-	{ 22, { Common = 28, Uncommon = 36, Rare = 27.4, Epic = 8, Legendary = 0.6 } },
-	{ 50, { Common = 15, Uncommon = 32, Rare = 37.5, Epic = 14, Legendary = 1.5 } },
-	{ 200, { Common = 4, Uncommon = 18, Rare = 42, Epic = 30, Legendary = 6 } },
-	{ 500, { Common = 2, Uncommon = 12, Rare = 38, Epic = 38, Legendary = 10 } }, -- deep districts keep paying off
-	{ 1000, { Common = 1, Uncommon = 6, Rare = 33, Epic = 45, Legendary = 15 } },
+	{ 1, { Common = 72, Uncommon = 22, Rare = 5.5, Epic = 0.48, Legendary = 0.02, Mythic = 0 } },
+	{ 4, { Common = 58, Uncommon = 30, Rare = 10, Epic = 1.9, Legendary = 0.1, Mythic = 0 } },
+	{ 10, { Common = 42, Uncommon = 34, Rare = 19.75, Epic = 4, Legendary = 0.25, Mythic = 0 } },
+	{ 22, { Common = 28, Uncommon = 36, Rare = 27.4, Epic = 8, Legendary = 0.6, Mythic = 0 } },
+	{ 50, { Common = 15, Uncommon = 32, Rare = 37.5, Epic = 14, Legendary = 1.5, Mythic = 0 } },
+	-- v27 Mythic: only big throws (Mythic parts, boss districts); its share is taken from Common / Uncommon
+	{ 200, { Common = 3.9, Uncommon = 17.8, Rare = 42, Epic = 30, Legendary = 6, Mythic = 0.3 } },
+	{ 500, { Common = 1.5, Uncommon = 11.5, Rare = 38, Epic = 38, Legendary = 10, Mythic = 1 } }, -- deep districts keep paying off
+	{ 1000, { Common = 0, Uncommon = 4, Rare = 33, Epic = 45, Legendary = 15, Mythic = 3 } },
 }
 function CarConfig.ChancesForPoints(points)
 	local rows = CarConfig.PointRows
@@ -240,22 +267,20 @@ function CarConfig.UpgradeCost(def, level)
 	return math.ceil(def.value * CarConfig.UpgradeCostBase * (CarConfig.UpgradeCostGrowth ^ (level - 1)))
 end
 
-function CarConfig.UpgradeParts(def, level)
-	return PartConfig.PartForRarity[def.rarity], 1 + math.floor((level - 1) / 3)
-end
-
 function CarConfig.IsHighTier(rarity)
-	return rarity == "Epic" or rarity == "Legendary"
+	local r = CarConfig.Rarities[rarity]
+	return r ~= nil and r.index >= CarConfig.Rarities.Epic.index -- Epic, Legendary, Mythic
 end
 
 function CarConfig.PityRow(row)
-	-- pity guarantees an Epic; a Legendary keeps its own (small) chance on top
-	local l = math.min(row.Legendary * 3, 20)
-	return { Common = 0, Uncommon = 0, Rare = 0, Epic = 100 - l, Legendary = l }
+	-- pity guarantees an Epic; a Legendary / Mythic keep their own (small) chance on top
+	local l = math.min((row.Legendary or 0) * 3, 20)
+	local m = math.min((row.Mythic or 0) * 3, 5)
+	return { Common = 0, Uncommon = 0, Rare = 0, Epic = 100 - l - m, Legendary = l, Mythic = m }
 end
 
--- luck as a multiplier: Rare/Epic/Legendary weights x mult, renormalised to 100 (mult <= 1: an unchanged copy)
-local LUCKY = { Rare = true, Epic = true, Legendary = true }
+-- luck as a multiplier: Rare/Epic/Legendary/Mythic weights x mult, renormalised to 100 (mult <= 1: an unchanged copy)
+local LUCKY = { Rare = true, Epic = true, Legendary = true, Mythic = true }
 function CarConfig.ApplyLuck(chances, mult)
 	local out = table.clone(chances)
 	mult = tonumber(mult) or 1
@@ -285,17 +310,27 @@ function CarConfig.RollPoints(points, pity, r1, r2, luck)
 	row = CarConfig.ApplyLuck(row, luck)
 	local total = 0
 	for _, r in ipairs(CarConfig.RarityOrder) do
-		total = total + row[r]
+		total = total + (row[r] or 0)
 	end
 	local target = r1 * total
 	local acc = 0
-	local rarity = "Legendary"
+	local rarity = nil
 	for _, r in ipairs(CarConfig.RarityOrder) do
-		acc = acc + row[r]
-		if row[r] > 0 and target < acc then
+		acc = acc + (row[r] or 0)
+		if (row[r] or 0) > 0 and target < acc then
 			rarity = r
 			break
 		end
+	end
+	if not rarity then -- r1 ~ 1 or float rounding: the highest rarity with a non-zero weight
+		for i = #CarConfig.RarityOrder, 1, -1 do
+			local r = CarConfig.RarityOrder[i]
+			if (row[r] or 0) > 0 then
+				rarity = r
+				break
+			end
+		end
+		rarity = rarity or "Common"
 	end
 	local pool = CarConfig.ByRarity[rarity]
 	local def = pool[math.floor(r2 * #pool) + 1] or pool[#pool]

@@ -146,11 +146,14 @@ local function buildWindow()
 				send()
 			end })
 	end
-	-- parts steppers: 10 parts in two rows of five, in their own well
-	local steps = well(mine, 226, 174)
+	-- parts steppers: rows of five in their own well; two rows show, the rest scroll (v27: 16 parts)
+	local rowsN = math.ceil(#PartConfig.Order / 5)
+	local steps = K.new("ScrollingFrame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 6,
+		ScrollBarImageColor3 = P.ink, CanvasSize = UDim2.fromOffset(0, rowsN * 84 + 4), ScrollingDirection = Enum.ScrollingDirection.Y, ZIndex = 24 },
+		well(mine, 226, 174))
 	w.partRows = {}
 	for i, id in ipairs(PartConfig.Order) do
-		local x, y = 3 + ((i - 1) % 5) * 84, 4 + math.floor((i - 1) / 5) * 84
+		local x, y = 3 + ((i - 1) % 5) * 82, 4 + math.floor((i - 1) / 5) * 84
 		local img = K.new("ImageLabel", { Position = UDim2.fromOffset(x + 22, y), Size = UDim2.fromOffset(36, 36), BackgroundTransparency = 1, Image = Icons.Get(id) or "", ZIndex = 25 }, steps)
 		local n = K.text(steps, { Text = "0", TextSize = 17, TextColor3 = P.ink, Outline = false, Position = UDim2.fromOffset(x, y + 36), Size = UDim2.fromOffset(80, 18), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 25 })
 		K.toy(steps, { Text = "-", Color = P.red, Size = UDim2.fromOffset(36, 30), Position = UDim2.fromOffset(x + 2, y + 54), TextSize = 20, ZIndex = 26, OnClick = function()
@@ -185,7 +188,7 @@ local function partsLine(parts)
 	local out = {}
 	for _, id in ipairs(PartConfig.Order) do
 		if parts and (parts[id] or 0) > 0 then
-			table.insert(out, parts[id] .. " " .. id)
+			table.insert(out, parts[id] .. " " .. (PartConfig.Parts[id] and PartConfig.Parts[id].name or id))
 		end
 	end
 	return #out > 0 and table.concat(out, ", ") or "no parts"

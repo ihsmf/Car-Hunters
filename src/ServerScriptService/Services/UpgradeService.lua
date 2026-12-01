@@ -41,18 +41,12 @@ function Upgrade.UpgradeCar(player, uid, expectedLevel)
 		S.Data.Notify(player, "maxLevel", nil, "warn")
 		return
 	end
-	local cost = CarConfig.UpgradeCost(def, car.level)
-	local partId, amount = CarConfig.UpgradeParts(def, car.level)
+	local cost = CarConfig.UpgradeCost(def, car.level) -- v27: money only (THROW uses up every part)
 	if d.money < cost then
 		S.Data.Notify(player, "noMoney", nil, "error")
 		return
 	end
-	if (d.parts[partId] or 0) < amount then
-		S.Data.Notify(player, "noParts", nil, "error")
-		return
-	end
 	d.money = d.money - cost
-	d.parts[partId] = d.parts[partId] - amount
 	car.level = car.level + 1
 	d.stats.upgrades = d.stats.upgrades + 1
 	S.Data.Notify(player, "upgraded", { car.level }, "good")

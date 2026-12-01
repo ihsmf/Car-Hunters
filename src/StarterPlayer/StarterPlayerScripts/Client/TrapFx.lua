@@ -142,7 +142,7 @@ local function effect(class, props)
 	return e
 end
 
--- one cinematic at a time: later ones wait in a queue (e.g. "SEE BEST CAR" pressed during another reveal)
+-- one cinematic at a time: later ones wait in a queue
 local busy, queue = false, {}
 local current -- ctx of the running cinematic
 
@@ -457,8 +457,8 @@ local function classic(res, baseIndex, ctx, def)
 	Cine.Shake(1 + lvl * 0.45, 0.6)
 	burst(padPos + Vector3.new(0, 3, 0), { c1 = rc, c2 = Color3.new(1, 1, 1), s1 = 0.8, life = 0.9, speed = 22 + lvl * 4, drag = 2 }, 30 + lvl * 20)
 	if lvl >= 4 then
-		-- hype without naming the rarity: the showcase's tier climb reveals it
-		Cine.Title(lvl >= 5 and "INSANE!!" or "WHOA!", rc, 1.1, 150, 0.28)
+		-- hype without naming the rarity (the showcase's tier climb reveals it); Mythic gets its own shout
+		Cine.Title(lvl >= 6 and "MYTHIC!!!" or lvl >= 5 and "INSANE!!" or "WHOA!", rc, lvl >= 6 and 1.3 or 1.1, lvl >= 6 and 170 or 150, 0.28)
 	end
 
 	-- 5) blackout: the screen goes fully dark, then the showcase (UI.ShowReveal) on a solid dark backdrop
@@ -583,9 +583,9 @@ function TrapFx.Abort()
 	end
 end
 
-function TrapFx.Play(res, baseIndex, onDone)
+function TrapFx.Play(res, baseIndex)
 	if busy then
-		table.insert(queue, { res, baseIndex, onDone })
+		table.insert(queue, { res, baseIndex })
 		return
 	end
 	busy = true
@@ -602,13 +602,10 @@ function TrapFx.Play(res, baseIndex, onDone)
 			warn("TrapFx cleanup: " .. tostring(err2))
 		end
 		current = nil
-		if onDone then
-			task.spawn(onDone)
-		end
 		local nextOne = table.remove(queue, 1)
 		busy = false
 		if nextOne then
-			TrapFx.Play(nextOne[1], nextOne[2], nextOne[3]) -- holds its own cinematic count before ours is released
+			TrapFx.Play(nextOne[1], nextOne[2]) -- holds its own cinematic count before ours is released
 		end
 		pcall(cinema, false)
 	end)

@@ -94,6 +94,11 @@ function Cine.Darken(alpha, t)
 	tw(vignette, t or 0.3, { BackgroundTransparency = 1 - alpha })
 end
 
+-- the screen is (nearly) fully dark right now (e.g. the THROW button already faded it out)
+function Cine.IsDark()
+	return vignette ~= nil and vignette.BackgroundTransparency < 0.05
+end
+
 local StarterGui = game:GetService("StarterGui")
 function Cine.Letterbox(on, t)
 	local h = on and 0.12 or 0 -- a share of the real screen height: the same look on phones, tablets and PCs

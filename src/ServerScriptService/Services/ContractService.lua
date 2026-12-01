@@ -87,8 +87,8 @@ local function rarityPool(d)
 	return #out > 0 and out or { { "Common", 1 } }
 end
 
-local BANK_MAX = { Common = 15, Uncommon = 10, Rare = 6, Epic = 3, Legendary = 2 }
-local CATCH_MULT = { Uncommon = 1.5, Rare = 2.2, Epic = 3, Legendary = 4 }
+local BANK_MAX = { Common = 15, Uncommon = 10, Rare = 6, Epic = 3, Legendary = 2, Mythic = 1 }
+local CATCH_MULT = { Uncommon = 1.5, Rare = 2.2, Epic = 3, Legendary = 4, Mythic = 6 }
 local KIND_WEIGHTS = { { "bank_rarity", 4 }, { "bank_part", 2 }, { "catch_rarity", 2 }, { "throw", 1 }, { "road", 1 }, { "combo", 1 },
 	{ "speed", 1 }, { "hotdrop", 1 } }
 
@@ -117,6 +117,9 @@ local function build(s)
 	elseif kind == "catch_rarity" then
 		local top = zi <= 2 and 3 or (zi <= 5 and 4 or 5) -- Rare / Epic / Legendary at most
 		c.rarity = CarConfig.RarityOrder[rng:NextInteger(2, top)]
+		if zi >= #MapConfig.ZoneOrder - 1 and rng:NextNumber() < 0.15 then
+			c.rarity = "Mythic" -- v27: a rare Mythic hunt once the last two districts are open
+		end
 		c.n = 1
 		c.reward = rewardFor(s, CATCH_MULT[c.rarity])
 	elseif kind == "bank_part" then
@@ -124,7 +127,7 @@ local function build(s)
 		c.part = pool[rng:NextInteger(1, #pool)]
 		c.zone = zone
 		local rarity = PartConfig.Parts[c.part].rarity
-		c.n = (rarity == "Legendary" or rarity == "Epic") and 1 or rng:NextInteger(2, 4)
+		c.n = CarConfig.IsHighTier(rarity) and 1 or rng:NextInteger(2, 4)
 		c.reward = rewardFor(s, 1 + c.n * 0.3)
 	elseif kind == "combo" then
 		c.n = 1

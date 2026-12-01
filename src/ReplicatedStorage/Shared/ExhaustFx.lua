@@ -32,12 +32,29 @@ local PRESETS = {
 		{ SMOKE, { C(255, 230, 150), C(255, 190, 60) }, 14, 1.8, { 1, 4 }, 5, 0.6, 0.3 },
 		{ SPARK, { C(255, 255, 255), C(255, 210, 63) }, 16, 0.9, { 0.6, 0 }, 12, 1, 0 },
 	},
+	-- v27: rainbow (prism) fire + sparkles; colour lists of 3+ make a multi-stop sequence
+	Mythic = {
+		{ FIRE, { C(255, 255, 255), C(200, 80, 255), C(80, 200, 255) }, 38, 0.34, { 1.3, 0.2 }, 13, 1, 0 },
+		{ SMOKE, { C(240, 200, 255), C(150, 110, 255), C(80, 200, 255) }, 14, 1.9, { 1, 4.2 }, 5, 0.7, 0.3 },
+		{ SPARK, { C(255, 80, 120), C(255, 190, 60), C(120, 255, 120), C(80, 220, 255), C(200, 80, 255) }, 20, 1, { 0.65, 0 }, 13, 1, 0 },
+	},
 }
+
+local function sequence(cols)
+	if #cols <= 2 then
+		return ColorSequence.new(cols[1], cols[2] or cols[1])
+	end
+	local kps = {}
+	for i, c in ipairs(cols) do
+		table.insert(kps, ColorSequenceKeypoint.new((i - 1) / (#cols - 1), c))
+	end
+	return ColorSequence.new(kps)
+end
 
 local function emitter(att, layer)
 	local e = Instance.new("ParticleEmitter")
 	e.Texture = layer[1]
-	e.Color = ColorSequence.new(layer[2][1], layer[2][2])
+	e.Color = sequence(layer[2])
 	e.Rate = layer[3]
 	e.Lifetime = NumberRange.new(layer[4] * 0.8, layer[4] * 1.2)
 	e.Size = NumberSequence.new(layer[5][1], layer[5][2])
@@ -72,14 +89,14 @@ function ExhaustFx.Attach(model, def, rarityIndex)
 		for _, layer in ipairs(preset) do
 			emitter(att, layer)
 		end
-		if def.rarity == "Legendary" or def.rarity == "Epic" then
+		if def.rarity == "Legendary" or def.rarity == "Epic" or def.rarity == "Mythic" then
 			CollectionService:AddTag(att, "Backfire")
-			att:SetAttribute("Color", def.rarity == "Legendary" and C(255, 210, 63) or C(255, 77, 109))
+			att:SetAttribute("Color", def.rarity == "Mythic" and C(200, 80, 255) or def.rarity == "Legendary" and C(255, 210, 63) or C(255, 77, 109))
 		end
 	end
-	if def.rarity == "Legendary" then
+	if def.rarity == "Legendary" or def.rarity == "Mythic" then
 		local light = Instance.new("PointLight")
-		light.Color = C(255, 190, 60)
+		light.Color = def.rarity == "Mythic" and C(200, 120, 255) or C(255, 190, 60)
 		light.Range = 10
 		light.Brightness = 2
 		light.Enabled = false

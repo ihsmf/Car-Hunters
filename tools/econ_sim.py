@@ -1,7 +1,7 @@
 """CAR HUNTERS economy simulator.
 
 Reads the real Luau configs (via lupa) and plays a greedy "average player" through the game:
-runs into the best district it can survive, banks loot, throws every part at the trap, parks the best cars,
+runs into the best district it can survive, banks loot, throws all banked parts at once (one car per throw, v27), parks the best cars,
 buys bays/floors/upgrades/perks/districts/skins and rebirths when allowed. Prints the time of each milestone.
 
   pip install lupa
@@ -52,12 +52,12 @@ Car, Eco, Map, Part, Shop, Skin = (req(n) for n in ("CarConfig", "EconomyConfig"
 Trap, Gear = req("TrapConfig"), req("GearConfig")
 GEAR = {g["id"]: g for g in lt(Gear.List)}
 RAR = lt(Car.RarityOrder)
-POOL = {r: [d["income"] for d in lt(Car.ByRarity[r])] for r in RAR}
-DROP = lt(Car.DropChances)
+POOL = {r: [d["income"] for d in (lt(Car.ByRarity[r]) or [])] for r in RAR}
+POOL_IDX = {d["id"]: i for r in RAR for i, d in enumerate(lt(Car.ByRarity[r]) or [])}
+POINTS = {k: v["points"] for k, v in lt(Part.Parts).items()}
 ZONES = lt(Map.ZoneOrder)
 UNLOCK = lt(Eco.ZoneUnlock)
 SPAWN = lt(Part.SpawnTables)
-PART_OF = lt(Part.PartForRarity)
 ORDER = lt(Part.Order)
 SLOT_COST = lt(Eco.SlotCosts)
 FLOOR_COST = lt(Eco.FloorCosts)
@@ -74,7 +74,7 @@ P = dict(
     pick_rate=0.22,          # parts per second while hunting (walk, dodge, spawn cooldowns)
     lane_speed=40,           # average running speed incl. speed lanes (studs/s)
     death={1: [0.06, 0.12, 0.18, 0.25, 0.28], 2: [0.3, 0.32, 0.36, 0.34, 0.33], 3: [0.4, 0.42, 0.45, 0.48, 0.42]},
-    batch_ui=6,              # seconds looking at the reel / results grid per batch
+    reveal_ui=4,             # seconds on the reveal card after the throw cinematic
     session_h=2, away_h=10,  # play 2 h, then away 10 h (offline earnings, capped by the game)
     think=20,                # seconds per cycle spent in menus / walking in the garage
     risk_mix=(0.55, 0.35, 0.10),  # share of safe / risky / road pickups
@@ -199,18 +199,16 @@ class Player:
         return cap, hunt + trip, pdeath
 
     def zone_value(self, z):
+        # v27: one car per bank (all parts in one throw): the expected income of a car rolled on a full bag's points
         cap, dur, pd = self.run_stats(z)
-        ev = 0
+        pts = 0
         for (risk, share) in zip(("safe", "risky", "road"), P["risk_mix"]):
             table = SPAWN[z].get(risk) or SPAWN[z]["safe"]
             tot = sum(w for _, w in table)
-            ev += share * sum(w / tot * self.part_value(p) for p, w in table)
-        return ev * cap * (1 - pd) / dur
-
-    def part_value(self, part):
-        row = DROP[part]
-        tot = sum(row.values())
-        return sum(row[r] / tot * statistics.mean(POOL[r]) for r in RAR)
+            pts += share * sum(w / tot * POINTS[p] for p, w in table)
+        row = lt(Car.ChancesForPoints(max(1, pts * cap)))
+        ev = sum(row[r] / 100 * statistics.mean(POOL[r]) for r in RAR if POOL[r])
+        return ev * (1 - pd) / dur
 
     def do_run(self):
         z = self.best_zone()
@@ -226,34 +224,23 @@ class Player:
             self.parts[p] += 1
 
     def throw_all(self):
-        # keep a few parts of each kind for upgrades
-        n = 0
-        for part in ORDER:
-            keep = 4 if part in ("tire", "engine", "turbo", "core") else 0
-            while self.parts[part] > keep:
-                self.parts[part] -= 1
-                self.throw(part)
-                n += 1
-        if n:  # one batch: reel + grid instead of a cinematic per part
-            self.wait(2.5 + 0.05 * n + P["batch_ui"])
+        """v27 CaptureService.Throw: every banked part goes in (rarest first, up to MaxBatch), ONE car comes out"""
+        n, points = 0, 0
+        for part in reversed(ORDER):
+            k = min(self.parts[part], Eco.MaxBatch - n)
+            if k > 0:
+                self.parts[part] -= k
+                n += k
+                points += k * POINTS[part]
+        if n:  # the void cinematic + the reveal card
+            self.throw(points)
+            self.wait(Eco.ThrowAnimTime + P["reveal_ui"])
 
-    def throw(self, part):
-        row = dict(DROP[part])
-        if self.pity >= Eco.PityThreshold - 1:
-            leg = min(row["Legendary"] * 3, 20)
-            row = {"Common": 0, "Uncommon": 0, "Rare": 0, "Epic": 100 - leg, "Legendary": leg}
-        # v24 luck multiplier through the real CarConfig.ApplyLuck (Lucky perk x platform level, capped x3)
-        row = lt(Car.ApplyLuck(L.table_from(row), self.luck()))
-        tot = sum(row.values())
-        r1 = self.rng.random()
-        x, acc, rar = r1 * tot, 0, "Legendary"
-        for r in RAR:
-            acc += row[r]
-            if row[r] > 0 and x < acc:
-                rar = r
-                break
-        self.pity = 0 if rar in ("Epic", "Legendary") else self.pity + 1
-        i = self.rng.randrange(len(POOL[rar]))
+    def throw(self, points):
+        # the real roll: CarConfig.RollPoints (points curve, pity row, luck: Lucky perk x platform level, capped x3)
+        rar, d = Car.RollPoints(points, self.pity, self.rng.random(), self.rng.random(), self.luck())
+        self.pity = 0 if Car.IsHighTier(rar) else self.pity + 1
+        i = POOL_IDX[d["id"]]
         if (rar, i) not in self.discovered:
             self.discovered.add((rar, i))
             self.money += POOL[rar][i] * VALUE_MULT * Eco.DiscoverBonusMult
@@ -270,8 +257,8 @@ class Player:
             junk = self.cars.pop(0)
             self.money += junk[0] * VALUE_MULT * Eco.SellFraction
         self.mark("first car")
-        if rar == "Legendary":
-            self.mark("first Legendary")
+        if rar in ("Legendary", "Mythic"):
+            self.mark("first " + rar)
 
     def coll_value(self):
         return sum(c[0] * VALUE_MULT * (1 + 0.3 * (c[1] - 1)) for c in self.cars)
@@ -294,10 +281,8 @@ class Player:
             for c in self.parked():
                 if c[1] < MAXLV:
                     cost = c[0] * VALUE_MULT * UP_BASE * UP_GROW ** (c[1] - 1)
-                    need = 1 + (c[1] - 1) // 3
-                    if self.parts[PART_OF[c[2]]] >= need:
-                        # (unit kept from v19 so the ROI order is unchanged; v25: x10 income -> scaled with IncomeMult / 3.25)
-                        opts.append((cost, "up", c, c[0] * GROWTH * INC_MULT / 3.25))
+                    # v27: money only. (unit kept from v19 so the ROI order is unchanged; v25: x10 income -> scaled with IncomeMult / 3.25)
+                    opts.append((cost, "up", c, c[0] * GROWTH * INC_MULT / 3.25))
             # Pit Stop income perk
             lv = self.perks.get("turbo", 0)
             if lv < 5:
@@ -339,7 +324,6 @@ class Player:
                 self.mark(f"floor {self.floors}")
             elif kind == "up":
                 arg[1] += 1
-                self.parts[PART_OF[arg[2]]] -= 1 + (arg[1] - 2) // 3
             elif kind == "perk":
                 self.perks[arg] = self.perks.get(arg, 0) + 1
             elif kind == "trap":

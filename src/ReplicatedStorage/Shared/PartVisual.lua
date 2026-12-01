@@ -6,6 +6,16 @@ local METAL = Color3.fromRGB(90, 96, 108)
 local SILVER = Color3.fromRGB(205, 210, 220)
 local DARK = Color3.fromRGB(30, 30, 34)
 
+-- v27 Mythic: rainbow colour sequence (particles / beams of prism effects)
+PartVisual.PRISM = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 80, 120)),
+	ColorSequenceKeypoint.new(0.2, Color3.fromRGB(255, 190, 60)),
+	ColorSequenceKeypoint.new(0.4, Color3.fromRGB(120, 255, 120)),
+	ColorSequenceKeypoint.new(0.6, Color3.fromRGB(80, 220, 255)),
+	ColorSequenceKeypoint.new(0.8, Color3.fromRGB(150, 110, 255)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 80, 220)),
+})
+
 -- clone a template's parts into model, scaled so its longest side = size, centred on root, welded
 function PartVisual.FromTemplate(model, root, tpl, size)
 	local c = tpl:Clone()
@@ -132,22 +142,35 @@ function PartVisual.Build(partId)
 	add("Halo", Vector3.new(0.15, 5.5, 5.5), CFrame.new(0, -2.55, 0) * upright, col, Enum.Material.SmoothPlastic, 0.25, CYL)
 	add("HaloCore", Vector3.new(0.15, 4.3, 4.3), CFrame.new(0, -2.45, 0) * upright, Color3.fromRGB(30, 32, 38), Enum.Material.SmoothPlastic, 0.25, CYL)
 
-	if def.rarity == "Epic" or def.rarity == "Legendary" then
+	local mythic = def.rarity == "Mythic"
+	if def.rarity == "Epic" or def.rarity == "Legendary" or mythic then
 		local pe = Instance.new("ParticleEmitter")
-		pe.Color = ColorSequence.new(col)
-		pe.Rate = (def.rarity == "Legendary") and 10 or 5
+		pe.Color = mythic and PartVisual.PRISM or ColorSequence.new(col)
+		pe.Rate = mythic and 16 or (def.rarity == "Legendary") and 10 or 5
 		pe.Lifetime = NumberRange.new(1, 1.6)
 		pe.Speed = NumberRange.new(2, 4)
 		pe.Size = NumberSequence.new(0.5, 0)
 		pe.LightEmission = 1
 		pe.Parent = root
 	end
-	if def.rarity == "Legendary" then
+	if def.rarity == "Legendary" or mythic then
 		local light = Instance.new("PointLight")
 		light.Color = col
-		light.Range = 14
-		light.Brightness = 1.5
+		light.Range = mythic and 18 or 14
+		light.Brightness = mythic and 2.2 or 1.5
 		light.Parent = root
+	end
+	if mythic then -- v27: a second, sparkly rainbow layer
+		local pe = Instance.new("ParticleEmitter")
+		pe.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+		pe.Color = PartVisual.PRISM
+		pe.Rate = 8
+		pe.Lifetime = NumberRange.new(0.8, 1.3)
+		pe.Speed = NumberRange.new(3, 6)
+		pe.SpreadAngle = Vector2.new(180, 180)
+		pe.Size = NumberSequence.new(0.6, 0)
+		pe.LightEmission = 1
+		pe.Parent = root
 	end
 
 	model:SetAttribute("PartId", def.id)

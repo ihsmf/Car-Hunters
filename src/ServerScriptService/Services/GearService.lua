@@ -188,12 +188,14 @@ local function tick(player, s)
 		S.Shop.ApplyCharacter(player)
 		S.Data.Push(player)
 	end
-	-- one-time notice saved by the data migration (tuning refund)
+	-- one-time notice saved by a data migration (tuning refund, Multi Catch refund)
 	local pn = d.pendingNotice
 	if pn and os.clock() - (s.joinedAt or 0) > 4 then
 		d.pendingNotice = nil
 		if pn.key == "tuneRefund" then
 			S.Data.Notify(player, "tuneRefund", { Util.FormatNumber(pn.amount or 0) }, "good")
+		elseif pn.key == "multiRefund" then
+			S.Data.Notify(player, "multiRefund", { Util.FormatNumber(pn.amount or 0) }, "good")
 		elseif pn.key == "gearWelcome" then
 			S.Data.Notify(player, "gearWelcome", nil, "good")
 		end
