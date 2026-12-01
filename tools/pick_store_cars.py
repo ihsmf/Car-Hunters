@@ -52,6 +52,15 @@ MODEL = {
     "mursides_sls": ["sls amg", "sls"], "lexxus_lfa": ["lfa"], "dodje_vipur": ["viper", "viper acr"], "ferarri_f40": ["f40"],
     "porshe_918": ["918 spyder", "918"], "ferarri_enzo": ["enzo"], "lamborgini_revuelto": ["revuelto"],
     "konigseg_regera": ["regera"],
+    # v27 Mythic
+    "lotos_evija": ["evija"], "czinjer_21c": ["21c", "czinger"], "ssc_tuatarra": ["tuatara"],
+    "ferarri_daytona_sp3": ["daytona sp3", "sp3"], "gordon_t50": ["t50", "t.50", "gma t50"],
+    "maklaren_speedtayl": ["speedtail"], "rimak_konsept1": ["concept one", "concept_one"],
+    "lamborgini_tsentenario": ["centenario"], "bugati_diwo": ["divo"], "henessy_venom_f5": ["venom f5", "f5"],
+    "konigseg_cc850": ["cc850", "cc 850"], "ferarri_fxxk": ["fxx k", "fxxk", "fxx"], "pagany_zonda_r": ["zonda r", "zonda"],
+    "mursides_amg_won": ["amg one", "project one"], "pagany_utopya": ["utopia"], "lamborgini_venenno": ["veneno"],
+    "konigseg_one1": ["one:1", "one 1", "agera one"], "bugati_tsentodieci": ["centodieci"], "bugati_bolid": ["bolide"],
+    "bugati_shiron_ss": ["chiron super sport", "chiron sport", "chiron"],
 }
 CLASS = {
     "compact": "hatchback", "sedan": "sedan", "sport": "sports car", "supercar": "supercar", "proto": "hypercar",

@@ -5,8 +5,11 @@ Usage:
   ROBLOX_API_KEY=... python3 tools/roblox_open_cloud.py products --universe 987654
   ROBLOX_API_KEY=... python3 tools/roblox_open_cloud.py models   --creator-user 123456      (Blender FBX -> Model assets)
       [--folders skyline,city]  only those assets/ folders (spawn city garage arena skyline parts props); [--only A,B] by name
+  ROBLOX_API_KEY=... python3 tools/roblox_open_cloud.py donate-images --universe 987654 [--only vip,cash_s]
+      sets each product / game pass image to assets/icons/donate_<id>.png (PATCH, multipart imageFile)
   ROBLOX_API_KEY=... python3 tools/roblox_open_cloud.py publish  --universe 987654 --place 123456 [--version-type Saved]
-The API key needs: Assets (read+write) for sounds/models/icons; Developer Products + Game Passes (write) for products;
+The API key needs: Assets (read+write) for sounds/models/icons; Developer Products + Game Passes (write) for products and donate-images
+(scopes developer-product:write, game-pass:write);
 universe-places (write) for publish, with the experience in the key's Access list.
 In a Claude cloud session the key is injected by the network proxy, so ROBLOX_API_KEY may be any placeholder.
 Results are written into src/ReplicatedStorage/Shared/SoundIds.lua and ProductIds.lua; rebuild with tools/build_place.py.
@@ -220,6 +223,39 @@ def create_products(args):
     print(f"created {len(prods)} products, {len(passes)} passes")
 
 
+def donate_images(args):
+    """PATCH every created product / pass with its rendered icon (assets/icons/donate_<id>.png, 512x512)."""
+    u = args.universe
+    ids = open(os.path.join(SHARED, "ProductIds.lua"), encoding="utf-8").read()
+    have = {}
+    for part in ("products", "passes"):
+        block = ids[ids.index(part + " = {"):]
+        block = block[: block.index("}")]
+        have[part] = {m.group(1): int(m.group(2)) for m in re.finditer(r"(\w+) = (\d+)", block)}
+    only = set(args.only.split(",")) if args.only else None
+    cfg = os.path.join(SHARED, "DonateConfig.lua")
+    results = []
+    for var, part, url in (("Products", "products", "developer-products/v2/universes/{u}/developer-products/{i}"),
+                           ("Passes", "passes", "game-passes/v1/universes/{u}/game-passes/{i}")):
+        for it in lua_list(cfg, var):
+            pid = have[part].get(it["id"], 0)
+            if pid <= 0 or (only and it["id"] not in only):
+                continue
+            png = os.path.join(ROOT, "assets", "icons", f"donate_{it['id']}.png")
+            if not os.path.exists(png):
+                print(f"  ! {it['id']}: no {os.path.basename(png)} (python3 blender/make_icons.py --only donate_{it['id']})")
+                continue
+            body, hdr = multipart({}, {"imageFile": (os.path.basename(png), "image/png", open(png, "rb").read())})
+            st, res = request("PATCH", f"{API}/" + url.format(u=u, i=pid), body, hdr)
+            print(f"  {'pass' if part == 'passes' else 'product'} {it['id']} ({pid}): {st}{'' if st < 300 else ' ' + str(res)}")
+            results.append((it["id"], st))
+            time.sleep(0.5)
+    ok = sum(1 for _, st in results if st < 300)
+    print(f"updated {ok}/{len(results)} images")
+    if any(st in (401, 403) for _, st in results):
+        print("401/403: the API key needs developer-product:write and game-pass:write with this experience in its Access list")
+
+
 def publish_place(args):
     """Upload CarHunters.rbxl as a new version of an existing place (Open Cloud Place Publishing)."""
     path = os.path.join(ROOT, "CarHunters.rbxl")
@@ -242,13 +278,13 @@ def publish_place(args):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("what", choices=["sounds", "products", "models", "icons", "publish"])
+    ap.add_argument("what", choices=["sounds", "products", "models", "icons", "publish", "donate-images"])
     ap.add_argument("--creator-user", type=int)
     ap.add_argument("--creator-group", type=int)
     ap.add_argument("--universe", type=int)
     ap.add_argument("--place", type=int)
     ap.add_argument("--version-type", default="Published", choices=["Published", "Saved"])
-    ap.add_argument("--only", help="comma-separated names to upload (sounds / models / icons)")
+    ap.add_argument("--only", help="comma-separated names to upload (sounds / models / icons) or DonateConfig ids (donate-images)")
     ap.add_argument("--folders", help="models: comma-separated assets/ folders to upload (default: all)")
     a = ap.parse_args()
     if a.what == "icons":
@@ -263,6 +299,10 @@ if __name__ == "__main__":
         if not (a.creator_user or a.creator_group):
             sys.exit("need --creator-user or --creator-group")
         upload_sounds(a)
+    elif a.what == "donate-images":
+        if not a.universe:
+            sys.exit("need --universe")
+        donate_images(a)
     elif a.what == "publish":
         if not (a.universe and a.place):
             sys.exit("need --universe and --place")
