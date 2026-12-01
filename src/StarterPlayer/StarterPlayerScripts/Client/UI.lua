@@ -1728,6 +1728,9 @@ function UI.ShowReveal(res, onClosed)
 		if lvl >= 5 then
 			-- Legendary: gold rim glow + a second, golden flash with its own burst
 			rv.rim.Visible = true
+			for _, e in ipairs(rv.rimEdges) do
+				e.BackgroundColor3 = prism and rc or GOLD -- a Mythic reveal recoloured the rim every frame
+			end
 			later(0.35, function()
 				local fc = prism and rc or GOLD
 				rv.flash.BackgroundColor3 = fc

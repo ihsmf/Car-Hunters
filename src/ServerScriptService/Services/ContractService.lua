@@ -117,9 +117,6 @@ local function build(s)
 	elseif kind == "catch_rarity" then
 		local top = zi <= 2 and 3 or (zi <= 5 and 4 or 5) -- Rare / Epic / Legendary at most
 		c.rarity = CarConfig.RarityOrder[rng:NextInteger(2, top)]
-		if zi >= #MapConfig.ZoneOrder - 1 and rng:NextNumber() < 0.15 then
-			c.rarity = "Mythic" -- v27: a rare Mythic hunt once the last two districts are open
-		end
 		c.n = 1
 		c.reward = rewardFor(s, CATCH_MULT[c.rarity])
 	elseif kind == "bank_part" then

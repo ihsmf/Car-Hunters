@@ -276,9 +276,21 @@ def publish_place(args):
         sys.exit(f"publish failed ({st}): {res}")
 
 
+def restart_servers(args):
+    """Shut down every running server of the experience so nobody stays on an old version (profiles saved by a
+    newer schema must never be loaded by an older server). Players rejoin into the newest version."""
+    st, res = request("POST", f"{API}/cloud/v2/universes/{args.universe}:restartServers", b"{}", {"Content-Type": "application/json"})
+    if st == 200:
+        print("all servers restarted")
+    elif st in (401, 403):
+        sys.exit(f"{st}: the API key needs universe:write - or use Creator Dashboard > Servers > Restart\n{res}")
+    else:
+        sys.exit(f"restart failed ({st}): {res}")
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("what", choices=["sounds", "products", "models", "icons", "publish", "donate-images"])
+    ap.add_argument("what", choices=["sounds", "products", "models", "icons", "publish", "donate-images", "restart-servers"])
     ap.add_argument("--creator-user", type=int)
     ap.add_argument("--creator-group", type=int)
     ap.add_argument("--universe", type=int)
@@ -303,6 +315,8 @@ if __name__ == "__main__":
         if not a.universe:
             sys.exit("need --universe")
         donate_images(a)
+    elif a.what == "restart-servers":
+        restart_servers(a)
     elif a.what == "publish":
         if not (a.universe and a.place):
             sys.exit("need --universe and --place")

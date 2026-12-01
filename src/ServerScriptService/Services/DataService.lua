@@ -18,8 +18,9 @@ local DataService = {}
 local S
 
 local STORE_NAME = "CarHunters_Profiles_v1"
-local SCHEMA_VERSION = 8 -- v5: tutorial has 8 steps (unlock the Highway); v6: tuning parts -> gears (refunded);
--- v7: tutorial has 10 steps (platform upgrade, Big Tony, Job Board); v8: all money x10 (v25 economy)
+local SCHEMA_VERSION = 9 -- v5: tutorial has 8 steps (unlock the Highway); v6: tuning parts -> gears (refunded);
+-- v7: tutorial has 10 steps (platform upgrade, Big Tony, Job Board); v8: all money x10 (v25 economy);
+-- v9: Mythic rarity + 6 new parts (an older server must never load and re-save such a profile: it would drop them)
 local TUTORIAL_STEPS = 10
 local TUTORIAL_DONE = TUTORIAL_STEPS + 1
 
@@ -257,6 +258,9 @@ local function sanitize(raw)
 	if type(raw.pendingNotice) == "table" and (raw.pendingNotice.key == "tuneRefund" or raw.pendingNotice.key == "gearWelcome" or raw.pendingNotice.key == "multiRefund") then
 		p.pendingNotice = { key = raw.pendingNotice.key, amount = toCount(raw.pendingNotice.amount, 1e12) }
 	end
+	if type(raw.pendingNotice2) == "table" and raw.pendingNotice2.key == "multiRefund" then
+		p.pendingNotice2 = { key = "multiRefund", amount = toCount(raw.pendingNotice2.amount, 1e12) }
+	end
 	-- v6: tuning is gone. Every owned / installed tuning part is refunded as money, plus one free Cash Turbo gear
 	if migrate then
 		if type(raw.tuning) == "table" then
@@ -340,7 +344,14 @@ local function sanitize(raw)
 			refund = refund + MULTI_REFUND[lvl]
 		end
 		p.money = math.min(p.money + refund, EconomyConfig.MaxMoney)
-		p.pendingNotice = p.pendingNotice or { key = "multiRefund", amount = refund }
+		if p.pendingNotice and p.pendingNotice.key == "multiRefund" then
+			p.pendingNotice.amount = (tonumber(p.pendingNotice.amount) or 0) + refund
+		elseif p.pendingNotice then
+			-- another migration notice is already queued: still say where the money came from
+			p.pendingNotice2 = { key = "multiRefund", amount = refund }
+		else
+			p.pendingNotice = { key = "multiRefund", amount = refund }
+		end
 	end
 	p.settings = DataService.SanitizeSettings(raw.settings)
 	if type(raw.play) == "table" then
@@ -485,7 +496,12 @@ function DataService.Load(player)
 	end
 
 	local ok, raw = acquire(player.UserId)
-	if ok then
+	if ok and type(raw) == "table" and (tonumber(raw.schemaVersion) or 0) > SCHEMA_VERSION then
+		-- this server is older than the save: sanitize() would drop cars / parts it does not know, then autosave
+		sessions[player] = nil
+		player:Kick("This server is outdated. Please rejoin to get the newest version - your progress is safe.")
+		return nil
+	elseif ok then
 		s.data = sanitize(raw)
 		s.locked = true
 	elseif raw == "locked" then

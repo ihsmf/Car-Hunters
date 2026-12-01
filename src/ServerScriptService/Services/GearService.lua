@@ -191,7 +191,8 @@ local function tick(player, s)
 	-- one-time notice saved by a data migration (tuning refund, Multi Catch refund)
 	local pn = d.pendingNotice
 	if pn and os.clock() - (s.joinedAt or 0) > 4 then
-		d.pendingNotice = nil
+		d.pendingNotice = d.pendingNotice2 -- a second queued notice shows on a later tick
+		d.pendingNotice2 = nil
 		if pn.key == "tuneRefund" then
 			S.Data.Notify(player, "tuneRefund", { Util.FormatNumber(pn.amount or 0) }, "good")
 		elseif pn.key == "multiRefund" then

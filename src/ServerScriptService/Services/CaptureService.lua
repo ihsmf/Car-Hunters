@@ -85,6 +85,7 @@ end
 -- storage sells it. Always answered with ThrowResult (the void cinematic + reveal card)
 function Capture.Throw(player)
 	if not S.Data.RateLimit(player, "throw", EconomyConfig.ThrowCooldown) then
+		S.Data.Notify(player, "trapBusy", nil, "warn") -- the client holds a black screen until it hears back
 		return
 	end
 	local s = canThrow(player)
