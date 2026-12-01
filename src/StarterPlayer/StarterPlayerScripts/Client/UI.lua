@@ -31,6 +31,8 @@ local P = {
 	-- v23 contours: cards sit on the cream panels as white faces with an ink outline and a tan slab under them,
 	-- fields / tracks / counters are recessed into a darker cream inset
 	card = C(255, 255, 255), inset = C(236, 228, 210), cardShadow = C(196, 182, 150),
+	-- v27 garage: MAX LEVEL buttons and income figures
+	gold = C(255, 176, 32), money = C(30, 158, 64),
 }
 local PART_ICON = {}
 for id, p in pairs(PartConfig.Parts) do
@@ -139,7 +141,7 @@ local function toy(parent, o)
 	if o.Sub then
 		sub = text(content, { Text = o.Sub, Font = BODY, TextSize = o.SubSize or math.floor(h * 0.15), TextColor3 = P.ink, Size = UDim2.new(1, -8, 0, math.floor(h * 0.2)), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = face.ZIndex, LayoutOrder = 3, RichText = true })
 	end
-	local api = { holder = holder, face = face, label = label, sub = sub, icon = icon, enabled = true }
+	local api = { holder = holder, face = face, label = label, sub = sub, icon = icon, enabled = true, grad = grad, shadow = shadow }
 	function api.SetColor(c)
 		grad.Color = ColorSequence.new(lift(c, 0.35), c)
 		shadow.BackgroundColor3 = lift(c, -0.55)
@@ -184,6 +186,169 @@ end
 
 local function rarityColor(r)
 	return CarConfig.Rarities[r].color
+end
+
+-- v27 garage kit ------------------------------------------------------------------------------------------------
+-- Mythic (CarConfig prism) fills: pink -> violet -> blue -> teal, left to right
+local PRISM = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, C(255, 95, 162)), ColorSequenceKeypoint.new(0.34, C(200, 80, 255)),
+	ColorSequenceKeypoint.new(0.67, C(91, 140, 255)), ColorSequenceKeypoint.new(1, C(63, 224, 208)),
+})
+local function isPrism(r)
+	return CarConfig.Rarities[r] ~= nil and CarConfig.Rarities[r].prism == true
+end
+-- a background in the rarity colour (Mythic: the prism gradient)
+local function rarityFill(o, r)
+	o.BackgroundColor3 = rarityColor(r)
+	if isPrism(r) then
+		o.BackgroundColor3 = P.white
+		new("UIGradient", { Name = "Prism", Color = PRISM }, o)
+	end
+end
+
+-- flat 24 px UI icons (docs/figma/garage_v27_mock.html, assets/icons/ui_<name>.png, IconIds ui_<name>); without an
+-- uploaded id an outlined glyph stands in, so nothing breaks
+local UI_GLYPH = { up = "⬆", store = "📦", sell = "$", park = "P", gear = "⚙", wand = "✨", plus = "+", star = "★", star_half = "★", star_empty = "☆", nut = "🔩", close = "X" }
+local UI_GLYPH_COLOR = { star = P.yellow, star_half = P.yellow, sell = P.yellow, park = P.blue }
+-- uiIcon(parent, name, size, props) -> ImageLabel, set(name)
+local function uiIcon(parent, name, size, props)
+	local img = new("ImageLabel", { Name = "Icon", BackgroundTransparency = 1, Size = UDim2.fromOffset(size, size), ScaleType = Enum.ScaleType.Fit, Image = "" }, parent)
+	for k, v in pairs(props or {}) do
+		img[k] = v
+	end
+	local glyph = text(img, { Name = "Glyph", Text = "", TextSize = math.floor(size * 0.8), Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = img.ZIndex, Outline = 2 })
+	local function set(n)
+		local id = Icons.Get("ui_" .. n)
+		img.Image = id or ""
+		glyph.Visible = id == nil
+		glyph.Text = UI_GLYPH[n] or "?"
+		glyph.TextColor3 = UI_GLYPH_COLOR[n] or P.white
+	end
+	set(name)
+	return img, set
+end
+
+-- five stars for a level 0..10 (MaxLevel 10): star i is full at level >= 2i, half at 2i - 1
+local function starRow(parent, size, gap, props)
+	local f = new("Frame", { Name = "Stars", BackgroundTransparency = 1, Size = UDim2.fromOffset(size * 5 + gap * 4, size) }, parent)
+	for k, v in pairs(props or {}) do
+		f[k] = v
+	end
+	list(f, Enum.FillDirection.Horizontal, gap, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
+	local sets = {}
+	for i = 1, 5 do
+		local _, set = uiIcon(f, "star_empty", size, { LayoutOrder = i, ZIndex = f.ZIndex })
+		sets[i] = set
+	end
+	return f, function(level)
+		for i = 1, 5 do
+			sets[i](level >= 2 * i and "star" or (level == 2 * i - 1 and "star_half" or "star_empty"))
+		end
+	end
+end
+
+-- LuckiestGuy sits high in its line box: push the glyphs down a little
+local function sink(l, size)
+	new("UIPadding", { PaddingTop = UDim.new(0, math.floor(size * 0.12)) }, l)
+	return l
+end
+
+-- white price chip (or, Round, a count bubble) with an ink outline -> frame, label
+local function chip(parent, txt, size, o)
+	o = o or {}
+	local z = o.ZIndex or 1
+	local h = o.H or (size + 8)
+	local f = new("Frame", { Name = "Chip", BackgroundColor3 = P.white, BorderSizePixel = 0, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(o.Round and h or 0, h),
+		LayoutOrder = o.LayoutOrder or 0, ZIndex = z }, parent)
+	corner(f, o.Round and math.floor(h / 2) or 10)
+	stroke(f, P.ink, o.Round and 2.5 or 2)
+	new("UIPadding", { PaddingLeft = UDim.new(0, 7), PaddingRight = UDim.new(0, 7) }, f)
+	list(f, Enum.FillDirection.Horizontal, 0, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center)
+	local l = sink(text(f, { Text = txt, TextSize = size, TextColor3 = P.ink, Outline = false, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, h),
+		TextXAlignment = Enum.TextXAlignment.Center, ZIndex = z }), size)
+	return f, l
+end
+
+-- coloured pill with an ink outline and an outlined white label, optional icon in front (rarity badge, gear chip)
+local function badge(parent, txt, h, size, o)
+	o = o or {}
+	local z = o.ZIndex or 1
+	local f = new("Frame", { Name = "Badge", BackgroundColor3 = o.Color or P.white, BorderSizePixel = 0, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, h),
+		Position = o.Position or UDim2.new(), AnchorPoint = o.AnchorPoint or Vector2.zero, ZIndex = z }, parent)
+	if o.Rarity then
+		rarityFill(f, o.Rarity)
+	end
+	corner(f, math.floor(h / 2))
+	stroke(f, P.ink, 2.5)
+	new("UIPadding", { PaddingLeft = UDim.new(0, o.Pad or 9), PaddingRight = UDim.new(0, o.Pad or 9) }, f)
+	list(f, Enum.FillDirection.Horizontal, 3, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center)
+	if o.Icon then
+		uiIcon(f, o.Icon, o.IconSize or size + 4, { LayoutOrder = 1, ZIndex = z })
+	end
+	local l = sink(text(f, { Text = txt, TextSize = size, Outline = 2, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, h), LayoutOrder = 2, ZIndex = z }), size)
+	return f, l
+end
+
+-- htoy(parent, props) -> toy api: a toy button with a row inside (icon, outlined label, white price chip or count
+-- bubble); props.Vertical puts the icon above the label. Extra api: SetText(label, chipText|nil), SetIcon(name),
+-- SetFlat(bool) (white face + tan slab + ink label: the inactive tab), SetColor(c).
+local function htoy(parent, o)
+	local t = toy(parent, { Name = o.Name, Text = "", Color = o.Color, Size = o.Size, Position = o.Position, AnchorPoint = o.AnchorPoint, LayoutOrder = o.LayoutOrder,
+		ZIndex = o.ZIndex, Depth = o.Depth, Radius = o.Radius, OnClick = o.OnClick })
+	t.label.Visible = false
+	local z = t.face.ZIndex
+	local row = new("Frame", { Name = "Row", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = z }, t.face)
+	list(row, o.Vertical and Enum.FillDirection.Vertical or Enum.FillDirection.Horizontal, o.Gap or 8, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center)
+	local ts = o.TextSize or 24
+	local setIcon
+	if o.Icon then
+		t.icon, setIcon = uiIcon(row, o.Icon, o.IconSize or math.floor(ts * 1.4), { LayoutOrder = 1, ZIndex = z })
+	end
+	local lbl = sink(text(row, { Name = "Label", Text = o.Text or "", TextSize = ts, Outline = math.max(2, ts * 0.1), AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromOffset(0, ts + 4), LayoutOrder = 2, ZIndex = z }), ts)
+	lbl.Visible = lbl.Text ~= ""
+	local lblStroke = lbl:FindFirstChildOfClass("UIStroke")
+	local chipF, chipL = chip(row, "", o.ChipSize or math.floor(ts * 0.8), { LayoutOrder = 3, ZIndex = z, Round = o.Bubble, H = o.Bubble and (o.ChipSize or 20) + 16 or nil })
+	chipF.Visible = false
+	t.text, t.row = lbl, row
+	local color, flat = o.Color, false
+	local baseSetColor = t.SetColor
+	function t.SetColor(c)
+		color = c
+		if not flat then
+			baseSetColor(c)
+		end
+	end
+	function t.SetFlat(on)
+		flat = on
+		if on then
+			t.grad.Color = ColorSequence.new(P.white)
+			t.shadow.BackgroundColor3 = P.cardShadow
+		else
+			baseSetColor(color)
+		end
+		lbl.TextColor3 = on and P.ink or P.white
+		if lblStroke then
+			lblStroke.Enabled = not on
+		end
+	end
+	function t.SetText(label, chipText)
+		if label then
+			lbl.Text = label
+			lbl.Visible = label ~= ""
+		end
+		chipF.Visible = chipText ~= nil
+		chipL.Text = chipText or ""
+	end
+	function t.SetIcon(n)
+		if setIcon then
+			setIcon(n)
+		end
+	end
+	if o.Chip then
+		t.SetText(nil, o.Chip)
+	end
+	return t
 end
 
 -- v23 contours ------------------------------------------------------------------------------------------------
@@ -635,20 +800,44 @@ local function buildHud()
 end
 
 ---------------------------------------------------------------- panels
-local function panelShell(name, title, w, h, color)
+-- o (optional, v27 garage): HeadH (70), TitleSize (38), TitleX (28), Radius (28), CloseW / CloseH (60 / 64),
+-- CloseX / CloseY (14 / -18: how far the X sticks out), CloseIcon (flat close icon instead of the "X" text),
+-- PadX / PadTop / PadBottom (22 / 16 / 18 around the content), Fit (an extra UIScale on a wrapper, e.g. a phone panel
+-- scaled to the screen width; panels[name].fit)
+local function panelShell(name, title, w, h, color, o)
+	o = o or {}
 	local dim = new("TextButton", { Name = name, Text = "", AutoButtonColor = false, Size = UDim2.fromScale(1, 1), BackgroundColor3 = C(0, 0, 0), BackgroundTransparency = 0.5, Visible = false, ZIndex = 20 }, root)
 	dim.Activated:Connect(function() UI.TogglePanel(nil) end)
+	local host, fit = dim, nil
+	if o.Fit then
+		host = new("Frame", { Name = "Fit", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(w, h), ZIndex = 20 }, dim)
+		fit = new("UIScale", { Scale = o.Fit }, host)
+	end
+	local r = o.Radius or 28
+	local headH = o.HeadH or 70
 	-- v23: the card sits on a dark drop shadow (shell holder carries both, the open/close UIScale goes on it)
-	local card, shell = dialogShell(dim, { Class = "TextButton", Size = UDim2.fromOffset(w, h), Radius = 28, ZIndex = 21 })
-	local head = new("Frame", { Size = UDim2.new(1, 0, 0, 70), BackgroundColor3 = P.white, ZIndex = 22 }, card)
-	corner(head, 28)
+	local card, shell = dialogShell(host, { Class = "TextButton", Size = UDim2.fromOffset(w, h), Radius = r, ZIndex = 21 })
+	local head = new("Frame", { Size = UDim2.new(1, 0, 0, headH), BackgroundColor3 = P.white, ZIndex = 22 }, card)
+	corner(head, r)
 	stroke(head, P.ink, 5)
 	gradient(head, color)
-	text(head, { Text = title, TextSize = 38, Position = UDim2.fromOffset(28, 0), Size = UDim2.new(1, -110, 1, 0), ZIndex = 23, Outline = 3 })
-	toy(card, { Text = "X", Color = P.red, Size = UDim2.fromOffset(60, 64), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 14, 0, -18), ZIndex = 24, OnClick = function() UI.TogglePanel(nil) end })
-	local content = new("Frame", { Position = UDim2.fromOffset(22, 86), Size = UDim2.new(1, -44, 1, -104), BackgroundTransparency = 1, ZIndex = 22 }, card)
+	local tx = o.TitleX or 28
+	text(head, { Text = title, TextSize = o.TitleSize or 38, Position = UDim2.fromOffset(tx, 0), Size = UDim2.new(1, -(tx + 82), 1, 0), ZIndex = 23, Outline = 3 })
+	local cw, ch = o.CloseW or 60, o.CloseH or 64
+	local closePos = UDim2.new(1, o.CloseX or 14, 0, o.CloseY or -18)
+	local function close()
+		UI.TogglePanel(nil)
+	end
+	if o.CloseIcon then
+		htoy(card, { Name = "Close", Icon = "close", IconSize = math.floor(cw * 0.58), Gap = 0, Color = P.red, Size = UDim2.fromOffset(cw, ch), AnchorPoint = Vector2.new(1, 0),
+			Position = closePos, ZIndex = 24, OnClick = close })
+	else
+		toy(card, { Text = "X", Color = P.red, Size = UDim2.fromOffset(cw, ch), AnchorPoint = Vector2.new(1, 0), Position = closePos, ZIndex = 24, OnClick = close })
+	end
+	local px, pt, pb = o.PadX or 22, o.PadTop or 16, o.PadBottom or 18
+	local content = new("Frame", { Position = UDim2.fromOffset(px, headH + pt), Size = UDim2.new(1, -2 * px, 1, -(headH + pt + pb)), BackgroundTransparency = 1, ZIndex = 22 }, card)
 	local sc = new("UIScale", {}, shell)
-	panels[name] = { root = dim, card = card, content = content, scale = sc }
+	panels[name] = { root = dim, card = card, content = content, scale = sc, fit = fit }
 	return panels[name]
 end
 
