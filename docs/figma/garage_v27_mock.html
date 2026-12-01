@@ -1,0 +1,229 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Luckiest+Guy&family=Fredoka:wght@600;700&display=block" rel="stylesheet">
+<style>
+:root{--ink:#1B1F2A;--cream:#FFF6E0;--inset:#ECE4D2;--cardShadow:#C4B696;--muted:#606674;--money:#1E9E40}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#111;font-family:'Luckiest Guy';}
+.screen{position:relative;overflow:hidden;background:linear-gradient(#39405A,#22263A)}
+.lg{font-family:'Luckiest Guy';line-height:1;padding-top:.12em}
+.fb{font-family:'Fredoka';font-weight:700}
+.out{color:#fff;-webkit-text-stroke:var(--sw,5px) var(--ink);paint-order:stroke fill}
+.row{display:flex;align-items:center}
+.col{display:flex;flex-direction:column}
+.panel{position:absolute;background:var(--cream);border:5px solid var(--ink);border-radius:28px;box-shadow:0 6px 0 rgba(27,31,42,.65);display:flex;flex-direction:column}
+.head{border:5px solid var(--ink);border-radius:28px;margin:-5px -5px 0 -5px;display:flex;align-items:center}
+.toy{border:3px solid var(--ink);border-radius:18px;display:flex;align-items:center;justify-content:center;flex:none}
+.card{background:#fff;border:3px solid var(--ink);box-shadow:0 5px 0 var(--cardShadow);overflow:hidden;flex:none;position:relative}
+.pill{display:inline-flex;align-items:center;gap:3px;border:2.5px solid var(--ink);border-radius:99px;white-space:nowrap}
+.chip{background:#fff;border:2px solid var(--ink);border-radius:10px;color:var(--ink)}
+.bubble{background:#fff;border:2.5px solid var(--ink);border-radius:99px;display:flex;align-items:center;justify-content:center;color:var(--ink)}
+.preview{position:relative;overflow:hidden;flex:none}
+.preview .glow{position:absolute;border-radius:50%;background:radial-gradient(closest-side,rgba(255,255,255,.95),rgba(255,255,255,0))}
+.abs{position:absolute}
+svg{display:block;flex:none}
+.wcard{background:#fff;border:3px solid var(--ink);border-radius:18px;box-shadow:0 5px 0 var(--cardShadow);display:flex;align-items:center}
+.trunc{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+</style></head><body><div id="root"></div>
+<script>
+const K={ink:'#1B1F2A',green:'#34D058',money:'#1E9E40',blue:'#2EA8FF',orange:'#FF8A1F',red:'#FF3B3B',yellow:'#FFD23F',cyan:'#22E0E0',grey:'#AAB0BC',gold:'#FFB020',muted:'#606674'};
+const R={Common:['#B0B8C4','#E8EBF0'],Uncommon:['#4CC980','#D6F5E2'],Rare:['#4898FF','#D6E8FF'],Epic:['#FF4D6D','#FFDCE2'],Legendary:['#FFB020','#FFEEC8'],Mythic:['#C850FF','#F0DCFF']};
+const PRISM='linear-gradient(90deg,#FF5FA2,#C850FF,#5B8CFF,#3FE0D0)';
+const hx=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+const lift=(h,k)=>{const c=hx(h),t=k>0?255:0,a=Math.abs(k);return 'rgb('+c.map(v=>Math.round(v+(t-v)*a)).join(',')+')'};
+const ink='#1B1F2A';
+const SV={
+ up:`<path d="M12 2.5 L21.5 12.5 H15.8 V21.5 H8.2 V12.5 H2.5 Z" fill="#FFFFFF" stroke="${ink}" stroke-width="2" stroke-linejoin="round"/>`,
+ store:`<path d="M2.5 7.5 L12 3 L21.5 7.5 V17 L12 21.5 L2.5 17 Z" fill="#F2C27B" stroke="${ink}" stroke-width="2" stroke-linejoin="round"/><path d="M2.5 7.5 L12 12 L21.5 7.5 M12 12 V21.5" fill="none" stroke="${ink}" stroke-width="2" stroke-linejoin="round"/><path d="M7 5.3 L16.6 9.8 V13.2" fill="none" stroke="${ink}" stroke-width="1.6" stroke-linecap="round"/>`,
+ sell:`<circle cx="12" cy="12" r="9.5" fill="#FFD23F" stroke="${ink}" stroke-width="2"/><circle cx="12" cy="12" r="6.9" fill="none" stroke="#D99A00" stroke-width="1.3"/><path d="M14.6 9.3 C13.8 8 10 7.9 9.6 9.6 C9.2 11.4 14.8 11.2 14.5 14 C14.2 16.2 10.4 16.3 9.3 14.9 M12 6.6 V17.4" fill="none" stroke="${ink}" stroke-width="2" stroke-linecap="round"/>`,
+ park:`<rect x="3" y="3" width="18" height="18" rx="4.5" fill="#FFFFFF" stroke="${ink}" stroke-width="2"/><path d="M9.5 17.5 V6.8 H13 C16.4 6.8 16.4 12.4 13 12.4 H9.5" fill="none" stroke="#2EA8FF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`,
+ gear:`<g stroke="${ink}" stroke-width="1.8" fill="#FFFFFF"><rect x="9.6" y="1.5" width="4.8" height="21" rx="1.4"/><rect x="9.6" y="1.5" width="4.8" height="21" rx="1.4" transform="rotate(45 12 12)"/><rect x="9.6" y="1.5" width="4.8" height="21" rx="1.4" transform="rotate(90 12 12)"/><rect x="9.6" y="1.5" width="4.8" height="21" rx="1.4" transform="rotate(135 12 12)"/></g><circle cx="12" cy="12" r="7.2" fill="#FFFFFF" stroke="${ink}" stroke-width="1.8"/><circle cx="12" cy="12" r="2.8" fill="#22E0E0" stroke="${ink}" stroke-width="1.8"/>`,
+ magic:`<path d="M4 20 L14.5 9.5" stroke="${ink}" stroke-width="5" stroke-linecap="round"/><path d="M4 20 L14.5 9.5" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/><path d="M17.5 1.8 L18.9 5.6 L22.7 7 L18.9 8.4 L17.5 12.2 L16.1 8.4 L12.3 7 L16.1 5.6 Z" fill="#FFD23F" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/><path d="M6.5 3 L7.2 5 L9.2 5.7 L7.2 6.4 L6.5 8.4 L5.8 6.4 L3.8 5.7 L5.8 5 Z" fill="#FFFFFF" stroke="${ink}" stroke-width="1.2" stroke-linejoin="round"/><circle cx="20" cy="15.8" r="1.5" fill="#FFFFFF" stroke="${ink}" stroke-width="1"/>`,
+ plus:`<path d="M12 4 V20 M4 12 H20" stroke="${ink}" stroke-width="7" stroke-linecap="round"/><path d="M12 4 V20 M4 12 H20" stroke="#FFFFFF" stroke-width="3.4" stroke-linecap="round"/>`,
+ star:`<path d="M12 2.5 L14.9 8.6 L21.5 9.4 L16.6 13.9 L17.9 20.5 L12 17.2 L6.1 20.5 L7.4 13.9 L2.5 9.4 L9.1 8.6 Z" fill="#FFD23F" stroke="${ink}" stroke-width="1.8" stroke-linejoin="round"/>`,
+ starHalf:`<path d="M12 2.5 L14.9 8.6 L21.5 9.4 L16.6 13.9 L17.9 20.5 L12 17.2 L6.1 20.5 L7.4 13.9 L2.5 9.4 L9.1 8.6 Z" fill="#FFFFFF" fill-opacity="0.75"/><path d="M12 2.5 L9.1 8.6 L2.5 9.4 L7.4 13.9 L6.1 20.5 L12 17.2 Z" fill="#FFD23F"/><path d="M12 2.5 L14.9 8.6 L21.5 9.4 L16.6 13.9 L17.9 20.5 L12 17.2 L6.1 20.5 L7.4 13.9 L2.5 9.4 L9.1 8.6 Z" stroke="${ink}" stroke-width="1.8" stroke-linejoin="round"/>`,
+ starEmpty:`<path d="M12 2.5 L14.9 8.6 L21.5 9.4 L16.6 13.9 L17.9 20.5 L12 17.2 L6.1 20.5 L7.4 13.9 L2.5 9.4 L9.1 8.6 Z" fill="#FFFFFF" fill-opacity="0.75" stroke="${ink}" stroke-opacity="0.45" stroke-width="1.8" stroke-linejoin="round"/>`,
+ nut:`<path d="M12 2.5 L20.2 7.25 V16.75 L12 21.5 L3.8 16.75 V7.25 Z" fill="#C9D1DC" stroke="${ink}" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="12" r="3.8" fill="#FFF6E0" stroke="${ink}" stroke-width="2"/>`,
+ close:`<path d="M6 6 L18 18 M18 6 L6 18" stroke="${ink}" stroke-width="7" stroke-linecap="round"/><path d="M6 6 L18 18 M18 6 L6 18" stroke="#FFFFFF" stroke-width="3.4" stroke-linecap="round"/>`,
+};
+const ic=(k,s,st='')=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" style="${st}">${SV[k]}</svg>`;
+const car=(w,body,op=1)=>`<svg width="${w}" height="${w/2}" viewBox="0 0 124 62" fill="none" style="opacity:${op}"><ellipse cx="62" cy="57" rx="54" ry="4" fill="${ink}" fill-opacity="0.18"/><path d="M8 40 C8 32 14 30 22 29 L36 18 C40 15 46 14 52 14 H76 C84 14 88 16 94 22 L102 29 C110 30 116 33 116 40 V44 C116 47 114 48 111 48 H13 C10 48 8 47 8 44 Z" fill="${body}" stroke="${ink}" stroke-width="3" stroke-linejoin="round"/><path d="M41 28 L50 19.5 H63 V28 Z" fill="#BFE6FF" stroke="${ink}" stroke-width="2.5" stroke-linejoin="round"/><path d="M68 19.5 H77 C81 19.5 84 21 88 25 L91 28 H68 Z" fill="#BFE6FF" stroke="${ink}" stroke-width="2.5" stroke-linejoin="round"/><path d="M108 35 H113" stroke="#FFF3A0" stroke-width="4" stroke-linecap="round"/><path d="M10 35 H13" stroke="#FF5A5A" stroke-width="4" stroke-linecap="round"/><circle cx="32" cy="48" r="10" fill="${ink}"/><circle cx="32" cy="48" r="4.5" fill="#D0D5DD"/><circle cx="92" cy="48" r="10" fill="${ink}"/><circle cx="92" cy="48" r="4.5" fill="#D0D5DD"/></svg>`;
+const toyBg=c=>`background:linear-gradient(${lift(c,.35)},${c});box-shadow:0 6px 0 ${lift(c,-.55)};`;
+const toy=(c,w,h,inner,o={})=>`<div class="toy" style="${toyBg(c)}width:${w}px;height:${h}px;gap:${o.gap??8}px;padding:0 ${o.pad??10}px;${o.dir?'flex-direction:column;':''}${o.st||''}">${inner}</div>`;
+const lbl=(t,s,sw)=>`<span class="lg out" style="font-size:${s}px;--sw:${sw||Math.max(4,s*0.19)}px">${t}</span>`;
+const lgt=(t,s,c,st='')=>`<span class="lg" style="font-size:${s}px;color:${c||ink};${st}">${t}</span>`;
+const pill=(t,bg,s,h,pad,icon='')=>`<span class="pill" style="background:${bg};height:${h}px;padding:0 ${pad}px">${icon}${lbl(t,s,4)}</span>`;
+const chip=(t,s)=>`<span class="chip lg" style="font-size:${s}px;padding:${Math.round(s*.22)}px 7px 1px">${t}</span>`;
+const bubble=(t,s,d)=>`<span class="bubble lg" style="font-size:${s}px;min-width:${d}px;height:${d}px;padding:${Math.round(s*.15)}px 7px 0">${t}</span>`;
+const starKind=(l,i)=>l>=2*i?'star':(l===2*i-1?'starHalf':'starEmpty');
+const stars=(l,s,gap=1)=>`<span class="row" style="gap:${gap}px">${[1,2,3,4,5].map(i=>ic(starKind(l,i),s)).join('')}</span>`;
+
+const MINE=[
+ {name:'Lumen Eviya',rar:'Mythic',lvl:3,inc:'+$6.2K/s',price:'$180K',st:'poor',gear:null,body:'#2A2F3A'},
+ {name:'Taurio Tempest',rar:'Legendary',lvl:7,inc:'+$3.1K/s',price:'$52K',st:'ok',gear:'x2 3:58',body:'#78DC28'},
+ {name:'Cavallo 488',rar:'Epic',lvl:10,inc:'+$1.4K/s',price:'',st:'max',gear:null,body:'#DC1014'},
+ {name:'Raijin GT-Arr',rar:'Rare',lvl:5,inc:'+$890/s',price:'$12K',st:'ok',gear:null,body:'#ECECF0'},
+ {name:'Breezer Miyo',rar:'Uncommon',lvl:4,inc:'+$420/s',price:'$4.2K',st:'ok',gear:'x3 0:45',body:'#DC1E1E'},
+ {name:'Zippa Pebble',rar:'Common',lvl:1,inc:'+$120/s',price:'$900',st:'ok',gear:null,body:'#286EDC'}];
+const STORE=[
+ {name:'Kestrel X5',rar:'Rare',lvl:2,inc:'+$600/s',body:'#1E283C'},
+ {name:'Peoples Bug',rar:'Uncommon',lvl:1,inc:'+$240/s',body:'#FADC3C'},
+ {name:'Bambino Cinque',rar:'Common',lvl:3,inc:'+$60/s',body:'#96DCBE'},
+ {name:'Roomster Van',rar:'Common',lvl:1,inc:'+$45/s',body:'#961E28'}];
+const rc=d=>R[d.rar][0], rbg=d=>d.rar==='Mythic'?PRISM:R[d.rar][0];
+
+function preview(d,w,h,o){ // o: carW, badge size, phone
+  const ph=o.phone;
+  return `<div class="preview" style="width:${w}px;height:${h}px;border-radius:${o.r||14}px;background:${R[d.rar][1]};border:${o.bw||3}px solid ${rc(d)}">
+   <div class="glow" style="width:${w*.9}px;height:${h*.75}px;left:${w*.05}px;top:${h*.16}px"></div>
+   <div class="abs" style="left:${(w-o.carW)/2-(o.bw||3)}px;top:${o.carY}px">${car(o.carW,d.body)}</div>
+   <div class="abs" style="left:${ph?3:5}px;top:${ph?3:5}px">${pill(d.rar.toUpperCase(),rbg(d),o.bs,o.bh,ph?6:9)}</div>
+   ${o.noStars?'':`<div class="abs" style="${ph?'left:3px;bottom:3px':`left:0;right:0;bottom:4px;display:flex;justify-content:center`}">${stars(d.lvl,o.ss,ph?0:2)}</div>`}
+   ${d.gear&&!o.noGear?`<div class="abs" style="${ph?'right:3px;bottom:3px':'right:5px;top:5px'}">${pill(d.gear,K.cyan,o.bs-1,o.bh,ph?5:7,ic('gear',ph?13:18))}</div>`:''}
+  </div>`;
+}
+function primaryMine(d,phone){
+  const h=phone?56:64;
+  if(d.st==='max') return toy(K.gold,'100%',h, ic('star',phone?22:34)+lbl(phone?'MAX':'MAX LEVEL',phone?17:20),{pad:phone?4:6,gap:phone?3:5,st:'flex:1;min-width:0'});
+  const c=d.st==='poor'?K.grey:K.blue;
+  return toy(c,'100%',h, ic('up',phone?22:34)+(phone?lbl(d.price,17):lbl('UPGRADE',20)+chip(d.price,18)),{pad:phone?4:6,gap:phone?3:5,st:'flex:1;min-width:0'});
+}
+function cardHTML(d,mode,phone){
+  const mine=mode==='mine'; const bh=phone?56:64;
+  const prim= mine?primaryMine(d,phone):toy(K.green,'100%',bh, ic('park',phone?22:34)+lbl('PARK',phone?17:26),{pad:4,gap:4,st:'flex:1;min-width:0'});
+  const sec= toy(mine?K.orange:K.red,bh,bh, ic(mine?'store':'sell',phone?36:46),{pad:0});
+  if(!phone) return `<div class="card" style="width:553px;height:184px;border-radius:20px">
+    <div style="height:10px;background:${rbg(d)}"></div>
+    <div class="row" style="padding:10px 14px 14px 12px;gap:14px;align-items:stretch;height:174px">
+      ${preview(d,220,146,{carW:168,carY:40,bs:14,bh:26,ss:26})}
+      <div class="col" style="flex:1;justify-content:space-between;min-width:0">
+        <div class="col" style="gap:2px"><div class="lg trunc" style="font-size:26px;color:${ink}">${d.name}</div>
+        <div class="row" style="gap:6px">${ic('sell',36)}${lgt(d.inc,36,K.money)}</div></div>
+        <div class="row" style="gap:10px">${prim}${sec}</div>
+      </div></div></div>`;
+  return `<div class="card" style="width:162px;border-radius:16px">
+    <div style="height:8px;background:${rbg(d)}"></div>
+    <div class="col" style="padding:6px 8px 14px;gap:5px">
+      ${preview(d,146,100,{carW:110,carY:25,bs:11,bh:20,ss:13.5,phone:1,r:12})}
+      <div class="lg trunc" style="font-size:17px;color:${ink};margin-top:2px">${d.name}</div>
+      <div class="row" style="gap:4px">${ic('sell',24)}${lgt(d.inc,22,K.money)}</div>
+      <div class="row" style="gap:6px;margin-top:2px">${prim}${sec}</div>
+    </div></div>`;
+}
+const closeX=(w,h,st)=>`<div class="abs" style="${st}">${toy(K.red,w,h,ic('close',w*0.58),{pad:0})}</div>`;
+
+function desktop(tab,opts={}){
+  const empty=opts.empty;
+  const tabT=(label,count,active,icon)=> active? toy(K.orange,270,62, ic(icon,34)+lbl(label,26)+bubble(count,20,36),{gap:10})
+     : `<div class="toy" style="background:#fff;box-shadow:0 6px 0 var(--cardShadow);width:270px;height:62px;gap:10px">${ic(icon,34)}${lgt(label,26)}${bubble(count,20,36)}</div>`;
+  const data= tab==='mine'?MINE:STORE;
+  let list;
+  if(empty) list=`<div class="col" style="align-items:center;gap:14px;padding-top:6px">
+      <div style="position:relative;width:420px;height:150px">
+        <svg class="abs" style="left:20px;top:20px" width="150" height="90" viewBox="0 0 150 90" fill="none"><path d="M10 80 C40 10 100 0 145 40" stroke="#1B1F2A" stroke-opacity="0.45" stroke-width="4" stroke-linecap="round" stroke-dasharray="2 12"/></svg>
+        <div class="abs" style="left:8px;top:78px;transform:rotate(-15deg)">${ic('nut',54)}</div>
+        <div class="abs" style="left:62px;top:36px;transform:rotate(20deg)">${ic('nut',40)}</div>
+        <div class="abs" style="left:108px;top:8px">${ic('nut',30)}</div>
+        <div class="abs" style="left:150px;top:4px;width:250px;height:140px;border-radius:22px;background:var(--inset);border:4px dashed rgba(27,31,42,.55)">
+          <div class="abs" style="left:21px;top:30px">${car(200,'#B0B8C4',.35)}</div>
+          <div class="abs lg out" style="left:104px;top:24px;font-size:64px;--sw:8px">?</div></div>
+      </div>
+      ${lgt('Throw parts to catch your first car!',38)}
+      <div class="fb" style="font-size:22px;color:${K.muted}">Grab parts in the city, then throw them on your trap.</div>
+      ${toy(K.yellow,330,78, ic('nut',44)+lbl('GO THROW!',32),{gap:10})}
+    </div>`;
+  else list=`<div class="row" style="flex-wrap:wrap;gap:18px 16px;width:1124px;padding:4px 0 0 2px">${data.map(d=>cardHTML(d,tab,false)).join('')}</div>
+      <div class="abs" style="right:0;top:4px;width:8px;height:${opts.thumbH?394:394}px;border-radius:4px;background:rgba(27,31,42,.12)"></div>
+      ${data.length>4?`<div class="abs" style="right:0;top:4px;width:8px;height:244px;border-radius:4px;background:${ink}"></div>`:''}`;
+  return `<div class="screen" style="width:1280px;height:720px">
+   <div class="panel" style="left:50px;top:20px;width:1180px;height:680px">
+    <div class="head" style="height:70px;padding-left:28px;${'background:linear-gradient('+lift(K.orange,.35)+','+K.orange+')'}">${lbl('GARAGE',38,6)}</div>
+    ${closeX(60,64,'right:-14px;top:-18px')}
+    <div class="col" style="padding:16px 22px 18px;gap:14px;flex:1;min-height:0">
+      <div class="row" style="gap:14px">
+        <div class="wcard" style="flex:1;height:80px;padding:0 12px 0 16px;gap:12px">${ic('sell',58)}${lgt(empty?'+$0/s':'+$12.5K/s',52,K.money)}<span style="flex:1"></span>
+          <span class="row" style="gap:8px;background:var(--inset);border:2px solid rgba(27,31,42,.65);border-radius:14px;padding:6px 14px 4px 10px">${ic('park',40)}${lgt(empty?'0/6':'6/8',32)}</span></div>
+        ${toy(K.green,270,80, ic('magic',46)+lbl('PARK BEST',30),{gap:10, st:empty?'filter:saturate(.0) brightness(1.1);':''})}
+        ${toy(K.blue,250,80, ic('plus',36)+lbl('SLOT',28)+chip('$25K',24))}
+      </div>
+      <div class="row" style="gap:12px">${tabT('MY CARS',empty?'0':'6',tab==='mine','park')}${tabT('STORAGE',empty?'0':'4',tab==='storage','store')}
+        ${tab==='storage'&&!empty?`<span style="flex:1"></span>`+toy(K.red,300,62, ic('sell',36)+lbl('SELL COMMONS',24)+bubble('2',20,36)):''}</div>
+      <div style="position:relative;flex:1;overflow:hidden">${list}</div>
+    </div></div>
+   ${opts.detail?detailDesktop(MINE[1]):''}
+  </div>`;
+}
+function tile(icon,label,val,vc,s,bg,w){return `<div class="wcard" style="${w?'width:'+w+'px;':'flex:1;'}padding:8px 12px;gap:${s>28?12:8}px;${bg?'background:'+bg:''}">${ic(icon,s>28?44:34)}<div class="col"><span class="fb" style="font-size:${s>28?15:13}px;color:${K.muted}">${label}</span>${lgt(val,s,vc)}</div></div>`}
+function detailDesktop(d){
+  const c=rc(d);
+  const B=(col,icon,label,price)=>toy(col,311,72, ic(icon,40)+lbl(label,28)+(price?chip(price,20):''),{gap:10});
+  return `<div class="abs" style="inset:0;background:rgba(0,0,0,.5)"></div>
+  <div class="abs" style="left:300px;top:42px;width:680px;background:var(--cream);border:5px solid var(--ink);border-radius:26px;box-shadow:0 6px 0 rgba(27,31,42,.65)">
+    <div class="head" style="height:64px;border-radius:26px;justify-content:center;background:linear-gradient(${lift(c,.35)},${c})">${lbl(d.name.toUpperCase(),32,6)}</div>
+    ${closeX(56,60,'right:-14px;top:-16px')}
+    <div class="col" style="padding:18px 22px 26px;gap:14px;align-items:center">
+      <div class="row" style="gap:18px;align-items:stretch;width:100%">
+        ${preview(d,296,292,{carW:250,carY:112,bs:18,bh:32,ss:0,noStars:1,noGear:1,bw:4,r:18})}
+        <div class="col" style="gap:12px;flex:1">
+          <div class="row" style="gap:2px">${stars(d.lvl,38,2)}<span style="width:8px"></span>${lgt('LV 7',24,K.muted)}</div>
+          ${tile('sell','EARNS',d.inc,K.money,32)}${tile('store','WORTH','$86K',ink,32)}${tile('gear','GEAR x2','3:58 LEFT',ink,32,'#DDF9F9')}
+        </div></div>
+      <div class="row" style="gap:8px"><span class="fb" style="font-size:19px;color:${K.muted}">NEXT STAR:</span>${lgt('$52K',22)}${lgt('+',22,K.muted)}${ic('nut',26)}${lgt('2 TURBO',22)}</div>
+      <div class="row" style="flex-wrap:wrap;gap:18px 12px;width:634px">${B(K.blue,'up','UPGRADE','$52K')}${B(K.orange,'store','STORE')}${B(K.yellow,'gear','GEAR')}${B(K.red,'sell','SELL','$86K')}</div>
+    </div></div>`;
+}
+function phone(tab,opts={}){
+  const empty=opts.empty; const data=tab==='mine'?MINE:STORE;
+  const tabT=(label,count,active,icon)=> active? toy(K.orange,'100%',56, ic(icon,26)+lbl(label,18)+bubble(count,15,30),{gap:6,pad:6,st:'flex:1'})
+     : `<div class="toy" style="flex:1;background:#fff;box-shadow:0 6px 0 var(--cardShadow);height:56px;gap:6px;padding:0 6px">${ic(icon,26)}${lgt(label,18)}${bubble(count,15,30)}</div>`;
+  let list;
+  if(empty) list=`<div class="col" style="align-items:center;gap:12px;padding:24px 6px 0;text-align:center">
+      <div style="position:relative;width:300px;height:120px">
+        <div class="abs" style="left:0;top:66px;transform:rotate(-15deg)">${ic('nut',44)}</div>
+        <div class="abs" style="left:44px;top:28px;transform:rotate(20deg)">${ic('nut',32)}</div>
+        <div class="abs" style="left:84px;top:4px">${ic('nut',24)}</div>
+        <div class="abs" style="left:110px;top:6px;width:190px;height:110px;border-radius:18px;background:var(--inset);border:4px dashed rgba(27,31,42,.55)">
+          <div class="abs" style="left:17px;top:24px">${car(150,'#B0B8C4',.35)}</div>
+          <div class="abs lg out" style="left:76px;top:16px;font-size:50px;--sw:7px">?</div></div></div>
+      ${lgt('Throw parts to catch your first car!',30,ink,'line-height:1.1')}
+      <div class="fb" style="font-size:18px;color:${K.muted}">Grab parts in the city, then throw them on your trap.</div>
+      ${toy(K.yellow,280,72, ic('nut',40)+lbl('GO THROW!',28),{gap:10})}</div>`;
+  else list=`<div class="row" style="flex-wrap:wrap;gap:14px 10px;padding:2px 0 0 1px;width:336px">${data.map(d=>cardHTML(d,tab,true)).join('')}</div>`;
+  return `<div class="screen" style="width:390px;height:844px">
+   <div class="panel" style="left:8px;top:44px;width:374px;height:786px;border-radius:24px;border-width:4px">
+    <div class="head" style="height:60px;padding-left:20px;border-width:4px;border-radius:24px;margin:-4px -4px 0;background:linear-gradient(${lift(K.orange,.35)},${K.orange})">${lbl('GARAGE',30,6)}</div>
+    ${closeX(52,56,'right:-4px;top:-14px')}
+    <div class="col" style="padding:12px 10px 12px;gap:12px;flex:1;min-height:0">
+      <div class="wcard" style="height:64px;padding:0 8px 0 10px;gap:8px">${ic('sell',42)}${lgt(empty?'+$0/s':'+$12.5K/s',34,K.money)}<span style="flex:1"></span>
+        <span class="row" style="gap:5px;background:var(--inset);border:2px solid rgba(27,31,42,.65);border-radius:12px;padding:5px 9px 3px 6px">${ic('park',28)}${lgt(empty?'0/6':'6/8',22)}</span></div>
+      <div class="row" style="gap:10px">${toy(K.green,'100%',60, ic('magic',32)+lbl('PARK BEST',20),{gap:6,pad:6,st:'flex:1;'+(empty?'filter:saturate(0) brightness(1.1);':'')})}${toy(K.blue,'100%',60, ic('plus',26)+lbl('SLOT',20)+chip('$25K',16),{gap:6,pad:6,st:'flex:1'})}</div>
+      <div class="row" style="gap:10px">${tabT('MY CARS',empty?'0':'6',tab==='mine','park')}${tabT('STORAGE',empty?'0':'4',tab==='storage','store')}</div>
+      ${tab==='storage'&&!empty?toy(K.red,'100%',56, ic('sell',32)+lbl('SELL COMMONS',22)+bubble('2',15,30),{st:'width:100%'}):''}
+      <div style="position:relative;flex:1;overflow:hidden">${list}
+        ${empty?'':`<div class="abs" style="right:0;top:2px;width:6px;bottom:4px;border-radius:3px;background:rgba(27,31,42,.12)"></div><div class="abs" style="right:0;top:2px;width:6px;height:${tab==='mine'?'45%':'70%'};border-radius:3px;background:${ink}"></div>`}</div>
+    </div></div>
+   ${opts.detail?detailPhone(MINE[1]):''}</div>`;
+}
+function detailPhone(d){
+  const c=rc(d);
+  const small=(col,icon,label)=>toy(col,'100%',76, ic(icon,34)+lbl(label,18),{dir:1,gap:2,pad:2,st:'flex:1'});
+  return `<div class="abs" style="inset:0;background:rgba(0,0,0,.5)"></div>
+  <div class="abs" style="left:12px;top:70px;width:366px;background:var(--cream);border:4px solid var(--ink);border-radius:24px;box-shadow:0 6px 0 rgba(27,31,42,.65)">
+   <div class="head" style="height:56px;border-width:4px;border-radius:24px;margin:-4px -4px 0;justify-content:center;padding-right:30px;background:linear-gradient(${lift(c,.35)},${c})">${lbl(d.name.toUpperCase(),24,5)}</div>
+   ${closeX(50,54,'right:-6px;top:-14px')}
+   <div class="col" style="padding:14px 14px 20px;gap:12px">
+     ${preview(d,330,170,{carW:230,carY:46,bs:15,bh:28,ss:0,noStars:1,bw:4,r:16,noGear:1})}
+     <div class="row" style="gap:2px;justify-content:center">${stars(d.lvl,34,2)}<span style="width:6px"></span>${lgt('LV 7',22,K.muted)}</div>
+     ${tile('sell','EARNS',d.inc,K.money,30)}
+     <div class="row" style="gap:10px">${tile('store','WORTH','$86K',ink,24)}${tile('gear','GEAR x2','3:58',ink,24,'#DDF9F9')}</div>
+     <div class="row" style="gap:6px;justify-content:center"><span class="fb" style="font-size:16px;color:${K.muted}">NEXT STAR:</span>${lgt('$52K',19)}${lgt('+',19,K.muted)}${ic('nut',22)}${lgt('2 TURBO',19)}</div>
+     ${toy(K.blue,'100%',68, ic('up',38)+lbl('UPGRADE',28)+chip('$52K',20),{gap:10,st:'width:100%'})}
+     <div class="row" style="gap:10px;margin-top:4px">${small(K.orange,'store','STORE')}${small(K.yellow,'gear','GEAR')}${small(K.red,'sell','SELL')}</div>
+   </div></div>`;
+}
+const S={
+ desktop_storage:()=>desktop('storage'), desktop_empty:()=>desktop('storage',{empty:1}), desktop_detail:()=>desktop('mine',{detail:1}), desktop_mycars:()=>desktop('mine'),
+ phone_mycars:()=>phone('mine'), phone_storage:()=>phone('storage'), phone_empty:()=>phone('storage',{empty:1}), phone_detail:()=>phone('mine',{detail:1})};
+const k=location.hash.slice(1)||'desktop_mycars';
+document.getElementById('root').innerHTML=S[k]();
+</script></body></html>
