@@ -53,13 +53,15 @@ local EconomyConfig = require(script.Parent.EconomyConfig)
 
 local CarConfig = {}
 
-CarConfig.RarityOrder = { "Common", "Uncommon", "Rare", "Epic", "Legendary" }
+CarConfig.RarityOrder = { "Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic" }
 CarConfig.Rarities = {
 	Common = { index = 1, color = C(176, 184, 196), soft = C(232, 235, 240) },
 	Uncommon = { index = 2, color = C(76, 201, 128), soft = C(214, 245, 226) },
 	Rare = { index = 3, color = C(72, 152, 255), soft = C(214, 232, 255) },
 	Epic = { index = 4, color = C(255, 77, 109), soft = C(255, 220, 226) },
 	Legendary = { index = 5, color = C(255, 176, 32), soft = C(255, 238, 200) },
+	-- v27: prism = animated rainbow effects (aura, reveal shine, exhaust); color = the static fallback
+	Mythic = { index = 6, color = C(200, 80, 255), soft = C(240, 220, 255), prism = true },
 }
 
 CarConfig.MaxLevel = 10
@@ -70,7 +72,7 @@ CarConfig.UpgradeCostBase = 0.5
 CarConfig.UpgradeCostGrowth = 1.35
 -- v22: rarer cars earn proportionally more (base income in the list x this); value / upgrade / sell scale with it
 -- v24: Epic 2.2 -&gt; 2.4, Legendary 3 -&gt; 3.5 (late game lost permanent tuning; late costs re-tuned with tools/econ_sim.py)
-CarConfig.RarityIncomeMult = { Common = 1, Uncommon = 1.3, Rare = 1.7, Epic = 2.4, Legendary = 3.5 }
+CarConfig.RarityIncomeMult = { Common = 1, Uncommon = 1.3, Rare = 1.7, Epic = 2.4, Legendary = 3.5, Mythic = 5 }
 
 -- Fictional parody cars: inspired by familiar body styles, no real names, logos or badges.
 local list = {
@@ -177,9 +179,30 @@ local list = {
 	{ id = "ferarri_enzo", name = "Cavallo Enzio", rarity = "Legendary", style = "proto", income = 900, body = C(200, 10, 20), accent = C(20, 20, 24), neon = C(255, 60, 40), tag = "Named after the boss himself." },
 	{ id = "lamborgini_revuelto", name = "Taurio Revolto", rarity = "Legendary", style = "supercar", income = 1100, body = C(255, 120, 0), accent = C(20, 20, 24), neon = C(255, 170, 40), tag = "A bull with a battery." },
 	{ id = "konigseg_regera", name = "Nordik Regal", rarity = "Legendary", style = "proto", income = 1300, body = C(30, 30, 34), accent = C(220, 180, 60), neon = C(255, 210, 90), tag = "One gear. All the speed." },
+	-- ---- v27: Mythic (20 hypercars and concepts; huge throws and boss districts only)
+	{ id = "lotos_evija", name = "Lumen Eviya", rarity = "Mythic", style = "proto", income = 2000, body = C(30, 34, 40), accent = C(255, 220, 40), neon = C(255, 230, 80), tag = "Two thousand horses, zero noise." },
+	{ id = "czinjer_21c", name = "Forgia Twenty-One", rarity = "Mythic", style = "proto", income = 2100, body = C(60, 64, 70), accent = C(255, 90, 20), neon = C(255, 120, 40), tag = "Printed, not built." },
+	{ id = "ssc_tuatarra", name = "Saltflat Tuatarra", rarity = "Mythic", style = "proto", income = 2200, body = C(240, 240, 244), accent = C(20, 20, 24), neon = C(80, 200, 255), tag = "Fastest lizard on the salt." },
+	{ id = "ferarri_daytona_sp3", name = "Cavallo Daytonna", rarity = "Mythic", style = "supercar", income = 2300, body = C(200, 10, 20), accent = C(20, 20, 24), neon = C(255, 70, 50), tag = "A 24-hour race in one car." },
+	{ id = "gordon_t50", name = "Murrow Fan-Fifty", rarity = "Mythic", style = "supercar", income = 2400, body = C(0, 110, 120), accent = C(20, 20, 24), neon = C(60, 255, 230), tag = "A fan that sucks it to the road." },
+	{ id = "maklaren_speedtayl", name = "Orbital Longtail", rarity = "Mythic", style = "proto", income = 2500, body = C(200, 210, 225), accent = C(20, 20, 24), neon = C(120, 180, 255), tag = "Three seats, one very long tail." },
+	{ id = "rimak_konsept1", name = "Volta Concept Uno", rarity = "Mythic", style = "proto", income = 2550, body = C(20, 120, 200), accent = C(20, 20, 24), neon = C(80, 220, 255), tag = "The first spark of a legend." },
+	{ id = "lamborgini_tsentenario", name = "Taurio Centenaro", rarity = "Mythic", style = "proto", income = 2650, body = C(30, 30, 34), accent = C(255, 210, 0), neon = C(255, 220, 40), tag = "A birthday cake with 770 hp." },
+	{ id = "bugati_diwo", name = "Etoile Divino", rarity = "Mythic", style = "proto", income = 2750, body = C(110, 150, 170), accent = C(20, 20, 24), neon = C(120, 220, 255), tag = "Corners like a goddess." },
+	{ id = "henessy_venom_f5", name = "Hexley Tornado F5", rarity = "Mythic", style = "proto", income = 2850, body = C(255, 140, 0), accent = C(20, 20, 24), neon = C(255, 170, 40), tag = "Named after the biggest storm." },
+	{ id = "konigseg_cc850", name = "Nordik CC-Eight-Fifty", rarity = "Mythic", style = "proto", income = 2950, body = C(230, 230, 226), accent = C(200, 30, 30), neon = C(255, 80, 80), tag = "A manual gearbox from the future." },
+	{ id = "ferarri_fxxk", name = "Cavallo FX-Track", rarity = "Mythic", style = "proto", income = 3050, body = C(20, 20, 24), accent = C(220, 16, 20), spoiler = true, neon = C(255, 50, 30), tag = "Too wild for public roads." },
+	{ id = "pagany_zonda_r", name = "Zephyr Zondar", rarity = "Mythic", style = "proto", income = 3150, body = C(40, 42, 46), accent = C(220, 30, 30), spoiler = true, neon = C(255, 60, 60), tag = "A screaming V12 with no rules." },
+	{ id = "mursides_amg_won", name = "Stellar Project Won", rarity = "Mythic", style = "proto", income = 3250, body = C(190, 196, 204), accent = C(20, 20, 24), spoiler = true, neon = C(60, 255, 200), tag = "A race-car engine with a number plate." },
+	{ id = "pagany_utopya", name = "Zephyr Utopio", rarity = "Mythic", style = "supercar", income = 3350, body = C(20, 60, 110), accent = C(220, 180, 60), chrome = true, neon = C(120, 170, 255), tag = "Clockwork art at 200 mph." },
+	{ id = "lamborgini_venenno", name = "Taurio Venomo", rarity = "Mythic", style = "proto", income = 3450, body = C(90, 96, 104), accent = C(30, 200, 80), spoiler = true, neon = C(60, 255, 120), tag = "A stealth fighter with plates." },
+	{ id = "konigseg_one1", name = "Nordik One-to-One", rarity = "Mythic", style = "proto", income = 3600, body = C(30, 30, 34), accent = C(255, 120, 20), spoiler = true, neon = C(255, 150, 40), tag = "One horsepower per kilo." },
+	{ id = "bugati_tsentodieci", name = "Etoile Centodiece", rarity = "Mythic", style = "proto", income = 3750, body = C(236, 238, 242), accent = C(20, 70, 180), neon = C(80, 160, 255), tag = "Ten of them. Ever." },
+	{ id = "bugati_bolid", name = "Etoile Bolide-X", rarity = "Mythic", style = "proto", income = 3900, body = C(20, 40, 110), accent = C(20, 20, 24), spoiler = true, neon = C(60, 140, 255), tag = "A track missile with sixteen cylinders." },
+	{ id = "bugati_shiron_ss", name = "Etoile Shiro Supreme", rarity = "Mythic", style = "proto", income = 4000, body = C(240, 120, 20), accent = C(20, 20, 24), neon = C(255, 150, 40), tag = "Three hundred miles an hour, officially." },
 }
 do -- show order: rarity, then income
-	local idx = { Common = 1, Uncommon = 2, Rare = 3, Epic = 4, Legendary = 5 }
+	local idx = { Common = 1, Uncommon = 2, Rare = 3, Epic = 4, Legendary = 5, Mythic = 6 }
 	table.sort(list, function(a, b)
 		if idx[a.rarity] ~= idx[b.rarity] then
 			return idx[a.rarity] &lt; idx[b.rarity]
@@ -204,7 +227,10 @@ CarConfig.Exclusive = {
 
 CarConfig.List = list
 CarConfig.ById = {}
-CarConfig.ByRarity = { Common = {}, Uncommon = {}, Rare = {}, Epic = {}, Legendary = {} }
+CarConfig.ByRarity = {}
+for _, r in ipairs(CarConfig.RarityOrder) do
+	CarConfig.ByRarity[r] = {}
+end
 for i, def in ipairs(list) do
 	def.order = i
 	def.baseIncome = def.income
@@ -225,14 +251,15 @@ end
 -- v13 catch by RARITY POINTS: a throw adds up the points of every part thrown (PartConfig.Parts[id].points);
 -- the car rarity odds come from this curve (log-interpolated between the rows). Top cars stay rare on purpose.
 CarConfig.PointRows = {
-	{ 1, { Common = 72, Uncommon = 22, Rare = 5.5, Epic = 0.48, Legendary = 0.02 } },
-	{ 4, { Common = 58, Uncommon = 30, Rare = 10, Epic = 1.9, Legendary = 0.1 } },
-	{ 10, { Common = 42, Uncommon = 34, Rare = 19.75, Epic = 4, Legendary = 0.25 } },
-	{ 22, { Common = 28, Uncommon = 36, Rare = 27.4, Epic = 8, Legendary = 0.6 } },
-	{ 50, { Common = 15, Uncommon = 32, Rare = 37.5, Epic = 14, Legendary = 1.5 } },
-	{ 200, { Common = 4, Uncommon = 18, Rare = 42, Epic = 30, Legendary = 6 } },
-	{ 500, { Common = 2, Uncommon = 12, Rare = 38, Epic = 38, Legendary = 10 } }, -- deep districts keep paying off
-	{ 1000, { Common = 1, Uncommon = 6, Rare = 33, Epic = 45, Legendary = 15 } },
+	{ 1, { Common = 72, Uncommon = 22, Rare = 5.5, Epic = 0.48, Legendary = 0.02, Mythic = 0 } },
+	{ 4, { Common = 58, Uncommon = 30, Rare = 10, Epic = 1.9, Legendary = 0.1, Mythic = 0 } },
+	{ 10, { Common = 42, Uncommon = 34, Rare = 19.75, Epic = 4, Legendary = 0.25, Mythic = 0 } },
+	{ 22, { Common = 28, Uncommon = 36, Rare = 27.4, Epic = 8, Legendary = 0.6, Mythic = 0 } },
+	{ 50, { Common = 15, Uncommon = 32, Rare = 37.5, Epic = 14, Legendary = 1.5, Mythic = 0 } },
+	-- v27 Mythic: only big throws (Mythic parts, boss districts); its share is taken from Common / Uncommon
+	{ 200, { Common = 3.9, Uncommon = 17.8, Rare = 42, Epic = 30, Legendary = 6, Mythic = 0.3 } },
+	{ 500, { Common = 1.5, Uncommon = 11.5, Rare = 38, Epic = 38, Legendary = 10, Mythic = 1 } }, -- deep districts keep paying off
+	{ 1000, { Common = 0, Uncommon = 4, Rare = 33, Epic = 45, Legendary = 15, Mythic = 3 } },
 }
 function CarConfig.ChancesForPoints(points)
 	local rows = CarConfig.PointRows
@@ -289,22 +316,20 @@ function CarConfig.UpgradeCost(def, level)
 	return math.ceil(def.value * CarConfig.UpgradeCostBase * (CarConfig.UpgradeCostGrowth ^ (level - 1)))
 end
 
-function CarConfig.UpgradeParts(def, level)
-	return PartConfig.PartForRarity[def.rarity], 1 + math.floor((level - 1) / 3)
-end
-
 function CarConfig.IsHighTier(rarity)
-	return rarity == "Epic" or rarity == "Legendary"
+	local r = CarConfig.Rarities[rarity]
+	return r ~= nil and r.index &gt;= CarConfig.Rarities.Epic.index -- Epic, Legendary, Mythic
 end
 
 function CarConfig.PityRow(row)
-	-- pity guarantees an Epic; a Legendary keeps its own (small) chance on top
-	local l = math.min(row.Legendary * 3, 20)
-	return { Common = 0, Uncommon = 0, Rare = 0, Epic = 100 - l, Legendary = l }
+	-- pity guarantees an Epic; a Legendary / Mythic keep their own (small) chance on top
+	local l = math.min((row.Legendary or 0) * 3, 20)
+	local m = math.min((row.Mythic or 0) * 3, 5)
+	return { Common = 0, Uncommon = 0, Rare = 0, Epic = 100 - l - m, Legendary = l, Mythic = m }
 end
 
--- luck as a multiplier: Rare/Epic/Legendary weights x mult, renormalised to 100 (mult &lt;= 1: an unchanged copy)
-local LUCKY = { Rare = true, Epic = true, Legendary = true }
+-- luck as a multiplier: Rare/Epic/Legendary/Mythic weights x mult, renormalised to 100 (mult &lt;= 1: an unchanged copy)
+local LUCKY = { Rare = true, Epic = true, Legendary = true, Mythic = true }
 function CarConfig.ApplyLuck(chances, mult)
 	local out = table.clone(chances)
 	mult = tonumber(mult) or 1
@@ -334,17 +359,27 @@ function CarConfig.RollPoints(points, pity, r1, r2, luck)
 	row = CarConfig.ApplyLuck(row, luck)
 	local total = 0
 	for _, r in ipairs(CarConfig.RarityOrder) do
-		total = total + row[r]
+		total = total + (row[r] or 0)
 	end
 	local target = r1 * total
 	local acc = 0
-	local rarity = "Legendary"
+	local rarity = nil
 	for _, r in ipairs(CarConfig.RarityOrder) do
-		acc = acc + row[r]
-		if row[r] &gt; 0 and target &lt; acc then
+		acc = acc + (row[r] or 0)
+		if (row[r] or 0) &gt; 0 and target &lt; acc then
 			rarity = r
 			break
 		end
+	end
+	if not rarity then -- r1 ~ 1 or float rounding: the highest rarity with a non-zero weight
+		for i = #CarConfig.RarityOrder, 1, -1 do
+			local r = CarConfig.RarityOrder[i]
+			if (row[r] or 0) &gt; 0 then
+				rarity = r
+				break
+			end
+		end
+		rarity = rarity or "Common"
 	end
 	local pool = CarConfig.ByRarity[rarity]
 	local def = pool[math.floor(r2 * #pool) + 1] or pool[#pool]
@@ -445,16 +480,11 @@ EconomyConfig.SellFraction = 0.35
 EconomyConfig.DiscoverBonusMult = 3 -- v25: a first-time catch pays 3x the car's value (jackpot feel)
 EconomyConfig.IndexTierBonus = 0.05
 EconomyConfig.IndexFullBonus = 0.10
-EconomyConfig.PityThreshold = 25 -- v13: counted per car caught (1 car per throw at the start)
+EconomyConfig.PityThreshold = 25 -- counted per throw (v27: one car per throw)
 EconomyConfig.MaxLuckShift = 0.15 -- all luck sources together
 
 EconomyConfig.ThrowCooldown = 0.8
-EconomyConfig.MaxBatch = 500 -- parts per throw (any amount: they add rarity points)
--- cars caught per throw: 1 at the start, +1 per "Multi Catch" level in the Pit Stop (ShopConfig), max 4
-EconomyConfig.MaxCatch = 4
-function EconomyConfig.CatchLimit(multiLevel)
-	return math.clamp(1 + (tonumber(multiLevel) or 0), 1, EconomyConfig.MaxCatch)
-end
+EconomyConfig.MaxBatch = 500 -- parts per throw: THROW puts in every banked part (rarest first) up to this; one car comes out
 EconomyConfig.MergeMaxLevel = 3 -- duplicates level a car up to this; beyond needs upgrades
 EconomyConfig.ThrowAnimTime = 5.2
 EconomyConfig.ThrowMaxDistance = 45
@@ -843,7 +873,7 @@ Net.Names = {
 	"StateUpdate",
 	"MoneySync",
 	"Notify",
-	"ThrowPart",
+	"Throw",
 	"ThrowResult",
 	"PlaceCar",
 	"RemoveCar",
@@ -870,8 +900,6 @@ Net.Names = {
 	"Rebirth",
 	"SetSkin",
 	"TokenPerk",
-	"ThrowBatch",
-	"ThrowBatchResult",
 	"OfflineEarnings",
 	"SellCars",
 	"CheckpointOffer",
@@ -931,37 +959,60 @@ return Net
 
 local PartConfig = {}
 
--- 10 parts, 2 per rarity (v13). points = how much a part adds to a throw (CarConfig.ChancesForPoints).
-PartConfig.Order = { "bolts", "plugs", "tire", "filter", "engine", "gearbox", "turbo", "intercooler", "core", "chip" }
+-- 16 parts (v27: +brake kit, radiator, nitro tank, V12 block and two Mythic parts), sorted by points.
+-- points = how much a part adds to a throw (CarConfig.ChancesForPoints).
+PartConfig.Order = { "bolts", "plugs", "tire", "brake_kit", "filter", "engine", "gearbox", "radiator", "turbo", "nitro_tank",
+	"intercooler", "core", "v12_block", "chip", "quantum_core", "plasma_turbine" }
 
 PartConfig.Parts = {
 	bolts = { id = "bolts", rarity = "Common", color = C(200, 205, 215), points = 1, emoji = "🔩", name = "Bolts" },
 	plugs = { id = "plugs", rarity = "Common", color = C(230, 230, 236), points = 2, emoji = "🕯️", name = "Spark Plugs" },
 	tire = { id = "tire", rarity = "Uncommon", color = C(90, 220, 140), points = 4, emoji = "🛞", name = "Tire" },
+	brake_kit = { id = "brake_kit", rarity = "Uncommon", color = C(70, 200, 120), points = 5, emoji = "🛑", name = "Brake Kit" },
 	filter = { id = "filter", rarity = "Uncommon", color = C(120, 235, 170), points = 6, emoji = "🌀", name = "Air Filter" },
 	engine = { id = "engine", rarity = "Rare", color = C(80, 170, 255), points = 10, emoji = "⚙️", name = "Engine" },
 	gearbox = { id = "gearbox", rarity = "Rare", color = C(110, 190, 255), points = 14, emoji = "🔧", name = "Gearbox" },
+	radiator = { id = "radiator", rarity = "Rare", color = C(60, 150, 240), points = 18, emoji = "🌡️", name = "Radiator" },
 	turbo = { id = "turbo", rarity = "Epic", color = C(255, 77, 109), points = 22, emoji = "💨", name = "Turbo" },
+	nitro_tank = { id = "nitro_tank", rarity = "Epic", color = C(255, 95, 130), points = 26, emoji = "🧪", name = "Nitro Tank" },
 	intercooler = { id = "intercooler", rarity = "Epic", color = C(255, 120, 150), points = 30, emoji = "❄️", name = "Intercooler" },
 	core = { id = "core", rarity = "Legendary", color = C(255, 195, 50), points = 50, emoji = "⚡", name = "Energy Core" },
+	v12_block = { id = "v12_block", rarity = "Legendary", color = C(255, 170, 40), points = 60, emoji = "🔥", name = "V12 Block" },
 	chip = { id = "chip", rarity = "Legendary", color = C(255, 225, 90), points = 70, emoji = "💎", name = "Quantum Chip" },
+	quantum_core = { id = "quantum_core", rarity = "Mythic", color = C(200, 80, 255), points = 110, emoji = "🔮", name = "Quantum Core" },
+	plasma_turbine = { id = "plasma_turbine", rarity = "Mythic", color = C(150, 120, 255), points = 160, emoji = "🌪️", name = "Plasma Turbine" },
 }
 
 -- car upgrades cost the first part of the car's rarity
 PartConfig.PartForRarity = {
-	Common = "bolts", Uncommon = "tire", Rare = "engine", Epic = "turbo", Legendary = "core",
+	Common = "bolts", Uncommon = "tire", Rare = "engine", Epic = "turbo", Legendary = "core", Mythic = "quantum_core",
 }
 
 -- Spawns: smooth progression. Every district is centred one notch deeper in the part list
 -- (city ~ bolts, colosseum ~ chip); risky spots sit 1 notch deeper, road crates 2 notches deeper.
+-- v27: notches scale with the list length (#Order), so adding parts keeps the old curve. Mythic parts only
+-- drop in Tier 3 (and its final arena), at MYTHIC_WEIGHT of their curve weight.
 local ZONES = { "city", "highway", "industrial", "neon", "scrapyard", "docks", "desert", "bridge", "airport", "canyon",
 	"circuit", "drift", "storm", "rush", "colosseum" }
 local ARENAS = { scrapyard = true, canyon = true, colosseum = true }
+local MYTHIC_ZONES = { circuit = true, drift = true, storm = true, rush = true, colosseum = true }
+local MYTHIC_WEIGHT = 0.5
+local NON_MYTHIC = 0
+for _, id in ipairs(PartConfig.Order) do
+	if PartConfig.Parts[id].rarity ~= "Mythic" then
+		NON_MYTHIC = NON_MYTHIC + 1
+	end
+end
+local NOTCH = (NON_MYTHIC - 1) / 9 -- the v13 curve was tuned for 10 parts
 PartConfig.SpawnTables, PartConfig.PointCounts = {}, {}
-local function table_for(centre)
+local function table_for(centre, mythic)
 	local out, sum = {}, 0
 	for rank, id in ipairs(PartConfig.Order) do
-		local w = math.exp(-((rank - centre) ^ 2) / (2 * 1.1 ^ 2))
+		local isMythic = PartConfig.Parts[id].rarity == "Mythic"
+		local w = math.exp(-((rank - centre) ^ 2) / (2 * (1.1 * NOTCH) ^ 2)) * (isMythic and MYTHIC_WEIGHT or 1)
+		if isMythic and not mythic then
+			w = 0
+		end
 		if w &gt; 0.05 then
 			table.insert(out, { id, w })
 			sum = sum + w
@@ -973,8 +1024,9 @@ local function table_for(centre)
 	return out
 end
 for zi, zone in ipairs(ZONES) do
-	local c = 1 + (zi - 1) * 0.6
-	PartConfig.SpawnTables[zone] = { safe = table_for(c), risky = table_for(c + 1), road = table_for(c + 2) }
+	local c = 1 + (zi - 1) * 0.6 * NOTCH
+	local m = MYTHIC_ZONES[zone] == true
+	PartConfig.SpawnTables[zone] = { safe = table_for(c, m), risky = table_for(c + NOTCH, m), road = table_for(c + 2 * NOTCH, m) }
 	PartConfig.PointCounts[zone] = ARENAS[zone] and { safe = 18, risky = 10, road = 0 } or { safe = zi == 1 and 14 or 12, risky = 8, road = 4 }
 end
 
@@ -1002,6 +1054,16 @@ local PartVisual = {}
 local METAL = Color3.fromRGB(90, 96, 108)
 local SILVER = Color3.fromRGB(205, 210, 220)
 local DARK = Color3.fromRGB(30, 30, 34)
+
+-- v27 Mythic: rainbow colour sequence (particles / beams of prism effects)
+PartVisual.PRISM = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 80, 120)),
+	ColorSequenceKeypoint.new(0.2, Color3.fromRGB(255, 190, 60)),
+	ColorSequenceKeypoint.new(0.4, Color3.fromRGB(120, 255, 120)),
+	ColorSequenceKeypoint.new(0.6, Color3.fromRGB(80, 220, 255)),
+	ColorSequenceKeypoint.new(0.8, Color3.fromRGB(150, 110, 255)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 80, 220)),
+})
 
 -- clone a template's parts into model, scaled so its longest side = size, centred on root, welded
 function PartVisual.FromTemplate(model, root, tpl, size)
@@ -1129,22 +1191,35 @@ function PartVisual.Build(partId)
 	add("Halo", Vector3.new(0.15, 5.5, 5.5), CFrame.new(0, -2.55, 0) * upright, col, Enum.Material.SmoothPlastic, 0.25, CYL)
 	add("HaloCore", Vector3.new(0.15, 4.3, 4.3), CFrame.new(0, -2.45, 0) * upright, Color3.fromRGB(30, 32, 38), Enum.Material.SmoothPlastic, 0.25, CYL)
 
-	if def.rarity == "Epic" or def.rarity == "Legendary" then
+	local mythic = def.rarity == "Mythic"
+	if def.rarity == "Epic" or def.rarity == "Legendary" or mythic then
 		local pe = Instance.new("ParticleEmitter")
-		pe.Color = ColorSequence.new(col)
-		pe.Rate = (def.rarity == "Legendary") and 10 or 5
+		pe.Color = mythic and PartVisual.PRISM or ColorSequence.new(col)
+		pe.Rate = mythic and 16 or (def.rarity == "Legendary") and 10 or 5
 		pe.Lifetime = NumberRange.new(1, 1.6)
 		pe.Speed = NumberRange.new(2, 4)
 		pe.Size = NumberSequence.new(0.5, 0)
 		pe.LightEmission = 1
 		pe.Parent = root
 	end
-	if def.rarity == "Legendary" then
+	if def.rarity == "Legendary" or mythic then
 		local light = Instance.new("PointLight")
 		light.Color = col
-		light.Range = 14
-		light.Brightness = 1.5
+		light.Range = mythic and 18 or 14
+		light.Brightness = mythic and 2.2 or 1.5
 		light.Parent = root
+	end
+	if mythic then -- v27: a second, sparkly rainbow layer
+		local pe = Instance.new("ParticleEmitter")
+		pe.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+		pe.Color = PartVisual.PRISM
+		pe.Rate = 8
+		pe.Lifetime = NumberRange.new(0.8, 1.3)
+		pe.Speed = NumberRange.new(3, 6)
+		pe.SpreadAngle = Vector2.new(180, 180)
+		pe.Size = NumberSequence.new(0.6, 0)
+		pe.LightEmission = 1
+		pe.Parent = root
 	end
 
 	model:SetAttribute("PartId", def.id)
@@ -1161,7 +1236,8 @@ local en = {
 	zone_docks = "Docks", zone_desert = "Desert", zone_bridge = "Bridges", zone_airport = "Airport", zone_canyon = "Canyon Arena",
 	zone_circuit = "Circuit", zone_drift = "Drift", zone_storm = "Storm", zone_rush = "Rush Hour", zone_colosseum = "Colosseum",
 	part_bolts = "Bolts", part_tire = "Tire", part_engine = "Engine", part_turbo = "Turbo", part_core = "Energy Core", part_plugs = "Spark Plugs", part_filter = "Air Filter", part_gearbox = "Gearbox", part_intercooler = "Intercooler", part_chip = "Quantum Chip",
-	rarity_Common = "Common", rarity_Uncommon = "Uncommon", rarity_Rare = "Rare", rarity_Epic = "Epic", rarity_Legendary = "Legendary",
+	part_brake_kit = "Brake Kit", part_radiator = "Radiator", part_nitro_tank = "Nitro Tank", part_v12_block = "V12 Block", part_quantum_core = "Quantum Core", part_plasma_turbine = "Plasma Turbine",
+	rarity_Common = "Common", rarity_Uncommon = "Uncommon", rarity_Rare = "Rare", rarity_Epic = "Epic", rarity_Legendary = "Legendary", rarity_Mythic = "Mythic",
 	btn_throw = "THROW!", btn_garage = "GARAGE", btn_zones = "TELEPORT", btn_index = "CARS", btn_close = "X",
 	btn_teleport = "TELEPORT", btn_go = "GO!", btn_awesome = "AWESOME!", tp_title = "TELEPORT", tp_home = "MY GARAGE",
 	tp_home_desc = "Safe zone. Bank loot, throw parts.", tp_walk = "Carrying loot? Run it home on foot!",
@@ -1169,8 +1245,8 @@ local en = {
 	wrecked_back = "Back in %d...",
 	btn_place = "PARK", btn_remove = "REMOVE", btn_upgrade = "UPGRADE", btn_unlock = "UNLOCK", btn_max = "MAX",
 	btn_buyslot = "+ SLOT", btn_sell = "SELL", btn_sure = "SURE?", btn_autopark = "PARK BEST",
-	throw_title = "THROW PARTS", throw_none = "No parts yet",
-	throw_odds = "Drop chances", throw_pity = "Epic+ guaranteed in %d throws", throw_pity_now = "Next throw: Epic+ guaranteed!",
+	throw_none = "No parts yet",
+	throw_pity = "Epic+ guaranteed in %d throws", throw_pity_now = "Next throw: Epic+ guaranteed!",
 	garage_title = "MY GARAGE", garage_slots = "Parking", garage_cars = "My Cars",
 	garage_empty = "No cars yet. Grab parts in the city and throw them on your trap!",
 	car_level = "Lv %d", car_income = "+%s/s", car_parked = "Slot %d", car_stored = "Storage",
@@ -1198,7 +1274,7 @@ local en = {
 	rebirth_gain = "You get: +100%% income per rebirth (now x%s) and rebirth tokens", rebirth_tokens = "TOKENS: %d", rebirth_shop = "TOKEN SHOP",
 	skin_equip = "EQUIP", skin_on = "ON", skin_bonus = "+%d%% income",
 	boss_throw = "THROW!", boss_hint = "Throw to scare it off", boss_empty = "Nothing to throw!", boss_fleeing = "Boss is fleeing!",
-	n_noPart = "You don't have that part.", n_trapBusy = "The trap is busy - one moment.",
+	n_noPart = "No parts to throw - grab some in the City first.", n_trapBusy = "The trap is busy - one moment.",
 	n_tooFar = "Get closer to your garage.", n_storageFull = "Car storage is full. Sell some cars.",
 	n_dataFail = "Your data failed to load. Progress will NOT be saved this session.",
 	n_studioNoSave = "Studio test without API access: progress is not saved.",
@@ -1207,7 +1283,7 @@ local en = {
 	n_tpWait = "Teleport recharging...", n_teleported = "Whoosh!",
 	n_hit = "Ouch! Watch the traffic!", n_zoneLocked = "This district is locked.",
 	n_zoneUnlocked = "District unlocked: %s!", n_upgraded = "Upgraded to level %d!",
-	n_slotBought = "Parking slot %d unlocked!", n_noMoney = "Not enough money.", n_noParts = "Not enough parts.",
+	n_slotBought = "Parking slot %d unlocked!", n_noMoney = "Not enough money.",
 	n_maxLevel = "Already max level.", n_slow = "Too fast - slow down.", n_busy = "Please wait...",
 	n_starter = "Here's a free bolt to get you going!", n_noBase = "No garage assigned.", n_stale = "Out of date - try again.",
 	n_needPrev = "Unlock the previous district first.", n_needValue = "Collection value too low.",
@@ -1215,11 +1291,12 @@ local en = {
 	n_sold = "Sold %s for $%s", n_soldMany = "Sold %d cars for $%s", n_riskOn = "RISK x%s - cross %s to cash in!", n_tutDone = "Tutorial complete! +$%s", n_dailyClaimed = "Day %d reward: +$%s and parts!", n_chestClaimed = "%d-minute chest: +$%s and parts!", n_tradeBusy = "That player is busy right now.", n_tradeSent = "Trade request sent to %s", n_tradeDeclined = "%s declined the trade.", n_tradeInvalid = "You don't have that to offer.", n_tradeUphill = "You can't give items to a player with more rebirths.", n_exclusiveKeep = "This car is yours forever - it can't be sold.", n_autoParked = "Best cars parked!",
 	n_needFloor = "Build the next floor first (at the lift).", n_fillFloor = "Buy all bays on this floor first.", n_floorBuilt = "Floor %d built!",
 	n_trapUp = "PLATFORM Lv %d! Luck x%s", n_perkBought = "%s upgraded to Lv %d!", n_donateThanks = "Thank you! %s is yours!", n_donateOff = "This item is not available right now.",
-	n_hotDropMine = "HOT DROP! +%d %s - now run home!", n_contractDone = "Job done! +$%s", n_contractsDone = "%d jobs done! +$%s", n_catchLimit = "You can catch %d car(s) per throw - upgrade Multi Catch at the Pit Stop", n_modelReport = "[Studio] 3D models: %d map models, %d real cars, %d missing",
+	n_hotDropMine = "HOT DROP! +%d %s - now run home!", n_contractDone = "Job done! +$%s", n_contractsDone = "%d jobs done! +$%s", n_modelReport = "[Studio] 3D models: %d map models, %d real cars, %d missing",
 	n_contractReady = "Job done! Claim it in the safe zone.", n_claimInPlaza = "Claim jobs in the safe zone", n_seeTony = "Walk up to Big Tony first.",
 	n_gearBought = "Bought %s!", n_gearApplied = "%s on! %s", n_gearExpired = "%s ran out.", n_noStock = "%s is sold out - new gears soon!",
 	n_gearNearTony = "Walk up to Big Tony to buy gears.", n_tuneRefund = "Tuning is now GEARS: refunded $%s + a free gear!",
 	n_gearWelcome = "NEW: Gears at Big Tony! Here's a free Cash Turbo.",
+	n_multiRefund = "Multi Catch is gone - every THROW now makes one car from all your parts. Refunded $%s!",
 	n_gearInTrade = "That car is in a trade", n_gearMax = "You can hold at most 5 of each gear", gears_ownMax = "You own: %d/%d",
 	gears_title = "BIG TONY'S GEARS", gears_hint = "Gears boost one car for a while. Buy here, then APPLY them to any car you own.",
 	gears_far = "Walk up to Big Tony on the plaza to buy gears.", gears_restock = "NEW GEARS IN %s", gears_minutes = "%d MIN", gears_aura = "Aura",
@@ -1937,7 +2014,7 @@ local Kinds = {
 }
 
 return Kinds
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX5D9614A75744433F948D55E8D1CBA3B2"><Properties><string name="Name">DonateConfig</string><ProtectedString name="Source">-- Golden Magnate stall. Prices in Robux. Grants are performed on the server (DonateService).
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX62499F3B4B744F9987D5BF66C74E16E4"><Properties><string name="Name">DonateConfig</string><ProtectedString name="Source">-- Golden Magnate stall. Prices in Robux. Grants are performed on the server (DonateService).
 local DonateConfig = {}
 
 DonateConfig.Products = {
@@ -1987,7 +2064,7 @@ function DonateConfig.Available(it, productIds, isStudio, randomRestricted)
 end
 
 return DonateConfig
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0A0D09FD42C241CCB58E2C6D1F127BA3"><Properties><string name="Name">ExhaustFx</string><ProtectedString name="Source">-- Rarity-based exhaust for cars parked in a garage. Rarer = denser, brighter, flashier.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXC53059EBFE794DEDBC00A5385BF4EA02"><Properties><string name="Name">ExhaustFx</string><ProtectedString name="Source">-- Rarity-based exhaust for cars parked in a garage. Rarer = denser, brighter, flashier.
 -- Everything is created switched off and tagged: the client (Client/Perf.lua) only runs the ones near the camera.
 local CollectionService = game:GetService("CollectionService")
 local Kinds = require(script.Parent:WaitForChild("VehicleKinds"))
@@ -2021,12 +2098,29 @@ local PRESETS = {
 		{ SMOKE, { C(255, 230, 150), C(255, 190, 60) }, 14, 1.8, { 1, 4 }, 5, 0.6, 0.3 },
 		{ SPARK, { C(255, 255, 255), C(255, 210, 63) }, 16, 0.9, { 0.6, 0 }, 12, 1, 0 },
 	},
+	-- v27: rainbow (prism) fire + sparkles; colour lists of 3+ make a multi-stop sequence
+	Mythic = {
+		{ FIRE, { C(255, 255, 255), C(200, 80, 255), C(80, 200, 255) }, 38, 0.34, { 1.3, 0.2 }, 13, 1, 0 },
+		{ SMOKE, { C(240, 200, 255), C(150, 110, 255), C(80, 200, 255) }, 14, 1.9, { 1, 4.2 }, 5, 0.7, 0.3 },
+		{ SPARK, { C(255, 80, 120), C(255, 190, 60), C(120, 255, 120), C(80, 220, 255), C(200, 80, 255) }, 20, 1, { 0.65, 0 }, 13, 1, 0 },
+	},
 }
+
+local function sequence(cols)
+	if #cols &lt;= 2 then
+		return ColorSequence.new(cols[1], cols[2] or cols[1])
+	end
+	local kps = {}
+	for i, c in ipairs(cols) do
+		table.insert(kps, ColorSequenceKeypoint.new((i - 1) / (#cols - 1), c))
+	end
+	return ColorSequence.new(kps)
+end
 
 local function emitter(att, layer)
 	local e = Instance.new("ParticleEmitter")
 	e.Texture = layer[1]
-	e.Color = ColorSequence.new(layer[2][1], layer[2][2])
+	e.Color = sequence(layer[2])
 	e.Rate = layer[3]
 	e.Lifetime = NumberRange.new(layer[4] * 0.8, layer[4] * 1.2)
 	e.Size = NumberSequence.new(layer[5][1], layer[5][2])
@@ -2061,14 +2155,14 @@ function ExhaustFx.Attach(model, def, rarityIndex)
 		for _, layer in ipairs(preset) do
 			emitter(att, layer)
 		end
-		if def.rarity == "Legendary" or def.rarity == "Epic" then
+		if def.rarity == "Legendary" or def.rarity == "Epic" or def.rarity == "Mythic" then
 			CollectionService:AddTag(att, "Backfire")
-			att:SetAttribute("Color", def.rarity == "Legendary" and C(255, 210, 63) or C(255, 77, 109))
+			att:SetAttribute("Color", def.rarity == "Mythic" and C(200, 80, 255) or def.rarity == "Legendary" and C(255, 210, 63) or C(255, 77, 109))
 		end
 	end
-	if def.rarity == "Legendary" then
+	if def.rarity == "Legendary" or def.rarity == "Mythic" then
 		local light = Instance.new("PointLight")
-		light.Color = C(255, 190, 60)
+		light.Color = def.rarity == "Mythic" and C(200, 120, 255) or C(255, 190, 60)
 		light.Range = 10
 		light.Brightness = 2
 		light.Enabled = false
@@ -2078,7 +2172,7 @@ function ExhaustFx.Attach(model, def, rarityIndex)
 end
 
 return ExhaustFx
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX83D3A90BA3E043D3B8F43E49C5F577C7"><Properties><string name="Name">GarageKit</string><ProtectedString name="Source">-- Shared garage pieces: colour style, parking bay, upper floors. Used by BuildCityMap (ground floor)
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX7E3038DC784D49DC83D1B5C81A0A2C74"><Properties><string name="Name">GarageKit</string><ProtectedString name="Source">-- Shared garage pieces: colour style, parking bay, upper floors. Used by BuildCityMap (ground floor)
 -- and BaseService (floors 2-4 are built per owner). No two visible faces share a plane.
 local BaseLayout = require(script.Parent:WaitForChild("BaseLayout"))
 local MapConfig = require(script.Parent:WaitForChild("MapConfig"))
@@ -2349,7 +2443,7 @@ function GarageKit.ApplyStyle(root, style)
 end
 
 return GarageKit
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX4A57C5D4B6254EEFB3A99AB83CEB33EE"><Properties><string name="Name">GearConfig</string><ProtectedString name="Source">-- Gears (v24; v25: cheaper, x2/x3 income, all money x10): timed boosts bought for money at Big Tony. A gear is applied to one car (car.gear = { id, exp }):
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX99A354ACBED5404EB2C877B761D59352"><Properties><string name="Name">GearConfig</string><ProtectedString name="Source">-- Gears (v24; v25: cheaper, x2/x3 income, all money x10): timed boosts bought for money at Big Tony. A gear is applied to one car (car.gear = { id, exp }):
 -- income gears boost that car, speed/luck gears boost the player while the geared car is parked (best one counts).
 -- Tony's stock changes every Window seconds; every player has their own stock, seeded by userId + window + gear.
 local GearConfig = {}
@@ -2464,7 +2558,7 @@ function GearConfig.CarMult(car, now)
 end
 
 return GearConfig
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXEC5E28D198974AB2A4BE24C403556B41"><Properties><string name="Name">IconIds</string><ProtectedString name="Source">-- HUD icons rendered in Blender (blender/make_icons.py), uploaded as Decals (tools/roblox_open_cloud.py icons).
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXB4B67E8AE08F4C43911D264715B15B0A"><Properties><string name="Name">IconIds</string><ProtectedString name="Source">-- HUD icons rendered in Blender (blender/make_icons.py), uploaded as Decals (tools/roblox_open_cloud.py icons).
 return {
 	backpack = 116978042268087,
 	bolts = 99278537617756,
@@ -2496,7 +2590,7 @@ return {
 	trade = 127229551083354,
 	turbo = 119895197443050,
 }
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXE1BB6A5FEFA648818D60C104EFC04953"><Properties><string name="Name">Icons</string><ProtectedString name="Source">-- HUD icons rendered from the Blender models (assets/icons), uploaded as Decals; shown through rbxthumb.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX47CA873AC13B44A1B2136676FA71C488"><Properties><string name="Name">Icons</string><ProtectedString name="Source">-- HUD icons rendered from the Blender models (assets/icons), uploaded as Decals; shown through rbxthumb.
 local ok, ids = pcall(require, script.Parent:WaitForChild("IconIds"))
 ids = ok and ids or {}
 
@@ -2511,7 +2605,7 @@ function Icons.Get(name)
 end
 
 return Icons
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX8E1139A807C94AA3B43922C1B794F89D"><Properties><string name="Name">ModelIds</string><ProtectedString name="Source">-- Blender models uploaded as Roblox Model assets (tools/roblox_open_cloud.py models). ModelService loads them.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX9125DF1BA36F4199AC0CFB4BCF6240D3"><Properties><string name="Name">ModelIds</string><ProtectedString name="Source">-- Blender models uploaded as Roblox Model assets (tools/roblox_open_cloud.py models). ModelService loads them.
 return {
 	A_Bleachers = 135440315177123,
 	A_CarPile = 128932209527864,
@@ -2584,7 +2678,7 @@ return {
 	Tree = 91149725586423,
 	TrophyFountain = 100227510823439,
 }
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXE7D35C72A0C747808C13DE75CA2B5BDC"><Properties><string name="Name">ModelLooks</string><ProtectedString name="Source">-- Material + colour for Blender meshes, by mesh name (the look name). Shared by ModelService and CarModelTool.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX74FC8F05B62D4BA1ACE9AAF9A2920BE0"><Properties><string name="Name">ModelLooks</string><ProtectedString name="Source">-- Material + colour for Blender meshes, by mesh name (the look name). Shared by ModelService and CarModelTool.
 local C = Color3.fromRGB
 local M = Enum.Material
 return {
@@ -2611,7 +2705,7 @@ return {
 	Window = { M.Glass, C(118, 168, 214), 0.12, 0 }, Cream = { M.SmoothPlastic, C(236, 222, 192), 0, 0 },
 	Teal = { M.SmoothPlastic, C(46, 160, 166), 0, 0 }, Sand = { M.SmoothPlastic, C(220, 178, 128), 0, 0 },
 }
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX5B17FCB1D5F54DE093A26BBA5283BD8C"><Properties><string name="Name">ModelSizes</string><ProtectedString name="Source">-- generated by blender/make_spawn.py + make_city.py: longest side (studs), bounding-box centre relative to the
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXBDE52C452F104752A62A45F331C7A6C6"><Properties><string name="Name">ModelSizes</string><ProtectedString name="Source">-- generated by blender/make_spawn.py + make_city.py: longest side (studs), bounding-box centre relative to the
 -- model origin in Roblox axes (x, up, z), footprint w/d. ModelService puts the pivot back on the Blender origin.
 return {
 	A_Bleachers = { size = 24.01, c = { -0.02, 3.51, 0.03 } },
@@ -2683,7 +2777,7 @@ return {
 	Tree = { size = 10.50, c = { 0.05, 5.25, 0.15 }, w = 7.66, d = 6.70 },
 	TrophyFountain = { size = 18.10, c = { 0.00, 5.25, -0.00 } },
 }
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX947EB96A84C54E279A8FC5EA3FDBE63A"><Properties><string name="Name">ProductIds</string><ProtectedString name="Source">-- Filled by tools/roblox_open_cloud.py (Open Cloud). 0 = not created yet: in Studio the purchase is simulated.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX4E577A4886BF4F51B1F9AB9649CC9CDD"><Properties><string name="Name">ProductIds</string><ProtectedString name="Source">-- Filled by tools/roblox_open_cloud.py (Open Cloud). 0 = not created yet: in Studio the purchase is simulated.
 return {
 	products = {
 		cash_s = 3731003169, cash_m = 3731003170, cash_l = 3731003172, cash_xl = 3731003176,
@@ -2695,7 +2789,7 @@ return {
 		vip = 2089064614, big_backpack = 2089850642, auto_collect = 2088122659, golden_car = 2088584671, double_contracts = 2089856627, fast_trap = 2089196630, golden_garage = 2089238683,
 	},
 }
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX736B1C0A5B5D4E84B70643D3C89FF7E5"><Properties><string name="Name">RewardConfig</string><ProtectedString name="Source">-- Daily login streak (7 days, missing a day resets) and playtime chests per session.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX54A2063E5A1D491DBDFFD332B81962B1"><Properties><string name="Name">RewardConfig</string><ProtectedString name="Source">-- Daily login streak (7 days, missing a day resets) and playtime chests per session.
 local R = {}
 
 -- money = max(min, income * seconds); parts added on top (v25: minimums x10)
@@ -2734,7 +2828,7 @@ function R.NextDay(daily, today)
 end
 
 return R
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX4788634B7BCB4407A03979706410B2BC"><Properties><string name="Name">ShopConfig</string><ProtectedString name="Source">-- Pit Stop upgrades (in-game money; v25: all prices x10). Effects are read on the server through ShopService.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX61F0664EAC1444FC9EE4B9917A0586E6"><Properties><string name="Name">ShopConfig</string><ProtectedString name="Source">-- Pit Stop upgrades (in-game money; v25: all prices x10). Effects are read on the server through ShopService.
 local ShopConfig = {}
 
 local function curve(base, growth, max)
@@ -2751,7 +2845,6 @@ ShopConfig.Perks = {
 	{ id = "magnet", icon = "🧲", name = "Magnet", desc = "+2.5 studs pickup radius", max = 4, costs = curve(20000, 2.6, 4), per = 2.5 },
 	{ id = "airbag", icon = "🛡️", name = "Airbag", desc = "Survive one car hit (recharges)", max = 3, costs = { 250000, 1000000, 4000000 }, cooldowns = { 180, 120, 60 } },
 	{ id = "scanner", icon = "📡", name = "Scanner", desc = "Lv1: rare parts on the map. Lv2: Hot Drop alert 15s early", max = 2, costs = { 150000, 1200000 } },
-	{ id = "multi", icon = "🎰", name = "Multi Catch", desc = "+1 car per throw (up to 4)", max = 3, costs = { 60000, 600000, 6000000 } },
 	{ id = "lucky", icon = "🍀", name = "Lucky Trap", desc = "+1.5% better car rarity", max = 5, costs = curve(50000, 3, 5), per = 0.015 },
 	{ id = "turbo", icon = "💰", name = "Turbo Garage", desc = "+8% garage income", max = 5, costs = curve(100000, 3, 5), per = 0.08 },
 	{ id = "quick", icon = "⏱️", name = "Quick Start", desc = "Faster respawn, longer spawn shield", max = 3, costs = curve(40000, 3, 3), respawn = { 2.4, 1.9, 1.4 } },
@@ -2769,7 +2862,7 @@ function ShopConfig.NextCost(id, level)
 end
 
 return ShopConfig
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX219A663BBD89480E9566D2092D058E17"><Properties><string name="Name">SkinConfig</string><ProtectedString name="Source">-- Garage skins: one active at a time, each recolours the whole garage and adds an income bonus.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXE3A22EE4286D4C8CB99B71A88F87655A"><Properties><string name="Name">SkinConfig</string><ProtectedString name="Source">-- Garage skins: one active at a time, each recolours the whole garage and adds an income bonus.
 local C = Color3.fromRGB
 local SkinConfig = {}
 
@@ -2831,13 +2924,13 @@ function SkinConfig.RebirthNeeds(n)
 end
 
 return SkinConfig
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX9B520F0D9CFB44BA91F6FD919429B11D"><Properties><string name="Name">SoundIds</string><ProtectedString name="Source">-- Sound asset ids (ElevenLabs SFX uploaded by tools/roblox_open_cloud.py). 0 = not uploaded: built-in fallback is used.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXE4336836848D49599CABA9DF88461214"><Properties><string name="Name">SoundIds</string><ProtectedString name="Source">-- Sound asset ids (ElevenLabs SFX uploaded by tools/roblox_open_cloud.py). 0 = not uploaded: built-in fallback is used.
 return {
 	click = 129701225439846, open = 137919267005389, err = 93818499880209, ping = 88613645625966, throw = 119327249998497, clank = 81236574431044, charge = 119801036998398, reveal = 104359112527062, revealBig = 89971480285601, land = 105360367997502, drive = 135356508628598,
 	pickup = 115648143432870, pickupBig = 88679381563835, bank = 106536817236294, bankCombo = 118911778326066, combo = 117977986909264, cash = 94389113268355, siren = 91817872654141, crash = 95389621886750, wrecked = 139719815735975, airbag = 86864075035630,
 	whoosh = 106593268383104, fanfare = 132390340647866, ambience = 0, step = 107581095754096, music = 93319827841893,
 }
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXA650B2B8B6FB41ACB772214905962480"><Properties><string name="Name">SpecialVehicles</string><ProtectedString name="Source">-- Hand-built shapes that are not cars: freight train, taxiing airliner, monster trucks (bosses).
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX5A4DCD3E080D4643A0CBD26F8DC08648"><Properties><string name="Name">SpecialVehicles</string><ProtectedString name="Source">-- Hand-built shapes that are not cars: freight train, taxiing airliner, monster trucks (bosses).
 -- Same contract as VehicleFactory: Model with an anchored, invisible PrimaryPart "Root" at ground level,
 -- everything else welded to it, length along local +X.
 local SV = {}
@@ -3043,7 +3136,7 @@ function SV.Build(kindName, color)
 end
 
 return SV
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX99E19454E6B84738A7DD8F668682CE18"><Properties><string name="Name">TrapConfig</string><ProtectedString name="Source">-- Throw platform (trap) upgrades: every level looks cooler and adds luck.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX6FF997DFC32F4B3CBB001B444B514C0A"><Properties><string name="Name">TrapConfig</string><ProtectedString name="Source">-- Throw platform (trap) upgrades: every level looks cooler and adds luck.
 --   TrapConfig.MaxLevel           -&gt; 10
 --   TrapConfig.Costs[level]       -&gt; price to go from level-1 to level (index 2..MaxLevel)
 --   TrapConfig.LuckMult(level)    -&gt; x(1 + 0.06 * (level - 1)): Lv1 x1.00 ... Lv10 x1.54
@@ -3097,7 +3190,7 @@ function TrapConfig.NextCost(level)
 end
 
 return TrapConfig
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX43F717194A70496BB4F3B5F7615357D3"><Properties><string name="Name">WheelKit</string><ProtectedString name="Source">-- Wheel detection / repair shared by CarStoreTool (install time) and VehicleFactory (every spawn).
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX34493C03908245369EE80F5EAADA3A7D"><Properties><string name="Name">WheelKit</string><ProtectedString name="Source">-- Wheel detection / repair shared by CarStoreTool (install time) and VehicleFactory (every spawn).
 -- Store cars often lose their wheels (transparent collider parts, chassis scripts); this puts real-looking
 -- wheels back wherever a wheel should be and nothing visible is there.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -3417,8 +3510,7 @@ for _, svc in pairs(S) do
 	if svc.Start then svc.Start() end
 end
 
-Net.Get("ThrowPart").OnServerEvent:Connect(function(p, partId) S.Capture.Throw(p, partId) end)
-Net.Get("ThrowBatch").OnServerEvent:Connect(function(p, counts, merge, cars) S.Capture.ThrowBatch(p, counts, merge == true, cars) end)
+Net.Get("Throw").OnServerEvent:Connect(function(p) S.Capture.Throw(p) end)
 Net.Get("PlaceCar").OnServerEvent:Connect(function(p, uid, slot) S.Cars.Place(p, uid, slot) end)
 Net.Get("RemoveCar").OnServerEvent:Connect(function(p, uid) S.Cars.Remove(p, uid) end)
 Net.Get("UpgradeCar").OnServerEvent:Connect(function(p, uid, lvl) S.Upgrade.UpgradeCar(p, uid, lvl) end)
@@ -4228,7 +4320,7 @@ local function rollOne(s, points)
 end
 Capture.RollOne = rollOne
 
--- checks shared by single and batch throws; returns the session or nil
+-- throw checks (session, not busy, has a base, standing at the platform); returns the session or nil
 local function canThrow(player)
 	local s = S.Data.Get(player)
 	if not s or not s.ready then
@@ -4256,20 +4348,21 @@ local function canThrow(player)
 end
 
 -- the best copy of a model the player owns (highest level)
-local function bestCopy(d, typeId, except)
+local function bestCopy(d, typeId)
 	local best
 	for _, c in ipairs(d.cars) do
-		if c.typeId == typeId and c.uid ~= except and (not best or c.level &gt; best.level) then
+		if c.typeId == typeId and (not best or c.level &gt; best.level) then
 			best = c
 		end
 	end
 	return best
 end
 
--- counts = { partId = n }, merge = fold duplicates into the owned copy (+1 level up to MergeMaxLevel)
--- chosen = how many cars to catch (1..Multi Catch limit); fewer cars share the points: each rolls on points * limit / chosen
-function Capture.ThrowBatch(player, counts, merge, chosen)
-	if type(counts) ~= "table" or not S.Data.RateLimit(player, "throw", EconomyConfig.ThrowCooldown) then
+-- v27 one-button throw: every banked part goes in (rarest first, up to MaxBatch), their rarity points add up and ONE
+-- car comes out. A duplicate merges into the best copy (+1 level up to MergeMaxLevel), else it is stored; a full
+-- storage sells it. Always answered with ThrowResult (the void cinematic + reveal card)
+function Capture.Throw(player)
+	if not S.Data.RateLimit(player, "throw", EconomyConfig.ThrowCooldown) then
 		return
 	end
 	local s = canThrow(player)
@@ -4277,127 +4370,72 @@ function Capture.ThrowBatch(player, counts, merge, chosen)
 		return
 	end
 	local d = s.data
-	local plan, total = {}, 0
-	for _, id in ipairs(PartConfig.Order) do
-		local n = counts[id]
-		if n ~= nil then
-			if type(n) ~= "number" or n ~= n or n &lt; 0 or n % 1 ~= 0 then
-				return
-			end
-			if n &gt; 0 then
-				if not S.Inventory.HasBanked(s, id, n) then
-					S.Data.Notify(player, "noPart", nil, "error")
-					return
-				end
-				plan[id] = n
-				total = total + n
-			end
+	local plan, total, points, bestPart = {}, 0, 0, nil
+	for i = #PartConfig.Order, 1, -1 do
+		local id = PartConfig.Order[i]
+		local n = math.min(d.parts[id] or 0, EconomyConfig.MaxBatch - total)
+		if n &gt; 0 then
+			plan[id] = n
+			total = total + n
+			points = points + n * PartConfig.Parts[id].points
+			bestPart = bestPart or id
 		end
 	end
 	if total == 0 then
-		return
-	end
-	if total &gt; EconomyConfig.MaxBatch then
 		S.Data.Notify(player, "noPart", nil, "error")
 		return
 	end
-	-- every part adds its rarity points; the throw catches `cars` cars (Multi Catch), each rolled on those points
-	local points, bestPart = 0, nil
-	for _, id in ipairs(PartConfig.Order) do
-		if plan[id] then
-			points = points + plan[id] * PartConfig.Parts[id].points
-			bestPart = id
-		end
-	end
-	local limit = EconomyConfig.CatchLimit(S.Shop.Level(s, "multi"))
-	local cars = (type(chosen) == "number" and chosen == chosen and chosen % 1 == 0) and math.clamp(chosen, 1, limit) or limit
-	points = math.floor(points * limit / cars)
 	s.busy = true
-	local results, anyPity = {}, false
 	for id, n in pairs(plan) do
 		S.Inventory.SpendBanked(player, id, n)
 	end
-	for _ = 1, cars do
-		local rarity, def, isNew, bonus, pityUsed = rollOne(s, points)
-		anyPity = anyPity or pityUsed
-		local r = { partId = bestPart, typeId = def.id, rarity = rarity, isNew = isNew, bonus = bonus }
-		local copy = not isNew and merge and bestCopy(d, def.id)
-		if copy and copy.level &lt; EconomyConfig.MergeMaxLevel then
-			copy.level = copy.level + 1
-			r.merged = copy.level
-		elseif #d.cars &lt; EconomyConfig.MaxCars then
-			local uid = HttpService:GenerateGUID(false)
-			table.insert(d.cars, { uid = uid, typeId = def.id, level = 1 })
-			r.uid = uid
-		else
-			-- storage full: pay out the car's sell value instead
-			local v = CarConfig.SellPrice(def, 1)
-			d.money = math.min(d.money + v, EconomyConfig.MaxMoney)
-			r.sold = v
-		end
-		table.insert(results, r)
+	local rarity, def, isNew, bonus, pityUsed = rollOne(s, points)
+	local r = { partId = bestPart, typeId = def.id, rarity = rarity, isNew = isNew, bonus = bonus }
+	local copy = not isNew and bestCopy(d, def.id)
+	if copy and copy.level &lt; EconomyConfig.MergeMaxLevel then
+		copy.level = copy.level + 1
+		r.merged = copy.level
+	elseif #d.cars &lt; EconomyConfig.MaxCars then
+		r.uid = HttpService:GenerateGUID(false)
+		table.insert(d.cars, { uid = r.uid, typeId = def.id, level = 1 })
+	else
+		-- storage full: pay out the car's sell value instead
+		r.sold = CarConfig.SellPrice(def, 1)
+		d.money = math.min(d.money + r.sold, EconomyConfig.MaxMoney)
 	end
 	d.stats.throws = d.stats.throws + total
 	S.Cars.ParkBest(s)
-	-- best = rarest, then new, then highest income
-	local best, bestKey
-	for i, r in ipairs(results) do
-		local key = CarConfig.Rarities[r.rarity].index * 1e7 + (r.isNew and 1e6 or 0) + CarConfig.ById[r.typeId].income
-		if not bestKey or key &gt; bestKey then
-			best, bestKey = i, key
-		end
-	end
-	for _, r in ipairs(results) do
-		if r.uid then
-			for _, c in ipairs(d.cars) do
-				if c.uid == r.uid then
-					r.slot = c.parkedSlot
-				end
+	if r.uid then
+		for _, c in ipairs(d.cars) do
+			if c.uid == r.uid then
+				r.slot = c.parkedSlot
 			end
 		end
 	end
 	S.Income.Recalc(player)
 	local animTime = S.Shop.ThrowCooldown(s)
-	local single = #results == 1 and results[1].uid ~= nil
-	local busyFor = single and animTime + 0.15 or (2.5 + 0.3 * #results) * (animTime / EconomyConfig.ThrowAnimTime)
-	if single then
-		-- one new car: the full cinematic (merged / sold results go to the batch reveal, which shows them) (part flies in, blackout reveal, drive-in); the real car stays hidden meanwhile
-		local r = results[1]
-		if r.uid then
-			s.hidden[r.uid] = os.clock() + animTime + 0.1
-			task.delay(animTime + 0.15, function()
-				s.hidden[r.uid] = nil
-				if player.Parent then
-					S.Base.RefreshAll(player)
-				end
-			end)
-		end
-		Net.Get("ThrowResult"):FireClient(player, {
-			partId = r.partId, typeId = r.typeId, uid = r.uid, rarity = r.rarity, slot = r.slot, isNew = r.isNew, bonus = r.bonus,
-			merged = r.merged, sold = r.sold, pityUsed = anyPity, points = points, parts = total, plan = plan, -- plan: the void throw shows these parts
-			animTime = animTime, speed = EconomyConfig.ThrowAnimTime / animTime,
-		})
-	else
-		Net.Get("ThrowBatchResult"):FireClient(player, { cars = results, best = best, pityUsed = anyPity, total = total, points = points })
+	if r.uid then
+		-- the new car stays hidden in its bay until the cinematic's drive-in has parked it
+		s.hidden[r.uid] = os.clock() + animTime + 0.1
+		task.delay(animTime + 0.15, function()
+			s.hidden[r.uid] = nil
+			if player.Parent then
+				S.Base.RefreshAll(player)
+			end
+		end)
 	end
+	Net.Get("ThrowResult"):FireClient(player, {
+		partId = r.partId, typeId = r.typeId, uid = r.uid, rarity = r.rarity, slot = r.slot, isNew = r.isNew, bonus = r.bonus,
+		merged = r.merged, sold = r.sold, pityUsed = pityUsed, points = points, parts = total, plan = plan, -- plan: the void throw shows these parts
+		animTime = animTime, speed = EconomyConfig.ThrowAnimTime / animTime,
+	})
 	S.Base.RefreshAll(player)
 	S.Data.Push(player)
 	S.Contracts.Progress(player, "throw", total)
-	local caught = {}
-	for _, r in ipairs(results) do
-		table.insert(caught, r.rarity)
-	end
-	S.Contracts.Progress(player, "catch", #caught, caught)
-	task.delay(busyFor, function()
+	S.Contracts.Progress(player, "catch", 1, { rarity })
+	task.delay(animTime + 0.15, function()
 		s.busy = false
 	end)
-end
-
--- legacy single-part remote: the same as a one-part batch
-function Capture.Throw(player, partId)
-	if type(partId) == "string" and PartConfig.Parts[partId] then
-		Capture.ThrowBatch(player, { [partId] = 1 }, true)
-	end
 end
 
 return Capture
@@ -4651,6 +4689,8 @@ local function tuneRefund(itemId)
 	local k = stage and TUNE_REFUND_STAGE[tonumber(stage)]
 	return (base and k) and base * k or 0
 end
+-- v27 migration: the removed "Multi Catch" Pit Stop perk, its price per level (refunded as money)
+local MULTI_REFUND = { 60000, 600000, 6000000 }
 local LOCK_TIMEOUT = 120
 local SERVER_ID = (game.JobId ~= "" and game.JobId) or ("studio-" .. HttpService:GenerateGUID(false))
 
@@ -4865,7 +4905,7 @@ local function sanitize(raw)
 	p.trapLevel = math.clamp(toCount(raw.trapLevel, 10), 1, 10)
 	p.peakIncome = toCount(raw.peakIncome, 1e15)
 	p.peakCarIncome = toCount(raw.peakCarIncome, 1e15)
-	if type(raw.pendingNotice) == "table" and (raw.pendingNotice.key == "tuneRefund" or raw.pendingNotice.key == "gearWelcome") then
+	if type(raw.pendingNotice) == "table" and (raw.pendingNotice.key == "tuneRefund" or raw.pendingNotice.key == "gearWelcome" or raw.pendingNotice.key == "multiRefund") then
 		p.pendingNotice = { key = raw.pendingNotice.key, amount = toCount(raw.pendingNotice.amount, 1e12) }
 	end
 	-- v6: tuning is gone. Every owned / installed tuning part is refunded as money, plus one free Cash Turbo gear
@@ -4940,6 +4980,18 @@ local function sanitize(raw)
 	end
 	if not hasMarker then
 		table.insert(p.receipts, 1, ECON_MARKER) -- profile is now in v8 units (migrated above, or already v8)
+	end
+	-- v27: Multi Catch is gone (one car per throw). Saved levels are refunded once at their Pit Stop prices (v8 units,
+	-- after the x10 above). The perk is not copied into the profile (ShopConfig has no "multi" any more), so the next
+	-- save drops it together with the refunded money: the refund cannot run twice
+	local multi = type(raw.perks) == "table" and toCount(raw.perks.multi, #MULTI_REFUND) or 0
+	if multi &gt; 0 then
+		local refund = 0
+		for lvl = 1, multi do
+			refund = refund + MULTI_REFUND[lvl]
+		end
+		p.money = math.min(p.money + refund, EconomyConfig.MaxMoney)
+		p.pendingNotice = p.pendingNotice or { key = "multiRefund", amount = refund }
 	end
 	p.settings = DataService.SanitizeSettings(raw.settings)
 	if type(raw.play) == "table" then
@@ -5988,18 +6040,12 @@ function Upgrade.UpgradeCar(player, uid, expectedLevel)
 		S.Data.Notify(player, "maxLevel", nil, "warn")
 		return
 	end
-	local cost = CarConfig.UpgradeCost(def, car.level)
-	local partId, amount = CarConfig.UpgradeParts(def, car.level)
+	local cost = CarConfig.UpgradeCost(def, car.level) -- v27: money only (THROW uses up every part)
 	if d.money &lt; cost then
 		S.Data.Notify(player, "noMoney", nil, "error")
 		return
 	end
-	if (d.parts[partId] or 0) &lt; amount then
-		S.Data.Notify(player, "noParts", nil, "error")
-		return
-	end
 	d.money = d.money - cost
-	d.parts[partId] = d.parts[partId] - amount
 	car.level = car.level + 1
 	d.stats.upgrades = d.stats.upgrades + 1
 	S.Data.Notify(player, "upgraded", { car.level }, "good")
@@ -6197,7 +6243,7 @@ function Zone.Start()
 end
 
 return Zone
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX49238B264078489E8198EEFE348E0D8D"><Properties><string name="Name">BossService</string><ProtectedString name="Source">-- Arena bosses: a monster truck per arena hunts the nearest player. Touch = WRECKED.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX1023928082184DB9B4730386C57FEE09"><Properties><string name="Name">BossService</string><ProtectedString name="Source">-- Arena bosses: a monster truck per arena hunts the nearest player. Touch = WRECKED.
 -- Players scare it by throwing their cheapest part: 1st hit stuns it, 2nd hit makes it flee for a while.
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -6457,7 +6503,7 @@ function Boss.Start()
 end
 
 return Boss
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXE9A13E16389248B39671C050E65A883C"><Properties><string name="Name">CheckpointService</string><ProtectedString name="Source">-- District checkpoints: at the far end of every district a player carrying loot chooses
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX2880EC48B0734EE6BADA76492C23CBC9"><Properties><string name="Name">CheckpointService</string><ProtectedString name="Source">-- District checkpoints: at the far end of every district a player carrying loot chooses
 --   SAVE &amp; GO HOME  -&gt; loot is banked right here and the player is teleported to the garage
 --   RISK IT         -&gt; teleported to the start of the next district (must be unlocked); loot stays at risk,
 --                      the run's risk multiplier grows by +0.5 (applied when the loot is finally banked).
@@ -6573,7 +6619,7 @@ function CP.Start()
 end
 
 return CP
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX3BEE83F20CBE495A8F05D6428494F18D"><Properties><string name="Name">ContractService</string><ProtectedString name="Source">-- Jobs: five active jobs per player. Finished jobs wait as "ready" until claimed in the safe zone
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX4CB47EE136404A79955321F4865DDF26"><Properties><string name="Name">ContractService</string><ProtectedString name="Source">-- Jobs: five active jobs per player. Finished jobs wait as "ready" until claimed in the safe zone
 -- (v25: from the HUD JOBS panel only; the plaza Job Board and Dispatcher Dee are gone).
 local Players = game:GetService("Players")
 local HttpService = game:GetService("HttpService")
@@ -6662,8 +6708,8 @@ local function rarityPool(d)
 	return #out &gt; 0 and out or { { "Common", 1 } }
 end
 
-local BANK_MAX = { Common = 15, Uncommon = 10, Rare = 6, Epic = 3, Legendary = 2 }
-local CATCH_MULT = { Uncommon = 1.5, Rare = 2.2, Epic = 3, Legendary = 4 }
+local BANK_MAX = { Common = 15, Uncommon = 10, Rare = 6, Epic = 3, Legendary = 2, Mythic = 1 }
+local CATCH_MULT = { Uncommon = 1.5, Rare = 2.2, Epic = 3, Legendary = 4, Mythic = 6 }
 local KIND_WEIGHTS = { { "bank_rarity", 4 }, { "bank_part", 2 }, { "catch_rarity", 2 }, { "throw", 1 }, { "road", 1 }, { "combo", 1 },
 	{ "speed", 1 }, { "hotdrop", 1 } }
 
@@ -6692,6 +6738,9 @@ local function build(s)
 	elseif kind == "catch_rarity" then
 		local top = zi &lt;= 2 and 3 or (zi &lt;= 5 and 4 or 5) -- Rare / Epic / Legendary at most
 		c.rarity = CarConfig.RarityOrder[rng:NextInteger(2, top)]
+		if zi &gt;= #MapConfig.ZoneOrder - 1 and rng:NextNumber() &lt; 0.15 then
+			c.rarity = "Mythic" -- v27: a rare Mythic hunt once the last two districts are open
+		end
 		c.n = 1
 		c.reward = rewardFor(s, CATCH_MULT[c.rarity])
 	elseif kind == "bank_part" then
@@ -6699,7 +6748,7 @@ local function build(s)
 		c.part = pool[rng:NextInteger(1, #pool)]
 		c.zone = zone
 		local rarity = PartConfig.Parts[c.part].rarity
-		c.n = (rarity == "Legendary" or rarity == "Epic") and 1 or rng:NextInteger(2, 4)
+		c.n = CarConfig.IsHighTier(rarity) and 1 or rng:NextInteger(2, 4)
 		c.reward = rewardFor(s, 1 + c.n * 0.3)
 	elseif kind == "combo" then
 		c.n = 1
@@ -6874,7 +6923,7 @@ function Contracts.Start()
 end
 
 return Contracts
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX39936BB29C714A6592352C41F6419C54"><Properties><string name="Name">DonateService</string><ProtectedString name="Source">-- Golden Magnate stall: developer products + game passes, with idempotent receipt processing.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0D0B7BCC519F471792AF846DA425C0D3"><Properties><string name="Name">DonateService</string><ProtectedString name="Source">-- Golden Magnate stall: developer products + game passes, with idempotent receipt processing.
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
@@ -7183,7 +7232,7 @@ function Donate.Start()
 end
 
 return Donate
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX047421CBCE3F4156BDD310CE63FDDEDC"><Properties><string name="Name">GearService</string><ProtectedString name="Source">-- Gears (v24): timed boosts bought for money at Big Tony (stock per player, new every GearConfig.Window seconds)
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX89183F497D554DEBA768B26DB830653C"><Properties><string name="Name">GearService</string><ProtectedString name="Source">-- Gears (v24): timed boosts bought for money at Big Tony (stock per player, new every GearConfig.Window seconds)
 -- and applied to one owned car. Income gears boost that car (CarConfig.CarIncome); speed / luck gears boost the
 -- player while the geared car is parked (the best one counts, they do not stack).
 local Players = game:GetService("Players")
@@ -7373,12 +7422,14 @@ local function tick(player, s)
 		S.Shop.ApplyCharacter(player)
 		S.Data.Push(player)
 	end
-	-- one-time notice saved by the data migration (tuning refund)
+	-- one-time notice saved by a data migration (tuning refund, Multi Catch refund)
 	local pn = d.pendingNotice
 	if pn and os.clock() - (s.joinedAt or 0) &gt; 4 then
 		d.pendingNotice = nil
 		if pn.key == "tuneRefund" then
 			S.Data.Notify(player, "tuneRefund", { Util.FormatNumber(pn.amount or 0) }, "good")
+		elseif pn.key == "multiRefund" then
+			S.Data.Notify(player, "multiRefund", { Util.FormatNumber(pn.amount or 0) }, "good")
 		elseif pn.key == "gearWelcome" then
 			S.Data.Notify(player, "gearWelcome", nil, "good")
 		end
@@ -7403,7 +7454,7 @@ function Gears.Start()
 end
 
 return Gears
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXFE24B9F0A39D4F00BA15777DB259CAE5"><Properties><string name="Name">HotDropService</string><ProtectedString name="Source">-- Hot Drop: every ~80 s a rare crate parachutes onto a dangerous spot. First player to grab it wins.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX7D645327BD8F456CAE00149044DDE249"><Properties><string name="Name">HotDropService</string><ProtectedString name="Source">-- Hot Drop: every ~80 s a rare crate parachutes onto a dangerous spot. First player to grab it wins.
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
@@ -7613,7 +7664,7 @@ function HotDrop.Start()
 end
 
 return HotDrop
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXBF87C6E668774E079EB816C8D7D8098F"><Properties><string name="Name">LeaderboardService</string><ProtectedString name="Source">-- Plaza leaderboard: big screen with tabs (Income / Collection / Rebirths) that cycle every 8 s,
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX923C8E99E954431F8D6D77561D19FD2B"><Properties><string name="Name">LeaderboardService</string><ProtectedString name="Source">-- Plaza leaderboard: big screen with tabs (Income / Collection / Rebirths) that cycle every 8 s,
 -- rank badges, avatar headshots, and the top 3 players standing as statues on the podium.
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -7943,7 +7994,7 @@ function LB.Start()
 end
 
 return LB
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXE4716D8B8CC14ED7822322C29578B1DC"><Properties><string name="Name">MechanicService</string><ProtectedString name="Source">-- Big Tony's Gears: the rich mechanic in his own garage on the plaza. He sells timed gears (GearService buys them;
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXDDCFF4D60D3C438A833F9DB7DF1A4EE3"><Properties><string name="Name">MechanicService</string><ProtectedString name="Source">-- Big Tony's Gears: the rich mechanic in his own garage on the plaza. He sells timed gears (GearService buys them;
 -- this module only places Tony + his prompt). Jobs are claimed in the safe zone (JOBS panel), see ContractService.
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -8078,7 +8129,7 @@ function Mechanic.Start()
 end
 
 return Mechanic
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXDE09E9F3D419483AA7EE4ABC588FA2EE"><Properties><string name="Name">ModelService</string><ProtectedString name="Source">-- Loads the Blender models that tools/roblox_open_cloud.py uploaded (ids in Shared/ModelIds.lua), styles their meshes
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX59649B0C735846A38BAF725A1394B6D8"><Properties><string name="Name">ModelService</string><ProtectedString name="Source">-- Loads the Blender models that tools/roblox_open_cloud.py uploaded (ids in Shared/ModelIds.lua), styles their meshes
 -- by look name and installs them where the game looks for them:
 --   spawn models + street props -&gt; ServerStorage.BuilderAssets.Props   (map builder, Prefabs.FromTemplate)
 --   pickup / tuning parts       -&gt; ReplicatedStorage.PartModels        (PartVisual, WheelKit)
@@ -8238,7 +8289,7 @@ function ModelService.LoadAll()
 end
 
 return ModelService
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXBC03800AD7C2446389790D73BFDF20C3"><Properties><string name="Name">RebirthService</string><ProtectedString name="Source">-- Rebirth (classic reset for a permanent income bonus + tokens) and garage skins.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXDC7A21E84EAB46D998FCAC5C24648CDD"><Properties><string name="Name">RebirthService</string><ProtectedString name="Source">-- Rebirth (classic reset for a permanent income bonus + tokens) and garage skins.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CarConfig = require(Shared:WaitForChild("CarConfig"))
@@ -8393,7 +8444,7 @@ function Rebirth.TokenPerk(player, id)
 end
 
 return Rebirth
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXD03FA0AD26B145928EB0057991978652"><Properties><string name="Name">RewardsService</string><ProtectedString name="Source">-- Daily streak + playtime chests. Everything is decided on the server.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX93A129C4C8BA4B9791855B3B9E24CFA9"><Properties><string name="Name">RewardsService</string><ProtectedString name="Source">-- Daily streak + playtime chests. Everything is decided on the server.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local R = require(Shared:WaitForChild("RewardConfig"))
@@ -8460,7 +8511,7 @@ function Rewards.ClaimChest(player, i)
 end
 
 return Rewards
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX107087FC309542FAB516CC19503E103C"><Properties><string name="Name">ShopService</string><ProtectedString name="Source">-- Pit Stop: perks bought with in-game money + the mechanic NPC. All perk effects are read through this module.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX6B2A6AFF1FC045C98B3C2BA23C2F5FCA"><Properties><string name="Name">ShopService</string><ProtectedString name="Source">-- Pit Stop: perks bought with in-game money + the mechanic NPC. All perk effects are read through this module.
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -8768,7 +8819,7 @@ function Shop.Start()
 end
 
 return Shop
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXD5D1A3826885436E8EF2F0B49699B916"><Properties><string name="Name">TradeService</string><ProtectedString name="Source">-- Player trading: request -&gt; accept -&gt; both sides offer cars / money / parts -&gt; both READY -&gt; 3 s countdown -&gt;
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXBDAE89A151504C23BDD30D16BFEB6305"><Properties><string name="Name">TradeService</string><ProtectedString name="Source">-- Player trading: request -&gt; accept -&gt; both sides offer cars / money / parts -&gt; both READY -&gt; 3 s countdown -&gt;
 -- the server re-checks everything and swaps atomically. Any change resets READY.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -9060,7 +9111,7 @@ end
 Trade._active = active
 Trade._execute = execute
 return Trade
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXA1D8FBF6C5814EA196C019DCEE7F144E"><Properties><string name="Name">TrapService</string><ProtectedString name="Source">-- Throw platform upgrades (v24): Lv1..10, each level adds luck (TrapConfig.LuckMult) and a new look
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXC94AFD2628B94F96921FA7BEA015DA04"><Properties><string name="Name">TrapService</string><ProtectedString name="Source">-- Throw platform upgrades (v24): Lv1..10, each level adds luck (TrapConfig.LuckMult) and a new look
 -- (BaseService.applyTrapLevel). Bought at your own trap (throw menu or the "Upgrade Platform" prompt).
 --   Trap.Upgrade(player)  -&gt; remote "UpgradeTrap"
 --   Trap.Level(s)         -&gt; 1..10
@@ -9138,7 +9189,7 @@ function Trap.Upgrade(player)
 end
 
 return Trap
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXA4AB0F37528E4878A82361F037D0C986"><Properties><string name="Name">WarpService</string><ProtectedString name="Source">-- Teleport buttons: home garage or any unlocked district. Server-validated.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXE0396F0275B3430FBCF4C6EC535E8094"><Properties><string name="Name">WarpService</string><ProtectedString name="Source">-- Teleport buttons: home garage or any unlocked district. Server-validated.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local MapConfig = require(Shared:WaitForChild("MapConfig"))
@@ -11903,7 +11954,7 @@ function Prefabs.Building(kind, parent, cf, w, d, h, pal, rng)
 end
 
 return Prefabs
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX4B97813C345A4F01A82D924627534A70"><Properties><string name="Name">CarStoreTool</string><ProtectedString name="Source">-- Installs real car models from the Roblox Creator Store (free models) into ReplicatedStorage.CarModels.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX23C65CE0B5A54DAD9A330BCD1395CC9B"><Properties><string name="Name">CarStoreTool</string><ProtectedString name="Source">-- Installs real car models from the Roblox Creator Store (free models) into ReplicatedStorage.CarModels.
 -- Run in Studio (edit mode), View &gt; Command Bar:
 --   require(game.ServerStorage.Tools.CarStoreTool).InstallAll()
 --   require(game.ServerStorage.Tools.CarStoreTool).Install("bmv_m3", 2629351758)   -- any other asset id
@@ -12656,7 +12707,7 @@ function Tool.Flip(carId)
 end
 
 return Tool
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX3CB583D381844D3E8619C8B4BBDA3FC3"><Properties><string name="Name">ModelPreview</string><ProtectedString name="Source">-- Studio edit-mode preview: load the uploaded Blender models and build the whole map, to look around without Play.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX20DD806CF5A94FECA5C1AB75243A4DDB"><Properties><string name="Name">ModelPreview</string><ProtectedString name="Source">-- Studio edit-mode preview: load the uploaded Blender models and build the whole map, to look around without Play.
 --   require(game.ServerStorage.Tools.ModelPreview).Run()
 -- Do NOT save the place afterwards if you want the server to rebuild the map itself (it rebuilds anyway when the
 -- saved map is older than MapConfig.Version). Clear(): removes the preview map.
@@ -12708,7 +12759,6 @@ local GaragePrompts = require(Client:WaitForChild("GaragePrompts"))
 local GearFx = require(Client:WaitForChild("GearFx"))
 local ZoneFx = require(Client:WaitForChild("ZoneFx"))
 local BossFx = require(Client:WaitForChild("BossFx"))
-local BatchReveal = require(Client:WaitForChild("BatchReveal"))
 local Settings = require(Client:WaitForChild("Settings"))
 local Backpack = require(Client:WaitForChild("Backpack"))
 local IntroFx = require(Client:WaitForChild("IntroFx"))
@@ -12727,8 +12777,40 @@ player.CameraMaxZoomDistance = 45
 player.CameraMinZoomDistance = 6
 Strings.SetLocale(player.LocaleId)
 
+-- v27 one-button THROW: the screen fades to black at once and the void cinematic (TrapFx) picks up from the black
+-- frame. The hold (one UI.SetCinematic count) ends when TrapFx takes over, when the server refuses the throw (its
+-- notify), when the player is wrecked, or after 3 s without an answer
+local throwHold -- token of the running hold, nil when none
+local THROW_REFUSED = { trapBusy = true, tooFar = true, noPart = true, noBase = true }
+local function releaseThrowHold(fadeBack)
+	if not throwHold then
+		return
+	end
+	throwHold = nil
+	if fadeBack then
+		CineFx.Darken(0, 0.3)
+		CineFx.Letterbox(false, 0.3)
+	end
+	UI.SetCinematic(false)
+end
+
 local actions = {
-	ThrowBatch = function(counts, merge, cars) Net.Get("ThrowBatch"):FireServer(counts, merge, cars) end,
+	Throw = function()
+		if throwHold or TrapFx.IsBusy() or UI.IsCinematic() then
+			return
+		end
+		local token = {}
+		throwHold = token
+		UI.SetCinematic(true)
+		CineFx.Letterbox(true, 0.3)
+		CineFx.Darken(1, 0.3)
+		Net.Get("Throw"):FireServer()
+		task.delay(3, function()
+			if throwHold == token then
+				releaseThrowHold(true)
+			end
+		end)
+	end,
 	Place = function(uid, slot) Net.Get("PlaceCar"):FireServer(uid, slot) end,
 	Remove = function(uid) Net.Get("RemoveCar"):FireServer(uid) end,
 	Upgrade = function(uid, level) Net.Get("UpgradeCar"):FireServer(uid, level) end,
@@ -12774,7 +12856,6 @@ end)
 UIExtra.Init(UI)
 ZoneFx.Start()
 BossFx.Start(UI, CineFx)
-BatchReveal.Start(UI, CineFx, TrapFx)
 Checkpoint.Start(UI, CineFx)
 Tutorial.Start(UI, CineFx, Guidance)
 Rewards.Start(UI)
@@ -12803,6 +12884,9 @@ Net.Get("Notify").OnClientEvent:Connect(function(payload)
 	if payload and (payload.key == "lost" or payload.key == "picked" or payload.key == "banked2" or payload.key == "banked") then
 		return -- shown by the WRECKED screen
 	end
+	if payload and THROW_REFUSED[payload.key] then
+		releaseThrowHold(true) -- the throw was refused: fade back in
+	end
 	UI.Notify(payload)
 end)
 local deathHeld = false
@@ -12813,13 +12897,16 @@ Net.Get("HitFx").OnClientEvent:Connect(function(dir, kind)
 	end
 	local lost = Store.State and Util.CopyTable(Store.State.carried) or {}
 	TrapFx.Abort()
-	BatchReveal.Close()
 	UI.CloseOverlays() -- first: a live trade marks itself to reopen, so closing its panel does not cancel it
 	UI.TogglePanel(nil)
 	UI.HideReveal()
 	if not deathHeld then -- the WRECKED screen hides the HUD like any cinematic; released on respawn
 		deathHeld = true
 		UI.SetCinematic(true)
+	end
+	if throwHold then
+		CineFx.Darken(0, 0.2) -- the THROW fade must not hide the wreck (DeathFx keeps the letterbox)
+		releaseThrowHold(false)
 	end
 	DeathFx.Play(dir or Vector3.new(1, 0, 0), lost, UI.Sfx)
 end)
@@ -12828,17 +12915,8 @@ Net.Get("ThrowResult").OnClientEvent:Connect(function(res)
 	if res and res.typeId then
 		CarPreload.Ensure({ res.typeId }) -- top priority: ready long before the blackout reveal
 	end
-	TrapFx.Play(res, idx)
-end)
--- batch throws: BatchReveal plays them (its own listener); the cars start loading right away for its grid
-Net.Get("ThrowBatchResult").OnClientEvent:Connect(function(res)
-	if res and type(res.cars) == "table" then
-		local ids = {}
-		for _, r in ipairs(res.cars) do
-			table.insert(ids, r.typeId)
-		end
-		CarPreload.Ensure(ids)
-	end
+	TrapFx.Play(res, idx) -- takes its own cinematic count first, so releasing the THROW hold shows no HUD flicker
+	releaseThrowHold(false)
 end)
 player.CharacterAdded:Connect(function()
 	DeathFx.Recover()
@@ -13385,7 +13463,7 @@ local function effect(class, props)
 	return e
 end
 
--- one cinematic at a time: later ones wait in a queue (e.g. "SEE BEST CAR" pressed during another reveal)
+-- one cinematic at a time: later ones wait in a queue
 local busy, queue = false, {}
 local current -- ctx of the running cinematic
 
@@ -13700,8 +13778,8 @@ local function classic(res, baseIndex, ctx, def)
 	Cine.Shake(1 + lvl * 0.45, 0.6)
 	burst(padPos + Vector3.new(0, 3, 0), { c1 = rc, c2 = Color3.new(1, 1, 1), s1 = 0.8, life = 0.9, speed = 22 + lvl * 4, drag = 2 }, 30 + lvl * 20)
 	if lvl &gt;= 4 then
-		-- hype without naming the rarity: the showcase's tier climb reveals it
-		Cine.Title(lvl &gt;= 5 and "INSANE!!" or "WHOA!", rc, 1.1, 150, 0.28)
+		-- hype without naming the rarity (the showcase's tier climb reveals it); Mythic gets its own shout
+		Cine.Title(lvl &gt;= 6 and "MYTHIC!!!" or lvl &gt;= 5 and "INSANE!!" or "WHOA!", rc, lvl &gt;= 6 and 1.3 or 1.1, lvl &gt;= 6 and 170 or 150, 0.28)
 	end
 
 	-- 5) blackout: the screen goes fully dark, then the showcase (UI.ShowReveal) on a solid dark backdrop
@@ -13826,9 +13904,9 @@ function TrapFx.Abort()
 	end
 end
 
-function TrapFx.Play(res, baseIndex, onDone)
+function TrapFx.Play(res, baseIndex)
 	if busy then
-		table.insert(queue, { res, baseIndex, onDone })
+		table.insert(queue, { res, baseIndex })
 		return
 	end
 	busy = true
@@ -13845,13 +13923,10 @@ function TrapFx.Play(res, baseIndex, onDone)
 			warn("TrapFx cleanup: " .. tostring(err2))
 		end
 		current = nil
-		if onDone then
-			task.spawn(onDone)
-		end
 		local nextOne = table.remove(queue, 1)
 		busy = false
 		if nextOne then
-			TrapFx.Play(nextOne[1], nextOne[2], nextOne[3]) -- holds its own cinematic count before ours is released
+			TrapFx.Play(nextOne[1], nextOne[2]) -- holds its own cinematic count before ours is released
 		end
 		pcall(cinema, false)
 	end)
@@ -13877,7 +13952,6 @@ local Util = require(Shared:WaitForChild("Util"))
 local MapConfig = require(Shared:WaitForChild("MapConfig"))
 local PartConfig = require(Shared:WaitForChild("PartConfig"))
 local Icons = require(Shared:WaitForChild("Icons"))
-local PartVisual = require(Shared:WaitForChild("PartVisual"))
 local CarConfig = require(Shared:WaitForChild("CarConfig"))
 local EconomyConfig = require(Shared:WaitForChild("EconomyConfig"))
 local TrapConfig = require(Shared:WaitForChild("TrapConfig"))
@@ -13911,7 +13985,7 @@ local store, actions
 local gui, root
 local overlay -- v10: pop-ups (reveal, dialogs, checkpoint, trade request, notifications) on one layer scaled like the HUD
 local hud, panels = {}, {}
-local state = { selectedPart = nil, nearTrap = false, open = nil, sellArm = {} }
+local state = { nearTrap = false, open = nil, sellArm = {} }
 local sounds = {}
 
 local function new(class, props, parent)
@@ -14483,9 +14557,16 @@ local function buildHud()
 	corner(hud.newDot, 11)
 	stroke(hud.newDot, P.white, 3)
 
-	-- THROW (only near own trap)
+	-- THROW (only near own trap; the PLATFORM card sits above it, buildTrapCard)
 	hud.throw = toy(root, { Name = "Throw", Text = T("btn_throw"), Sub = "", Color = P.yellow, Size = UDim2.fromOffset(300, 104),
-		AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -24), OnClick = function() UI.TogglePanel("throw") end })
+		AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -24), OnClick = function()
+			-- v27: no menu - all banked parts go in at once (ClientController fades to black and fires the throw)
+			if store.BankedTotal() &lt;= 0 then
+				UI.Toast(T("n_noPart"), "error")
+			elseif actions.Throw then
+				actions.Throw()
+			end
+		end })
 	hud.throw.holder.Visible = false
 
 	hud.toasts = new("Frame", { Name = "Notes", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 90 }, overlay) -- items position themselves (UI.Toast)
@@ -14519,40 +14600,40 @@ local function scroller(parent, pos, size)
 	return s
 end
 
--- THROW menu (Figma "09 — Throw Menu"): pick how many of each part, see the expected cars, throw them all at once
-state.mix = {}
-state.merge = true
-local function mixTotal()
-	local n = 0
-	for _, id in ipairs(PartConfig.Order) do
-		n = n + math.min(state.mix[id] or 0, store.Banked(id))
+-- v27 one-button THROW: every banked part goes in (rarest first, up to MaxBatch, like the server), one car comes out.
+-- Returns the part count and their summed rarity points
+local function throwPoints()
+	local total, points = 0, 0
+	for i = #PartConfig.Order, 1, -1 do
+		local id = PartConfig.Order[i]
+		local n = math.min(store.Banked(id), EconomyConfig.MaxBatch - total)
+		if n &gt; 0 then
+			total = total + n
+			points = points + n * PartConfig.Parts[id].points
+		end
 	end
-	return n
-end
--- how many cars one throw may catch (1..4, "Multi Catch" perk in the Pit Stop)
-local function catchLimit()
-	local st = store.State
-	return EconomyConfig.CatchLimit(st and st.perks and st.perks.multi or 0)
-end
-local function setMix(id, n)
-	local total = mixTotal() - math.min(state.mix[id] or 0, store.Banked(id))
-	state.mix[id] = math.clamp(n, 0, math.max(0, math.min(store.Banked(id), EconomyConfig.MaxBatch - total)))
-	UI.Refresh()
+	return total, points
 end
 
-local function buildThrow()
-	local p = panelShell("throw", T("throw_title"), 940, 600, P.yellow)
-	local c = p.content
-	local rows = scroller(c, UDim2.new(), UDim2.fromOffset(570, 340)) -- 10 parts: scrolling list
-	panels.throwRows = {}
-	-- rarity points of the pick + cars per throw (1 at the start, up to 4 with "Multi Catch")
-	panels.catchInfo = text(c, { Text = "", Font = BODY, TextSize = 17, TextColor3 = P.ink, RichText = true, Position = UDim2.fromOffset(0, 346), Size = UDim2.fromOffset(560, 26), ZIndex = 23 })
-	-- v24: the throw PLATFORM upgrade (luck per level, a cooler look per level; TrapService)
-	local tp = card(c, { Position = UDim2.fromOffset(8, 380), Size = UDim2.fromOffset(540, 96), Accent = P.cyan, Radius = 18, ZIndex = 23 })
-	local tpTitle = text(tp, { Text = "", TextSize = 22, TextColor3 = P.ink, Outline = false, Position = UDim2.fromOffset(14, 8), Size = UDim2.fromOffset(300, 26), ZIndex = 24 })
-	local tpLuck = text(tp, { Text = "", Font = BODY, TextSize = 16, TextColor3 = P.ink, RichText = true, Position = UDim2.fromOffset(14, 38), Size = UDim2.fromOffset(300, 22), ZIndex = 24 })
-	local tpNext = text(tp, { Text = "", Font = BODY, TextSize = 14, TextColor3 = P.muted, RichText = true, Position = UDim2.fromOffset(14, 62), Size = UDim2.fromOffset(300, 20), ZIndex = 24 })
-	local tpBtn = toy(tp, { Text = "UPGRADE", Sub = "", SubSize = 17, TextSize = 22, Color = P.green, Size = UDim2.fromOffset(200, 74), Position = UDim2.fromOffset(318, 8), ZIndex = 25,
+-- PLATFORM card over the THROW button (same near-trap visibility): level + luck, UPGRADE, the odds of the next throw
+-- with all banked parts and the pity countdown
+local function buildTrapCard()
+	local body, holder = card(root, { Name = "TrapCard", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -140), Size = UDim2.fromOffset(400, 96),
+		Radius = 18, Accent = P.cyan, Visible = false })
+	hud.trapCard = holder
+	hud.trapTitle = text(body, { Text = "", TextSize = 19, TextColor3 = P.ink, Outline = false, Position = UDim2.fromOffset(10, 6), Size = UDim2.fromOffset(250, 24) })
+	-- recessed track; one coloured share per rarity (resized on refresh, never rebuilt)
+	local track = inset(body, { Position = UDim2.fromOffset(10, 34), Size = UDim2.fromOffset(250, 14), Radius = 4 })
+	local bar = new("Frame", { Position = UDim2.fromOffset(2, 2), Size = UDim2.new(1, -4, 1, -4), BackgroundTransparency = 1, ClipsDescendants = true }, track)
+	list(bar, Enum.FillDirection.Horizontal, 0)
+	hud.trapOdds = {}
+	for i, r in ipairs(CarConfig.RarityOrder) do
+		hud.trapOdds[r] = new("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = rarityColor(r), BorderSizePixel = 0, LayoutOrder = i, Visible = false }, bar)
+	end
+	hud.trapChances = text(body, { Text = "", Font = BODY, TextSize = 13, TextColor3 = P.ink, RichText = true, Position = UDim2.fromOffset(10, 50), Size = UDim2.fromOffset(250, 18) })
+	hud.trapPity = text(body, { Text = "", Font = BODY, TextSize = 13, TextColor3 = P.orange, Position = UDim2.fromOffset(10, 68), Size = UDim2.fromOffset(250, 18) })
+	hud.trapUpgradeBtn = toy(body, { Name = "Upgrade", Text = "UPGRADE", Sub = "", SubSize = 15, TextSize = 19, Color = P.green, Size = UDim2.fromOffset(118, 76),
+		Position = UDim2.fromOffset(266, 6), Depth = 5, Radius = 14,
 		OnClick = function()
 			local st = store.State
 			local cost = TrapConfig.NextCost(st and st.trapLevel or 1)
@@ -14563,263 +14644,48 @@ local function buildThrow()
 			elseif actions.UpgradeTrap then
 				actions.UpgradeTrap()
 			end
-		end })
-	panels.trapUpgradeBtn = tpBtn -- (the tutorial pulses it)
-	-- also called on money ticks (TrapVisuals) so the button turns green the moment you can pay
-	function panels.trapRefresh()
-		local st = store.State
-		if not st then
-			return
-		end
-		local lvl = TrapConfig.Clamp(st.trapLevel or 1)
-		local cost = TrapConfig.NextCost(lvl)
-		local maxed = cost == nil
-		tpTitle.Text = string.format("PLATFORM Lv %d", lvl)
-		tpLuck.Text = string.format("&lt;b&gt;LUCK x%.2f&lt;/b&gt;  &lt;font color=\"#606674\"&gt;·  Lv %d/%d&lt;/font&gt;", TrapConfig.LuckMult(lvl), lvl, TrapConfig.MaxLevel)
-		if maxed then
-			tpNext.Text = "Fully upgraded - the golden platform!"
-			tpBtn.SetText("MAX", "Lv " .. lvl)
-			tpBtn.SetColor(P.yellow)
-		else
-			tpNext.Text = string.format("Next: &lt;b&gt;%s&lt;/b&gt;  ·  &lt;font color=\"#2EA8FF\"&gt;+%d%% luck&lt;/font&gt;", TrapConfig.Names[lvl + 1], math.floor(TrapConfig.LuckPerLevel * 100 + 0.5))
-			tpBtn.SetText("UPGRADE", "$" .. Util.FormatNumber(cost))
-			tpBtn.SetColor(store.Money &gt;= cost and P.green or P.grey)
-		end
-	end
-	for i, id in ipairs(PartConfig.Order) do
-		local rc = rarityColor(PartConfig.Parts[id].rarity)
-		-- v23: white card with ink outline + shadow; the rarity is the left band (faded while none is picked)
-		local r, _, band, st = card(rows, { Size = UDim2.fromOffset(540, 74), Accent = rc, Radius = 18, LayoutOrder = i, ZIndex = 23 })
-		-- the real 3D part (same model as on the map), slowly turning
-		local img = new("ViewportFrame", { Position = UDim2.fromOffset(8, 5), Size = UDim2.fromOffset(64, 64), BackgroundTransparency = 1, Ambient = C(190, 190, 200),
-			LightColor = C(255, 250, 240), LightDirection = Vector3.new(-1, -1.5, -1), ZIndex = 24 }, r)
-		local pm = PartVisual.Build(id)
-		for _, d in ipairs(pm:GetDescendants()) do
-			if d:IsA("ParticleEmitter") or d:IsA("Light") then
-				d:Destroy()
-			end
-		end
-		pm:PivotTo(CFrame.new())
-		pm.Parent = img
-		local cam = new("Camera", { FieldOfView = 30 }, img)
-		img.CurrentCamera = cam
-		local _, ext = pm:GetBoundingBox()
-		panels.partSpin = panels.partSpin or {}
-		table.insert(panels.partSpin, { cam = cam, dist = math.max(ext.X, ext.Y, ext.Z) * 2.4, centre = pm:GetBoundingBox().Position })
-		text(r, { Text = string.upper(T("part_" .. id)), TextSize = 20, TextColor3 = P.ink, Outline = false, Position = UDim2.fromOffset(80, 10), Size = UDim2.fromOffset(152, 26), ZIndex = 24 })
-		local owned = text(r, { Text = "", Font = BODY, TextSize = 14, TextColor3 = P.muted, Position = UDim2.fromOffset(80, 40), Size = UDim2.fromOffset(150, 20), ZIndex = 24 })
-		local function stepBtn(label, color, x, w, onClick)
-			return toy(r, { Text = label, Color = color, Size = UDim2.fromOffset(w, 48), Position = UDim2.fromOffset(x, 12), TextSize = label == "MAX" and 18 or 26, ZIndex = 25, OnClick = onClick })
-		end
-		local minus = stepBtn("-", P.red, 240, 46, function() setMix(id, (state.mix[id] or 0) - 1) end)
-		local cnt = inset(r, { Position = UDim2.fromOffset(294, 15), Size = UDim2.fromOffset(72, 44), Radius = 12, ZIndex = 24 })
-		local cntText = text(cnt, { Text = "0", TextSize = 26, TextColor3 = P.ink, Outline = false, Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 25 })
-		local plus = stepBtn("+", P.green, 374, 46, function() setMix(id, (state.mix[id] or 0) + 1) end)
-		local max = stepBtn("MAX", P.blue, 428, 80, function() setMix(id, store.Banked(id)) end)
-		-- hold +/- to repeat
-		for _, pair in ipairs({ { plus, 1 }, { minus, -1 } }) do
-			local held = false
-			pair[1].face.MouseButton1Down:Connect(function()
-				held = true
-				task.delay(0.4, function()
-					while held do
-						setMix(id, (state.mix[id] or 0) + pair[2])
-						task.wait(0.06)
-					end
-				end)
-			end)
-			pair[1].face.MouseButton1Up:Connect(function() held = false end)
-			pair[1].face.MouseLeave:Connect(function() held = false end)
-			pair[1].face.InputEnded:Connect(function() held = false end)
-		end
-		panels.throwRows[id] = { frame = r, stroke = st, band = band, img = img, owned = owned, cnt = cntText, minus = minus, plus = plus, max = max, rc = rc }
-	end
-	-- right column: quick picks, expected cars, merge toggle, throw
-	local right = new("Frame", { Position = UDim2.fromOffset(582, 0), Size = UDim2.fromOffset(312, 480), BackgroundTransparency = 1, ZIndex = 22 }, c)
-	panels.throwAll = toy(right, { Text = "ALL", Color = P.orange, Size = UDim2.fromOffset(98, 46), Position = UDim2.fromOffset(0, 0), TextSize = 20, ZIndex = 23, OnClick = function()
-		-- every part you have (more parts = more rarity points)
-		state.mix = {}
-		local left = EconomyConfig.MaxBatch
-		for i = #PartConfig.Order, 1, -1 do
-			local id = PartConfig.Order[i]
-			local n = math.min(store.Banked(id), left)
-			state.mix[id] = n
-			left = left - n
-		end
-		UI.Refresh()
-	end })
-	toy(right, { Text = "RARE", Color = P.blue, Size = UDim2.fromOffset(98, 46), Position = UDim2.fromOffset(107, 0), TextSize = 20, ZIndex = 23, OnClick = function()
-		-- only Rare, Epic and Legendary parts
-		state.mix = {}
-		local left = EconomyConfig.MaxBatch
-		for i = #PartConfig.Order, 1, -1 do
-			local id = PartConfig.Order[i]
-			local rar = PartConfig.Parts[id].rarity
-			if rar == "Rare" or rar == "Epic" or rar == "Legendary" then
-				local n = math.min(store.Banked(id), left)
-				state.mix[id] = n
-				left = left - n
-			end
-		end
-		UI.Refresh()
-	end })
-	toy(right, { Text = "CLEAR", Color = P.grey, Size = UDim2.fromOffset(98, 46), Position = UDim2.fromOffset(214, 0), TextSize = 18, ZIndex = 23, OnClick = function()
-		state.mix = {}
-		UI.Refresh()
-	end })
-	local odds = card(right, { Position = UDim2.fromOffset(0, 58), Size = UDim2.fromOffset(312, 196), Radius = 18, ZIndex = 23 })
-	text(odds, { Text = "CHANCE PER CAR", TextSize = 18, TextColor3 = P.ink, Outline = false, Position = UDim2.fromOffset(14, 10), Size = UDim2.fromOffset(180, 22), ZIndex = 24 })
-	-- all luck (Pit Stop, tokens, boosts, platform, gears) already applied to the odds below
-	panels.oddsLuck = text(odds, { Text = "", TextSize = 16, TextColor3 = P.blue, Outline = false, Position = UDim2.fromOffset(158, 11), Size = UDim2.fromOffset(140, 22), TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 24 })
-	-- recessed track; the coloured shares live in an inner strip (refresh clears that one, the track keeps its rim)
-	local track = inset(odds, { Position = UDim2.fromOffset(14, 38), Size = UDim2.fromOffset(284, 16), Radius = 4, ZIndex = 24 })
-	local bar = new("Frame", { Position = UDim2.fromOffset(2, 2), Size = UDim2.new(1, -4, 1, -4), BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 24 }, track)
-	list(bar, Enum.FillDirection.Horizontal, 0)
-	panels.oddsBar = bar
-	panels.oddsLines = {}
-	for i, r in ipairs(CarConfig.RarityOrder) do
-		local dot = new("Frame", { Position = UDim2.fromOffset(14, 64 + (i - 1) * 22), Size = UDim2.fromOffset(12, 12), BackgroundColor3 = rarityColor(r), ZIndex = 24 }, odds)
-		corner(dot, 6)
-		panels.oddsLines[r] = text(odds, { Text = "", Font = BODY, TextSize = 15, TextColor3 = P.ink, RichText = true, Position = UDim2.fromOffset(34, 58 + (i - 1) * 22), Size = UDim2.fromOffset(260, 22), ZIndex = 24 })
-	end
-	panels.oddsText = text(odds, { Text = "", Font = BODY, TextSize = 14, TextColor3 = P.orange, Position = UDim2.fromOffset(14, 172), Size = UDim2.fromOffset(284, 20), ZIndex = 24 })
-	-- how many cars this throw catches (Multi Catch): fewer cars = every car rolled on more points
-	local carsRow = new("Frame", { Position = UDim2.fromOffset(0, 262), Size = UDim2.fromOffset(312, 32), BackgroundTransparency = 1, Visible = false, ZIndex = 23 }, right)
-	text(carsRow, { Text = "CARS", TextSize = 16, TextColor3 = P.ink, Outline = false, Position = UDim2.fromOffset(0, 6), Size = UDim2.fromOffset(60, 20), ZIndex = 24 })
-	panels.carsRow, panels.carsBtns = carsRow, {}
-	for n = 1, EconomyConfig.MaxCatch do
-		panels.carsBtns[n] = toy(carsRow, { Text = tostring(n), Color = P.grey, Size = UDim2.fromOffset(52, 32), Position = UDim2.fromOffset(64 + (n - 1) * 62, 0), TextSize = 18,
-			Depth = 4, Radius = 10, ZIndex = 24, OnClick = function()
-				state.cars = n
-				UI.Refresh()
-			end })
-	end
-	-- merge toggle
-	local tg = new("TextButton", { Text = "", AutoButtonColor = false, Position = UDim2.fromOffset(0, 300), Size = UDim2.fromOffset(312, 44), BackgroundTransparency = 1, ZIndex = 23 }, right)
-	local sw = new("Frame", { Position = UDim2.fromOffset(0, 7), Size = UDim2.fromOffset(52, 30), BackgroundColor3 = P.green, ZIndex = 24 }, tg)
-	corner(sw, 15)
-	stroke(sw, P.ink, 3)
-	local knob = new("Frame", { Position = UDim2.fromOffset(25, 4), Size = UDim2.fromOffset(22, 22), BackgroundColor3 = P.white, ZIndex = 25 }, sw)
-	corner(knob, 11)
-	text(tg, { Text = "MERGE DUPLICATES", TextSize = 16, TextColor3 = P.ink, Outline = false, Position = UDim2.fromOffset(62, 2), Size = UDim2.fromOffset(250, 20), ZIndex = 24 })
-	text(tg, { Text = string.format("Same car = +1 level (up to Lv%d)", EconomyConfig.MergeMaxLevel), Font = BODY, TextSize = 13, TextColor3 = P.muted, Position = UDim2.fromOffset(62, 22), Size = UDim2.fromOffset(250, 18), ZIndex = 24 })
-	tg.Activated:Connect(function()
-		state.merge = not state.merge
-		UI.Sfx("click")
-		UI.Refresh()
-	end)
-	panels.mergeSw, panels.mergeKnob = sw, knob
-	panels.throwGo = toy(right, { Text = T("btn_throw"), Color = P.green, Size = UDim2.fromOffset(312, 80), Position = UDim2.fromOffset(0, 344), TextSize = 30, ZIndex = 23,
-		OnClick = function()
-			local total = mixTotal()
-			if total &lt;= 0 then
-				UI.Toast(T("n_noPart"), "error")
-				return
-			end
-			local counts = {}
-			for _, id in ipairs(PartConfig.Order) do
-				local n = math.min(state.mix[id] or 0, store.Banked(id))
-				if n &gt; 0 then
-					counts[id] = n
-				end
-			end
-			actions.ThrowBatch(counts, state.merge, state.cars)
-			state.mix = {}
-			UI.TogglePanel(nil)
-		end })
+		end }) -- (the tutorial pulses it)
 end
 
--- turn the part previews while the throw menu is open
-RunService.RenderStepped:Connect(function()
-	if state.open ~= "throw" or not panels.partSpin then
-		return
-	end
-	local a = os.clock() * 0.9
-	for _, sp in ipairs(panels.partSpin) do
-		local off = Vector3.new(math.cos(a), 0.55, math.sin(a)).Unit * sp.dist
-		sp.cam.CFrame = CFrame.lookAt(sp.centre + off, sp.centre)
-	end
-end)
-
-local function refreshThrow()
+-- the THROW button label + the PLATFORM card (also on money ticks: UPGRADE turns green the moment you can pay)
+local function refreshThrowHud()
 	local st = store.State
 	if not st then
 		return
 	end
-	local ready = store.BankedTotal()
-	-- first open: preselect one of the best part so a single tap still works
-	if mixTotal() == 0 and ready &gt; 0 and not state.mixTouched then
-		for i = #PartConfig.Order, 1, -1 do
-			local id = PartConfig.Order[i]
-			if store.Banked(id) &gt; 0 then
-				state.mix[id] = 1
-				break
-			end
-		end
-	end
+	local ready, points = throwPoints()
 	hud.throw.SetText(T("btn_throw"), ready &gt; 0 and string.format("%d parts ready", ready) or T("throw_none"))
 	hud.throw.SetColor(ready &gt; 0 and P.yellow or P.grey)
-	if not panels.throwRows or state.open ~= "throw" then
+	local show = state.nearTrap and state.open == nil
+	hud.trapCard.Visible = show
+	if not show then
 		return
 	end
-	state.mixTouched = true
-	local lim = catchLimit()
-	local total, points = 0, 0
-	for id, row in pairs(panels.throwRows) do
-		local own = store.Banked(id)
-		local n = math.min(state.mix[id] or 0, own)
-		total = total + n
-		row.owned.Text = own &gt; 0 and string.format("%d owned", own) or "none owned"
-		row.cnt.Text = tostring(n)
-		row.cnt.TextColor3 = n &gt; 0 and P.ink or P.grey
-		-- picked: full rarity band + bolder outline; not picked: faded band, normal outline (never lighter than the panel)
-		row.band.BackgroundColor3 = n &gt; 0 and row.rc or row.rc:Lerp(P.inset, 0.7)
-		row.stroke.Thickness = n &gt; 0 and 4 or 3
-		row.img.ImageTransparency = own &gt; 0 and 0 or 0.55
-		row.minus.SetColor(n &gt; 0 and P.red or P.grey)
-		row.plus.SetColor(n &lt; own and P.green or P.grey)
-		row.max.SetColor(own &gt; 0 and P.blue or P.grey)
-		points = points + n * PartConfig.Parts[id].points
+	local lvl = TrapConfig.Clamp(st.trapLevel or 1)
+	local cost = TrapConfig.NextCost(lvl)
+	hud.trapTitle.Text = string.format("PLATFORM Lv %d  ·  LUCK x%.2f", lvl, TrapConfig.LuckMult(lvl))
+	if cost then
+		hud.trapUpgradeBtn.SetText("UPGRADE", "$" .. Util.FormatNumber(cost))
+		hud.trapUpgradeBtn.SetColor(store.Money &gt;= cost and P.green or P.grey)
+	else
+		hud.trapUpgradeBtn.SetText("MAX", "Lv " .. lvl)
+		hud.trapUpgradeBtn.SetColor(P.yellow)
 	end
-	-- all parts add rarity points; the throw catches `cars` cars (1..limit), each rolled on points * limit / cars
-	state.cars = math.clamp(state.cars or lim, 1, lim)
-	local cars = state.cars
-	local perCar = math.floor(points * lim / cars)
-	panels.carsRow.Visible = lim &gt; 1
-	for n, b in ipairs(panels.carsBtns) do
-		b.holder.Visible = n &lt;= lim
-		b.SetColor(n == cars and P.blue or P.grey)
-	end
-	panels.catchInfo.Text = string.format("&lt;b&gt;%d&lt;/b&gt; rarity points  ·  &lt;b&gt;%d&lt;/b&gt; car%s%s%s", points, cars, cars &gt; 1 and "s" or "",
-		cars &lt; lim and string.format(" with &lt;b&gt;x%s&lt;/b&gt; points each", (lim / cars) % 1 == 0 and tostring(lim // cars) or string.format("%.1f", lim / cars)) or "",
-		lim &lt; EconomyConfig.MaxCatch and "  ·  more with &lt;b&gt;Multi Catch&lt;/b&gt;" or "")
-	local chances = CarConfig.ChancesForPoints(math.max(perCar, 1))
-	local luck = tonumber(st.luckMult) or 1
-	if CarConfig.ApplyLuck then
-		chances = CarConfig.ApplyLuck(chances, luck)
-	end
-	panels.oddsLuck.Text = string.format("LUCK x%.2f", luck)
-	panels.oddsLuck.TextColor3 = luck &gt; 1.001 and P.blue or P.grey
-	local expected = {}
+	-- the odds of one car from all banked parts, every luck source (st.luckMult) applied
+	local chances = CarConfig.ApplyLuck(CarConfig.ChancesForPoints(math.max(points, 1)), tonumber(st.luckMult) or 1)
+	local line = {}
 	for _, r in ipairs(CarConfig.RarityOrder) do
-		expected[r] = total &gt; 0 and cars * chances[r] / 100 or 0
-	end
-	clear(panels.oddsBar)
-	for i, r in ipairs(CarConfig.RarityOrder) do
-		local share = total &gt; 0 and chances[r] / 100 or 0
-		if share &gt; 0 then
-			new("Frame", { Size = UDim2.new(math.max(share, 0.012), 0, 1, 0), BackgroundColor3 = rarityColor(r), BorderSizePixel = 0, LayoutOrder = i, ZIndex = 25 }, panels.oddsBar)
+		local share = ready &gt; 0 and (chances[r] or 0) / 100 or 0
+		hud.trapOdds[r].Visible = share &gt; 0
+		hud.trapOdds[r].Size = UDim2.new(math.max(share, 0.012), 0, 1, 0)
+		if ready &gt; 0 and (chances[r] or 0) &gt; 0 and CarConfig.Rarities[r].index &gt;= 3 then
+			table.insert(line, string.format('&lt;font color="#%s"&gt;%s %s%%&lt;/font&gt;', lift(rarityColor(r), -0.3):ToHex(), T("rarity_" .. r),
+				chances[r] &gt;= 10 and string.format("%.0f", chances[r]) or string.format("%.1f", chances[r])))
 		end
-		panels.oddsLines[r].Text = string.format("&lt;b&gt;%s&lt;/b&gt;  &lt;font color=\"#606674\"&gt;%s%%&lt;/font&gt;", T("rarity_" .. r), total &gt; 0 and (chances[r] &gt;= 10 and string.format("%.0f", chances[r]) or string.format("%.1f", chances[r])) or "0")
 	end
-	local pity = st.pity or 0
-	local left = EconomyConfig.PityThreshold - pity
-	panels.oddsText.Text = left &lt;= 1 and T("throw_pity_now") or T("throw_pity", left)
-	panels.mergeSw.BackgroundColor3 = state.merge and P.green or P.grey
-	panels.mergeKnob.Position = UDim2.fromOffset(state.merge and 25 or 3, 4)
-	panels.throwGo.SetText(total &gt; 0 and string.format("THROW %d PARTS", total) or T("btn_throw"), nil)
-	panels.throwGo.SetColor(total &gt; 0 and P.green or P.grey)
-	panels.trapRefresh()
+	hud.trapChances.Text = ready &gt; 0 and (#line &gt; 0 and table.concat(line, "  ") or "Common / Uncommon only - bring rarer parts") or "Bank parts to see your odds"
+	local left = EconomyConfig.PityThreshold - (st.pity or 0)
+	hud.trapPity.Text = left &lt;= 1 and T("throw_pity_now") or T("throw_pity", left)
 end
 
 -- TELEPORT (also unlocks districts)
@@ -15016,14 +14882,13 @@ local function freeSlot(st)
 	return worst or 1
 end
 
--- the car's upgrade: nil at max level, else cost, part id, part amount and whether it can be paid now
-local function upgradeInfo(st, def, c)
+-- the car's upgrade (v27: money only): nil at max level, else the cost and whether it can be paid now
+local function upgradeInfo(def, c)
 	if c.level &gt;= def.maxLevel then
 		return nil
 	end
 	local ucost = CarConfig.UpgradeCost(def, c.level)
-	local partId, amount = CarConfig.UpgradeParts(def, c.level)
-	return ucost, partId, amount, store.Money &gt;= ucost and (st.parts[partId] or 0) &gt;= amount
+	return ucost, store.Money &gt;= ucost
 end
 
 -- car detail card (GEAR / SELL / UPGRADE / PARK or REMOVE + stats); one at a time, updated in place by refreshGarage.
@@ -15060,9 +14925,9 @@ local function updateDetail(st)
 		'RARITY  &lt;font color="#%s"&gt;%s&lt;/font&gt;\nLEVEL  %d / %d\nINCOME  &lt;font color="#1E9E40"&gt;+$%s/s&lt;/font&gt;\nSELL VALUE  $%s\nWHERE  %s\nGEAR  %s',
 		rc, string.upper(T("rarity_" .. def.rarity)), c.level, def.maxLevel, Util.FormatNumber(CarConfig.CarIncome(c, store.ServerNow())),
 		Util.FormatNumber(CarConfig.SellPrice(def, c.level)), c.slot and ("Bay " .. c.slot) or "Storage", gearTag or "none")
-	local ucost, partId, amount, ok = upgradeInfo(st, def, c)
+	local ucost, ok = upgradeInfo(def, c)
 	if ucost then
-		detail.upInfo.Text = string.format("Next level: $%s + %d %s", Util.FormatNumber(ucost), amount, T("part_" .. partId))
+		detail.upInfo.Text = string.format("Next level: $%s", Util.FormatNumber(ucost))
 		detail.upBtn.SetText(T("btn_upgrade"), nil)
 		detail.upBtn.SetColor(ok and P.blue or P.grey)
 	else
@@ -15228,7 +15093,7 @@ local function refreshGarage()
 		else
 			toy(btns, { Text = T("btn_place"), Color = P.green, Size = UDim2.fromOffset(120, 64), TextSize = 22, LayoutOrder = 1, ZIndex = 25, OnClick = function() actions.Place(c.uid, freeSlot(st)) end })
 		end
-		local ucost, _, _, ok = upgradeInfo(st, def, c)
+		local ucost, ok = upgradeInfo(def, c)
 		if ucost then
 			toy(btns, { Text = T("btn_upgrade") .. "  $" .. Util.FormatNumber(ucost), Color = ok and P.blue or P.grey, Size = UDim2.fromOffset(212, 64), TextSize = 18, LayoutOrder = 2, ZIndex = 25,
 				OnClick = function() actions.Upgrade(c.uid, c.level) end })
@@ -15330,7 +15195,7 @@ function UI.TogglePanel(name)
 	UI.Refresh()
 end
 
--- Cinematic mode (car drop, batch reveal): the whole HUD hides, open panels close and cannot open,
+-- Cinematic mode (THROW fade, car drop, WRECKED screen): the whole HUD hides, open panels close and cannot open,
 -- proximity prompts and movement are off. Calls are counted, every SetCinematic(true) has one SetCinematic(false).
 local cineDepth = 0
 function UI.SetCinematic(on)
@@ -15531,6 +15396,7 @@ function UI.ShowReveal(res, onClosed)
 	end
 	local rc = rarityColor(res.rarity)
 	local lvl = CarConfig.Rarities[res.rarity].index
+	local prism = CarConfig.Rarities[res.rarity].prism == true -- v27 Mythic: the scene cycles through the rainbow
 	local shakeK = Players.LocalPlayer:GetAttribute("Opt_shake") == false and 0 or 1
 	-- build-up: Common 1.5 s, Uncommon 1.9, Rare 2.3, Epic 2.7, Legendary 3.1 (a faster trap pass trims it a little)
 	local buildT = math.max(1, (1.1 + 0.4 * lvl) / math.sqrt(math.max(1, res.speed or 1)))
@@ -15704,7 +15570,13 @@ function UI.ShowReveal(res, onClosed)
 			local p = 0.15 + 0.3 * (0.5 + 0.5 * math.sin(t * 3.2))
 			for _, e in ipairs(rv.rimEdges) do
 				e.BackgroundTransparency = p
+				if prism then
+					e.BackgroundColor3 = Color3.fromHSV((t * 0.3 + 0.5) % 1, 0.65, 1)
+				end
 			end
+		end
+		if prism and imp then
+			tint(Color3.fromHSV((t * 0.3) % 1, 0.7, 1))
 		end
 	end))
 
@@ -15774,10 +15646,16 @@ function UI.ShowReveal(res, onClosed)
 		if lvl &gt;= 4 then
 			-- Epic / Legendary: shine sweeps over the name and the badge
 			rv.name.TextColor3 = P.white
-			rv.nameGrad.Color = ColorSequence.new({
-				ColorSequenceKeypoint.new(0, rc), ColorSequenceKeypoint.new(0.42, rc), ColorSequenceKeypoint.new(0.5, P.white),
-				ColorSequenceKeypoint.new(0.58, rc), ColorSequenceKeypoint.new(1, rc),
-			})
+			rv.nameGrad.Color = prism
+					and ColorSequence.new({ -- Mythic: a rainbow band slides over the letters
+						ColorSequenceKeypoint.new(0, C(255, 90, 130)), ColorSequenceKeypoint.new(0.25, C(255, 200, 70)),
+						ColorSequenceKeypoint.new(0.5, C(120, 255, 140)), ColorSequenceKeypoint.new(0.75, C(90, 200, 255)),
+						ColorSequenceKeypoint.new(1, C(200, 90, 255)),
+					})
+				or ColorSequence.new({
+					ColorSequenceKeypoint.new(0, rc), ColorSequenceKeypoint.new(0.42, rc), ColorSequenceKeypoint.new(0.5, P.white),
+					ColorSequenceKeypoint.new(0.58, rc), ColorSequenceKeypoint.new(1, rc),
+				})
 			rv.nameGrad.Enabled = true
 			table.insert(s.tweens, RevealFx.Sweep(rv.nameGrad, 0.9, 1.1))
 			rv.badgeShine.Visible = true
@@ -15787,11 +15665,14 @@ function UI.ShowReveal(res, onClosed)
 			-- Legendary: gold rim glow + a second, golden flash with its own burst
 			rv.rim.Visible = true
 			later(0.35, function()
-				rv.flash.BackgroundColor3 = GOLD
+				local fc = prism and rc or GOLD
+				rv.flash.BackgroundColor3 = fc
 				rv.flash.BackgroundTransparency = 0.15
 				stw(rv.flash, 0.6, { BackgroundTransparency = 1 })
-				RevealFx.Shockwave(s.front, { pos = CAR_AT, from = Vector2.new(80, 80), to = Vector2.new(1000, 1000), dur = 0.9, color = GOLD, thick = 12 })
-				table.insert(s.stops, RevealFx.Burst(s.front, { at = CAR_AT, colors = { GOLD, P.white, P.yellow }, count = RevealFx.Count(0.5), power = 1.1 }))
+				RevealFx.Shockwave(s.front, { pos = CAR_AT, from = Vector2.new(80, 80), to = Vector2.new(1000, 1000), dur = 0.9, color = fc, thick = 12 })
+				local burstCols = prism and { C(255, 90, 130), C(255, 200, 70), C(120, 255, 140), C(90, 200, 255), C(200, 90, 255), P.white }
+					or { GOLD, P.white, P.yellow }
+				table.insert(s.stops, RevealFx.Burst(s.front, { at = CAR_AT, colors = burstCols, count = RevealFx.Count(prism and 0.8 or 0.5), power = 1.1 }))
 				UI.Sfx("combo")
 			end)
 		end
@@ -15888,6 +15769,7 @@ local function refreshHud()
 		hud.bagFill.Size = UDim2.fromScale(math.clamp(carried / cap, 0, 1), 1)
 	end
 	hud.throw.holder.Visible = state.nearTrap and state.open == nil
+	refreshThrowHud()
 	-- "can unlock" dot on TELEPORT
 	local dot = false
 	for i, zid in ipairs(MapConfig.ZoneOrder) do
@@ -15907,7 +15789,7 @@ local function refreshHint()
 	if store.CarriedTotal() &gt; 0 then
 		goal = { "BANK YOUR LOOT", "Run home to the plaza, or reach the district CHECKPOINT to save it" }
 	elseif store.BankedTotal() &gt; 0 and state.nearTrap then
-		goal = { "THROW YOUR PARTS", "Press THROW and pick how many of each part" }
+		goal = { "THROW YOUR PARTS", "Press THROW: all your parts go in, one car comes out" }
 	end
 	-- (v13: no "unlock the next district" card after the tutorial - the tutorial asks for the Highway once)
 	hud.nextGoal = goal
@@ -15924,7 +15806,6 @@ function UI.Refresh()
 		fn(store.State, state.open)
 	end
 	refreshHud()
-	refreshThrow()
 	refreshHint()
 	refreshGarage()
 	refreshIndex()
@@ -15944,9 +15825,6 @@ end
 function UI.SetNearTrap(v)
 	if state.nearTrap ~= v then
 		state.nearTrap = v
-		if not v and state.open == "throw" then
-			UI.TogglePanel(nil)
-		end
 		refreshHud()
 	end
 end
@@ -16019,7 +15897,7 @@ function UI.Init(storeModule, actionTable)
 		music:Play()
 	end
 	buildHud()
-	buildThrow()
+	buildTrapCard()
 	buildTeleport()
 	buildGarage()
 	buildIndex()
@@ -16259,7 +16137,7 @@ function Fx.Hit(dir, flashFrame)
 end
 
 return Fx
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX9FAF9593958C461A891B823D8FBD1534"><Properties><string name="Name">Backpack</string><ProtectedString name="Source">-- BACKPACK: right-column button -&gt; panel with every part type: 3D icon, name, rarity and how many you have.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX339112B8E78D4EDF946E4D368376CAA0"><Properties><string name="Name">Backpack</string><ProtectedString name="Source">-- BACKPACK: right-column button -&gt; panel with every part type: 3D icon, name, rarity and how many you have.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local PartConfig = require(Shared:WaitForChild("PartConfig"))
@@ -16290,20 +16168,24 @@ function Backpack.Start(ui)
 	local holder = K.new("Frame", { Size = UDim2.fromOffset(122, 104), BackgroundTransparency = 1, LayoutOrder = 5 }, K.hud.side)
 	K.toy(holder, { Text = "BACKPACK", Image = "backpack", Icon = "🎒", Color = P.orange, Size = UDim2.fromOffset(122, 104), OnClick = function() UI.TogglePanel("backpack") end })
 
-	local p = K.panelShell("backpack", "BACKPACK", 760, 520, P.orange)
-	local grid = K.new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 22 }, p.content)
-	K.new("UIGridLayout", { CellSize = UDim2.fromOffset(132, 190), CellPadding = UDim2.fromOffset(12, 14), HorizontalAlignment = Enum.HorizontalAlignment.Center,
+	-- v27: 16 parts = 2 rows of 8 (content 916 x 416: 8 x 106 + 7 x 8 = 904 wide, 2 x 190 + 14 = 394 high).
+	-- Scrolls if the list ever grows past 2 rows.
+	local p = K.panelShell("backpack", "BACKPACK", 960, 520, P.orange)
+	local grid = K.new("ScrollingFrame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 6,
+		ScrollBarImageColor3 = P.ink, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y,
+		ZIndex = 22 }, p.content)
+	K.new("UIGridLayout", { CellSize = UDim2.fromOffset(106, 190), CellPadding = UDim2.fromOffset(8, 14), HorizontalAlignment = Enum.HorizontalAlignment.Center,
 		SortOrder = Enum.SortOrder.LayoutOrder }, grid)
 	for i, id in ipairs(PartConfig.Order) do
 		local part = PartConfig.Parts[id]
 		local rc = CarConfig.Rarities[part.rarity].color
 		-- v23: white card, ink outline + shadow, rarity as a top strip (cell 190 = 4 shadow + 6 strip + 180 body)
 		local f = K.card(grid, { Accent = rc, AccentTop = true, AccentSize = 6, Radius = 16, LayoutOrder = i, ZIndex = 23 })
-		local icon = K.new("ImageLabel", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 6), Size = UDim2.fromOffset(92, 92), BackgroundTransparency = 1,
+		local icon = K.new("ImageLabel", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 8), Size = UDim2.fromOffset(88, 88), BackgroundTransparency = 1,
 			Image = Icons.Get(id) or "", ScaleType = Enum.ScaleType.Fit, ZIndex = 24 }, f)
-		K.text(f, { Text = part.name, TextSize = 16, TextColor3 = P.ink, Outline = false, Position = UDim2.fromOffset(6, 102), Size = UDim2.new(1, -12, 0, 22),
+		K.text(f, { Text = part.name, TextSize = 16, TextColor3 = P.ink, Outline = false, Position = UDim2.fromOffset(4, 102), Size = UDim2.new(1, -8, 0, 22),
 			TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 24 })
-		K.text(f, { Text = string.upper(part.rarity), Font = K.BODY, TextSize = 13, TextColor3 = K.lift(rc, -0.3), Position = UDim2.fromOffset(6, 124), Size = UDim2.new(1, -12, 0, 18),
+		K.text(f, { Text = string.upper(part.rarity), Font = K.BODY, TextSize = 13, TextColor3 = K.lift(rc, -0.3), Position = UDim2.fromOffset(4, 124), Size = UDim2.new(1, -8, 0, 18),
 			TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 24 })
 		local count = K.text(f, { Text = "x0", TextSize = 24, TextColor3 = P.ink, Outline = false, Position = UDim2.fromOffset(6, 146), Size = UDim2.new(1, -12, 0, 30),
 			TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 24 })
@@ -16313,300 +16195,7 @@ function Backpack.Start(ui)
 end
 
 return Backpack
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXFE9E49C1724841C8851B859724378E94"><Properties><string name="Name">BatchReveal</string><ProtectedString name="Source">-- Batch throw reveal: parts rain onto the lift, a fast reel of every car (slowing down on the best one),
--- then a results grid. "SEE BEST CAR" plays the full showcase + drive-in for the best car.
-local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local Lighting = game:GetService("Lighting")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-
-local Shared = ReplicatedStorage:WaitForChild("Shared")
-local CarConfig = require(Shared:WaitForChild("CarConfig"))
-local Util = require(Shared:WaitForChild("Util"))
-local CarPreload = require(script.Parent:WaitForChild("CarPreload"))
-local RevealFx = require(script.Parent:WaitForChild("RevealFx"))
-
-local BR = {}
-local K, UI, Cine, TrapFx
-local P
-local C = Color3.fromRGB
-local root, blur, conn
-local holding = false -- holds UI cinematic mode while the reel / grid is up
-
-local function rc(r)
-	return CarConfig.Rarities[r].color
-end
-
-local function close()
-	if conn then
-		conn:Disconnect()
-		conn = nil
-	end
-	if root then
-		root:Destroy()
-		root = nil
-	end
-	if blur then
-		blur:Destroy()
-		blur = nil
-	end
-	if holding then
-		holding = false
-		if not TrapFx.IsBusy() then -- the car showcase keeps its own blackout
-			Cine.Darken(0, 0.35)
-		end
-		UI.SetCinematic(false)
-	end
-end
-
--- v23: white card, ink outline, shadow slab, rarity as the card's own top strip (follows the rounded corners)
--- returns the content body, the car def, the holder (position / scale it) and the outline
-local function card(parent, r, order, big)
-	local def = CarConfig.ById[r.typeId]
-	local f, holder, _, st = K.card(parent, { Size = UDim2.fromOffset(big and 170 or 150, big and 190 or 160), Accent = rc(r.rarity), AccentTop = true, AccentSize = 6,
-		Radius = 16, LayoutOrder = order, ZIndex = 72 })
-	return f, def, holder, st
-end
-
-local function grid(res)
-	-- v23: shared dialog shell (drop shadow + header strip); the card stays Active so taps on it do not close
-	local scr, shell = K.dialogShell(root, { Name = "Grid", Size = UDim2.fromOffset(940, 600), Radius = 28, ZIndex = 70, Active = true, Color = P.orange, HeadH = 64,
-		Title = string.format("YOU GOT %d CARS", #res.cars), TitleSize = 38 })
-	-- a tap outside the card closes the results (on small screens the buttons were the only way out)
-	local r = root
-	task.delay(0.6, function()
-		if r and root == r then -- only the results screen it was made for
-			r.Activated:Connect(close)
-		end
-	end)
-	local sc = K.new("UIScale", { Scale = 0.6 }, shell)
-	K.tween(sc, 0.3, { Scale = 1 }, Enum.EasingStyle.Back)
-	local counts, bonus, merged, newN = {}, 0, 0, 0
-	for _, r in ipairs(res.cars) do
-		counts[r.rarity] = (counts[r.rarity] or 0) + 1
-		bonus = bonus + (r.bonus or 0)
-		merged = merged + (r.merged and 1 or 0)
-		newN = newN + (r.isNew and 1 or 0)
-	end
-	local parts = {}
-	for _, r in ipairs(CarConfig.RarityOrder) do
-		if counts[r] then
-			table.insert(parts, string.format('&lt;font color="#%s"&gt;%d %s&lt;/font&gt;', K.lift(rc(r), -0.3):ToHex(), counts[r], r))
-		end
-	end
-	local extra = {}
-	if newN &gt; 0 then
-		table.insert(extra, newN .. " new")
-	end
-	if merged &gt; 0 then
-		table.insert(extra, merged .. " merged")
-	end
-	if bonus &gt; 0 then
-		table.insert(extra, "discovery +$" .. Util.FormatNumber(bonus))
-	end
-	K.text(scr, { Text = table.concat(parts, "   ") .. (#extra &gt; 0 and ("     ·     " .. table.concat(extra, "  ·  ")) or ""), Font = K.BODY, TextSize = 18, TextColor3 = P.ink, RichText = true,
-		Position = UDim2.fromOffset(28, 72), Size = UDim2.new(1, -56, 0, 24), ZIndex = 72 })
-	local list = K.new("ScrollingFrame", { Position = UDim2.fromOffset(20, 102), Size = UDim2.new(1, -40, 1, -196), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 8,
-		ScrollBarImageColor3 = P.ink, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ZIndex = 72 }, scr)
-	K.new("UIGridLayout", { CellSize = UDim2.fromOffset(160, 170), CellPadding = UDim2.fromOffset(10, 10), SortOrder = Enum.SortOrder.LayoutOrder }, list)
-	K.padding(list, 8, 14) -- 5 x 160 + 4 x 10 = 840 of the 878 px inside: outlines and shadows of the outer cards stay visible
-	-- best first, then by rarity
-	local order = {}
-	for i, r in ipairs(res.cars) do
-		table.insert(order, { i = i, r = r })
-	end
-	table.sort(order, function(a, b)
-		if a.i == res.best then
-			return true
-		elseif b.i == res.best then
-			return false
-		end
-		local ra, rb = CarConfig.Rarities[a.r.rarity].index, CarConfig.Rarities[b.r.rarity].index
-		if ra ~= rb then
-			return ra &gt; rb
-		end
-		return a.i &lt; b.i
-	end)
-	for k, o in ipairs(order) do
-		local r = o.r
-		local f, def, _, outline = card(list, r, k)
-		if k &lt;= 12 then
-			K.carViewport(f, def, { Position = UDim2.fromOffset(4, 6), Size = UDim2.new(1, -8, 0, 92), ZIndex = 73 })
-		else
-			local tile = K.new("Frame", { Position = UDim2.fromOffset(10, 12), Size = UDim2.new(1, -20, 0, 80), BackgroundColor3 = rc(r.rarity), BackgroundTransparency = 0.6, ZIndex = 73 }, f)
-			K.corner(tile, 12)
-		end
-		K.text(f, { Text = def.name, Font = K.BODY, TextSize = 15, TextColor3 = P.ink, TextWrapped = true, Position = UDim2.fromOffset(6, 98), Size = UDim2.new(1, -12, 0, 34), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 73 })
-		local tag, col
-		if r.merged then
-			tag, col = "MERGED  Lv" .. r.merged, P.blue
-		elseif r.sold then
-			tag, col = "SOLD +$" .. Util.FormatNumber(r.sold), P.grey
-		elseif r.isNew then
-			tag, col = "NEW!", P.orange
-		elseif r.slot then
-			tag, col = "PARKED", P.green
-		else
-			tag, col = "STORED", P.muted
-		end
-		local t = K.new("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -6), Size = UDim2.new(1, -16, 0, 22), BackgroundColor3 = col, ZIndex = 73 }, f)
-		K.corner(t, 11)
-		K.text(t, { Text = tag, TextSize = 14, Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 74 })
-		if o.i == res.best then
-			-- the best car: thick gold-orange outline (the ink one becomes it; a yellow rim alone vanished on cream)
-			outline.Color = P.orange
-			outline.Thickness = 5
-		end
-	end
-	local btns = K.new("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -14), Size = UDim2.fromOffset(640, 72), BackgroundTransparency = 1, ZIndex = 72 }, scr)
-	K.list(btns, Enum.FillDirection.Horizontal, 20, Enum.HorizontalAlignment.Center)
-	K.toy(btns, { Text = "SEE BEST CAR", Color = P.orange, Size = UDim2.fromOffset(300, 70), TextSize = 26, LayoutOrder = 1, ZIndex = 72, OnClick = function()
-		local best = res.cars[res.best]
-		local st = K.store.State
-		-- start the showcase first so the HUD does not flash back between the grid and the cinematic
-		task.defer(close)
-		TrapFx.Play({ partId = best.partId, typeId = best.typeId, rarity = best.rarity, slot = best.slot, merged = best.merged, sold = best.sold, isNew = best.isNew, bonus = best.bonus, speed = 1.6, animTime = 0 }, st and st.baseIndex)
-	end })
-	K.toy(btns, { Text = "DONE", Color = P.green, Size = UDim2.fromOffset(220, 70), TextSize = 28, LayoutOrder = 2, ZIndex = 72, OnClick = close })
-end
-
--- fast reel: cards slide right-to-left, decelerate and stop on the best car
-local function reel(res, onDone)
-	local strip = K.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, 0, 0, 230), BackgroundColor3 = C(14, 16, 24),
-		BackgroundTransparency = 0.2, ZIndex = 70 }, root)
-	local marker = K.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(6, 250), BackgroundColor3 = P.yellow, ZIndex = 75 }, root)
-	K.corner(marker, 3)
-	local track = K.new("Frame", { Position = UDim2.fromScale(0.5, 0), Size = UDim2.fromOffset(0, 230), BackgroundTransparency = 1, ZIndex = 71 }, strip)
-	-- sequence: shuffled filler cars then the best one, padded so the strip keeps going past it
-	local seq = {}
-	for i, r in ipairs(res.cars) do
-		if i ~= res.best then
-			table.insert(seq, r)
-		end
-	end
-	for i = #seq, 2, -1 do
-		local j = math.random(1, i)
-		seq[i], seq[j] = seq[j], seq[i]
-	end
-	while #seq &lt; 18 do
-		table.insert(seq, res.cars[math.random(1, #res.cars)])
-	end
-	local stopAt = #seq + 1
-	table.insert(seq, res.cars[res.best])
-	for _ = 1, 4 do
-		table.insert(seq, res.cars[math.random(1, #res.cars)])
-	end
-	local W = 180
-	local bestCard
-	for k, r in ipairs(seq) do
-		local f, _, holder = card(track, r, k)
-		if k == stopAt then
-			bestCard = holder
-		end
-		holder.Position = UDim2.fromOffset((k - 1) * W, 30)
-		K.text(f, { Text = CarConfig.ById[r.typeId].name, Font = K.BODY, TextSize = 16, TextColor3 = P.ink, TextWrapped = true, Position = UDim2.fromOffset(6, 64), Size = UDim2.new(1, -12, 0, 40),
-			TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 73 })
-		K.text(f, { Text = string.upper(r.rarity), TextSize = 16, TextColor3 = rc(r.rarity), Position = UDim2.fromOffset(0, 18), Size = UDim2.new(1, 0, 0, 24), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 73 })
-	end
-	local target = (stopAt - 1) * W + 75 -- card centre under the marker
-	local dur = 2.6
-	local t0 = os.clock()
-	local done = false
-	local lastTick = 0
-	local function finish()
-		if done then
-			return
-		end
-		done = true
-		track.Position = UDim2.new(0.5, -target, 0, 0)
-		UI.Sfx(CarConfig.Rarities[res.cars[res.best].rarity].index &gt;= 4 and "revealBig" or "reveal")
-		Cine.Shake(0.6, 0.3)
-		-- v22: the best card lands with a flash, shockwaves and a confetti burst (layer goes with the root / after 2.2 s)
-		local best = res.cars[res.best]
-		local brc = rc(best.rarity)
-		local fx = K.new("Frame", { Name = "ReelFx", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 76 }, root)
-		RevealFx.Flash(fx, { color = brc, from = 0.55, dur = 0.45 })
-		if bestCard then
-			RevealFx.Flash(bestCard, { color = P.white, from = 0, dur = 0.5, corner = 16, z = 80 })
-			local pop = K.new("UIScale", { Scale = 1.25 }, bestCard)
-			K.tween(pop, 0.35, { Scale = 1 }, Enum.EasingStyle.Back)
-		end
-		RevealFx.Shockwave(fx, { pos = UDim2.fromScale(0.5, 0.5), from = Vector2.new(150, 160), to = Vector2.new(700, 700), dur = 0.6, color = brc, thick = 10 })
-		RevealFx.Shockwave(fx, { pos = UDim2.fromScale(0.5, 0.5), from = Vector2.new(120, 130), to = Vector2.new(520, 520), dur = 0.55, color = P.white, thick = 6, delay = 0.1 })
-		RevealFx.Burst(fx, { at = UDim2.fromScale(0.5, 0.5), colors = { brc, P.white, P.yellow }, count = RevealFx.Count(), power = 0.9 })
-		task.delay(2.2, function()
-			fx:Destroy()
-		end)
-		task.delay(0.8, function()
-			strip:Destroy()
-			marker:Destroy()
-			onDone()
-		end)
-	end
-	conn = RunService.RenderStepped:Connect(function()
-		if done then
-			return
-		end
-		local a = math.min(1, (os.clock() - t0) / dur)
-		local e = 1 - (1 - a) ^ 3
-		local x = e * target
-		track.Position = UDim2.new(0.5, -x, 0, 0)
-		local tick = math.floor(x / W)
-		if tick ~= lastTick then
-			lastTick = tick
-			UI.Sfx("click")
-		end
-		if a &gt;= 1 then
-			finish()
-		end
-	end)
-	root.Activated:Connect(finish)
-end
-
-function BR.Play(res)
-	if not res or not res.cars or #res.cars == 0 then
-		return
-	end
-	close()
-	holding = true
-	UI.SetCinematic(true)
-	-- blackout: the world fades to fully dark, the reel and the grid sit on a solid backdrop
-	Cine.Darken(1, 0.25)
-	Cine.Shake(0.9, 0.35)
-	UI.Sfx("throw")
-	root = K.new("TextButton", { Name = "BatchReveal", Text = "", AutoButtonColor = false, Size = UDim2.fromScale(1, 1), BackgroundColor3 = C(6, 7, 12), BackgroundTransparency = 1, ZIndex = 69 }, K.overlay)
-	K.tween(root, 0.25, { BackgroundTransparency = 0 })
-	blur = K.new("BlurEffect", { Size = 18 }, Lighting)
-	local myRoot = root
-	reel(res, function()
-		if root ~= myRoot then
-			return -- closed (or a newer batch) meanwhile
-		end
-		-- the grid's car viewports must not pop in: wait for their models (normally ready already), max 2 s
-		local ids = {}
-		for _, r in ipairs(res.cars) do
-			table.insert(ids, r.typeId)
-		end
-		CarPreload.ReadyAll(ids, 2)
-		if root and root == myRoot then
-			grid(res)
-		end
-	end)
-end
-
-BR.Close = close
-
-function BR.Start(ui, cine, trap)
-	UI = ui
-	K = UI.Kit()
-	P = K.P
-	Cine = cine
-	TrapFx = trap
-	require(Shared:WaitForChild("Net")).Get("ThrowBatchResult").OnClientEvent:Connect(BR.Play)
-end
-
-return BR
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXECF3EDD3E53A431ABAA6F6AA2AB0D26A"><Properties><string name="Name">BossFx</string><ProtectedString name="Source">-- Boss HUD + effects: big "THROW!" button appears when a monster truck is close, the cheapest part flies at it,
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXF7AFA163799146BA849BD1D5F2C75A02"><Properties><string name="Name">BossFx</string><ProtectedString name="Source">-- Boss HUD + effects: big "THROW!" button appears when a monster truck is close, the cheapest part flies at it,
 -- stars when it is stunned, dust when it flees.
 local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
@@ -16776,7 +16365,7 @@ function BossFx.Start(ui, cine)
 end
 
 return BossFx
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX53B5E32514534B2B9DC17C67A16387C6"><Properties><string name="Name">CarPreload</string><ProtectedString name="Source">-- Car preloading (v22): reveals must show the car on their first frame.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX2F9906628E394EBDBF0276BB97228870"><Properties><string name="Name">CarPreload</string><ProtectedString name="Source">-- Car preloading (v22): reveals must show the car on their first frame.
 --  * content: ContentProvider:PreloadAsync downloads the meshes/textures of ReplicatedStorage.CarModels/&lt;id&gt;
 --    (owned cars first, then the cars of the rarities the player can realistically catch, rarest first)
 --  * templates: VehicleFactory.BuildCar prepares each real model once (clone + ScaleTo + welds, cached in its
@@ -17094,7 +16683,7 @@ function CarPreload.Start()
 end
 
 return CarPreload
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXA0B17E270A694F8396B9F3D71BCE3C80"><Properties><string name="Name">Checkpoint</string><ProtectedString name="Source">-- Checkpoint choice card: SAVE &amp; GO HOME (bank now, teleport to the garage) or RISK IT (next district, bigger multiplier).
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX02BDD590E3EC49D38BDB2D257E6436CA"><Properties><string name="Name">Checkpoint</string><ProtectedString name="Source">-- Checkpoint choice card: SAVE &amp; GO HOME (bank now, teleport to the garage) or RISK IT (next district, bigger multiplier).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -17209,7 +16798,7 @@ function CP.Start(ui, cine)
 end
 
 return CP
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX77C2EA13B88D49BEA2EF7FCEC2F60C47"><Properties><string name="Name">CineFx</string><ProtectedString name="Source">-- Cinematic toolkit: camera shake / zoom / takeover, letterbox, darken, flash, glitch, big titles.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXAEEABEA69CA04D93BC67CA8219B89AC2"><Properties><string name="Name">CineFx</string><ProtectedString name="Source">-- Cinematic toolkit: camera shake / zoom / takeover, letterbox, darken, flash, glitch, big titles.
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Lighting = game:GetService("Lighting")
@@ -17303,6 +16892,11 @@ end
 
 function Cine.Darken(alpha, t)
 	tw(vignette, t or 0.3, { BackgroundTransparency = 1 - alpha })
+end
+
+-- the screen is (nearly) fully dark right now (e.g. the THROW button already faded it out)
+function Cine.IsDark()
+	return vignette ~= nil and vignette.BackgroundTransparency &lt; 0.05
 end
 
 local StarterGui = game:GetService("StarterGui")
@@ -17463,7 +17057,7 @@ function Cine.Reset(t)
 end
 
 return Cine
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX81940F960A494493B4D367B907C8A11C"><Properties><string name="Name">ClientFx</string><ProtectedString name="Source">-- Small feedback effects: pickups, banking, donations, airbag, the Golden Magnate's coin toss.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX5A6DC341BA9E4976A275DC95AE8DAED9"><Properties><string name="Name">ClientFx</string><ProtectedString name="Source">-- Small feedback effects: pickups, banking, donations, airbag, the Golden Magnate's coin toss.
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local TweenService = game:GetService("TweenService")
@@ -17699,7 +17293,7 @@ function Fx.Init(ui)
 end
 
 return Fx
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX5CBDE2C382C84C5EB076CC476345CCEC"><Properties><string name="Name">DeathFx</string><ProtectedString name="Source">-- WRECKED! sequence: impact flash, heavy shake, glitch, grayscale-red grade, crane-up camera, countdown.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXC92ADC6C591E4F7B91007CF103BE600D"><Properties><string name="Name">DeathFx</string><ProtectedString name="Source">-- WRECKED! sequence: impact flash, heavy shake, glitch, grayscale-red grade, crane-up camera, countdown.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -17867,7 +17461,7 @@ function DeathFx.Recover()
 end
 
 return DeathFx
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXDFD00DAACD484092BE871AB7AFBABDDD"><Properties><string name="Name">GaragePrompts</string><ProtectedString name="Source">-- Own-garage interactions created on this client only: buy the next bay right at the bay,
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXD70F4E5EF7674FB496AD73A87140FDDD"><Properties><string name="Name">GaragePrompts</string><ProtectedString name="Source">-- Own-garage interactions created on this client only: buy the next bay right at the bay,
 -- build the next floor at the lift, ride the lift between floors.
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -18058,7 +17652,7 @@ function GP.Start(kit, cine)
 end
 
 return GP
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX955EA66DB9E3446D8F755D4681A58558"><Properties><string name="Name">GearFx</string><ProtectedString name="Source">-- Gear auras (v24): every parked car with a running gear glows in that gear's own style; stronger gears look cooler.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX5C348CF062214A00B8BBA8BC0F1DE803"><Properties><string name="Name">GearFx</string><ProtectedString name="Source">-- Gear auras (v24): every parked car with a running gear glows in that gear's own style; stronger gears look cooler.
 -- The server marks the parked car model (GeneratedMap.Bases.BaseNN.Cars.Car_&lt;slot&gt;) with the attributes GearId and
 -- GearExp (unix seconds, os.time based). Every client builds the aura locally (Workspace.GearFxLocal), never inside
 -- the server's model:
@@ -18671,7 +18265,7 @@ function GearFx.Start()
 end
 
 return GearFx
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXE2D9A5430D7A4CCF8F15E60A44BB16BB"><Properties><string name="Name">IntroFx</string><ProtectedString name="Source">-- Intro cinematic for new players (before the step-by-step tutorial), with SKIP. Six scenes on the real map, a copy of
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX2C6B007E2E5F43F8BED93D8C9B453927"><Properties><string name="Name">IntroFx</string><ProtectedString name="Source">-- Intro cinematic for new players (before the step-by-step tutorial), with SKIP. Six scenes on the real map, a copy of
 -- the player's avatar acts them out:
 --   1 a tour of the hub (Pit Stop, Leaderboard, Big Tony's Gears)
 --   2 crossing a city road between the cars and grabbing a glowing part
@@ -18847,7 +18441,7 @@ local function sceneHub()
 	local centre = Vector3.new(hub.x, hub.top or 0, hub.z)
 	local tour = {}
 	for _, stop in ipairs({
-		{ MapConfig.Shop, "PIT STOP  -  perks: run faster, carry more, catch more cars" },
+		{ MapConfig.Shop, "PIT STOP  -  perks: run faster, carry more, luckier throws" },
 		{ MapConfig.Leaderboard, "LEADERBOARD  -  the top hunters on this server" },
 		{ MapConfig.Tony, "BIG TONY'S GEARS  -  huge timed boosts for your cars" },
 	}) do
@@ -19214,7 +18808,7 @@ function Intro.Start(ui, cine)
 end
 
 return Intro
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00AB5E5279D1471B929D2C7AA1E30F75"><Properties><string name="Name">JoinFlow</string><ProtectedString name="Source">-- Join flow: a short camera preview of the plaza as soon as the player is in, then
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXC902D1DC318B448BB4F6B3C20DFE4821"><Properties><string name="Name">JoinFlow</string><ProtectedString name="Source">-- Join flow: a short camera preview of the plaza as soon as the player is in, then
 --  * new players (tutorial 0): a centred "NEED A TUTORIAL?" card over the preview - YES plays the intro cinematic and
 --    starts the step tutorial, SKIP marks the tutorial done;
 --  * everyone else: the preview just ends.
@@ -19342,7 +18936,7 @@ function Join.Start(ui, cine, intro, tutorial)
 end
 
 return Join
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXD2685C9B7EC8446E96E5AE6749F29D52"><Properties><string name="Name">Markers</string><ProtectedString name="Source">-- World markers (always on top) + an edge arrow pointing to the current objective.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX66816291473A40839EB0946C6627F18A"><Properties><string name="Name">Markers</string><ProtectedString name="Source">-- World markers (always on top) + an edge arrow pointing to the current objective.
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
@@ -19429,7 +19023,7 @@ local function refreshScanner()
 			local pid = m:GetAttribute("PartId")
 			local root = m:FindFirstChild("Root")
 			local part = pid and PartConfig.Parts[pid]
-			if root and part and (part.rarity == "Epic" or part.rarity == "Legendary") then
+			if root and part and (part.rarity == "Epic" or part.rarity == "Legendary" or part.rarity == "Mythic") then
 				local key = "rare_" .. tostring(m:GetAttribute("PointId"))
 				seen[key] = true
 				if not marks[key] then
@@ -19554,7 +19148,7 @@ function Markers.Start(kit, extraModule)
 end
 
 return Markers
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0496AC8C121C4CBDB01FC5B61F7E3DE9"><Properties><string name="Name">Perf</string><ProtectedString name="Source">-- Adaptive quality: measures FPS and steps HIGH -&gt; MED -&gt; LOW (and back) so the game stays smooth on every device.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXEDCCDCB0B05C4668A1D88FF1853AEFD3"><Properties><string name="Name">Perf</string><ProtectedString name="Source">-- Adaptive quality: measures FPS and steps HIGH -&gt; MED -&gt; LOW (and back) so the game stays smooth on every device.
 --   Perf.Level()        -&gt; "HIGH" | "MED" | "LOW"
 --   Perf.Changed.Event  -&gt; fires (level) whenever the level changes
 --   Perf.Start()        -&gt; begins measuring, applies the lighting budget, the parked-car exhaust LOD and the skyline
@@ -19864,7 +19458,7 @@ end
 Perf.ApplyLighting = applyLighting
 
 return Perf
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX7A4223D85F604FA6929E14AB043C9928"><Properties><string name="Name">PhotoMode</string><ProtectedString name="Source">-- Owner-only filming mode: a small CAM button (top-right) or the P key turns on a free-flying camera with the whole HUD
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXDA45C8CD3AA04608AF6A7EAF7F4A0CCD"><Properties><string name="Name">PhotoMode</string><ProtectedString name="Source">-- Owner-only filming mode: a small CAM button (top-right) or the P key turns on a free-flying camera with the whole HUD
 -- hidden. WASD move, E/Q up/down, hold right mouse to look around, mouse wheel = zoom (field of view), Shift = fast,
 -- Ctrl = slow. P or the button again = back to normal. The character does not move while flying.
 -- Purely visual and client-side: only the experience owner sees the button.
@@ -19980,7 +19574,7 @@ function Photo.Start(ui, cine)
 end
 
 return Photo
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX3CA1EEF6356141A5A17E4AA162641393"><Properties><string name="Name">RevealFx</string><ProtectedString name="Source">-- Reveal effects shared by the car showcase (UI.ShowReveal) and the batch reveal: shockwave rings, contracting
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX085AC37FCEC7497AAE365435256ABDFD"><Properties><string name="Name">RevealFx</string><ProtectedString name="Source">-- Reveal effects used by the car showcase (UI.ShowReveal): shockwave rings, contracting
 -- energy rings, confetti + star bursts with gravity, flashes and shine sweeps.
 -- Every effect lives inside a parent frame the caller owns: destroying that frame ends it (rings destroy themselves
 -- when their tween ends, a burst disconnects its RenderStepped as soon as its layer is gone or every piece is dead).
@@ -20215,7 +19809,7 @@ function RevealFx.Burst(parent, o)
 end
 
 return RevealFx
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX98A968B07A454A148B341D6C96562187"><Properties><string name="Name">Rewards</string><ProtectedString name="Source">-- GIFTS: 7-day login streak + playtime chests. Button in the left column, red dot when something can be claimed.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX05F6AC3C0FBA4871B8110C939315C8CC"><Properties><string name="Name">Rewards</string><ProtectedString name="Source">-- GIFTS: 7-day login streak + playtime chests. Button in the left column, red dot when something can be claimed.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared:WaitForChild("Net"))
@@ -20378,7 +19972,7 @@ function RW.Start(ui)
 end
 
 return RW
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXCB8714569BE24BD49162E78028CD02DE"><Properties><string name="Name">Settings</string><ProtectedString name="Source">-- SETTINGS: music + sound-effect volume sliders and on/off switches. Saved in the player's profile
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX1EB496CE1F4846D0BF357BFAC125E5A9"><Properties><string name="Name">Settings</string><ProtectedString name="Source">-- SETTINGS: music + sound-effect volume sliders and on/off switches. Saved in the player's profile
 -- (DataService.SanitizeSettings), applied on join. Switches are read by other modules as LocalPlayer attributes
 -- "Opt_&lt;name&gt;" (false = off): markers (Markers), guide (Guidance), shake (CineFx), fov (SpeedLanes);
 -- notifications go through UI.SetNotificationsEnabled.
@@ -20533,7 +20127,7 @@ function Settings.Start(ui)
 end
 
 return Settings
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX374F424C0BDE42D0A9BE9928439B4663"><Properties><string name="Name">SpeedLanes</string><ProtectedString name="Source">-- Safe-zone sprint (v26, replaces the old speed lanes): anywhere in the plaza (MapConfig.ZoneAt == "plaza") except on
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0A9077578432416A9607E29183BEF31D"><Properties><string name="Name">SpeedLanes</string><ProtectedString name="Source">-- Safe-zone sprint (v26, replaces the old speed lanes): anywhere in the plaza (MapConfig.ZoneAt == "plaza") except on
 -- the garage plots, the player runs at 2x their own walk speed (state.walkSpeed, perks and gears included), ramping in
 -- and out over 0.25 s, with a slightly wider FOV and a few wind streaks while moving. No boost on the bases and none
 -- outside the arch. Also the single owner of Humanoid.WalkSpeed on the client.
@@ -20649,7 +20243,7 @@ function SpeedLanes.Start(getBaseSpeed)
 end
 
 return SpeedLanes
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX444D8710CCF046E2A4770F37DC3C4BFF"><Properties><string name="Name">Trade</string><ProtectedString name="Source">-- Trading UI: TRADE button (right side) -&gt; pick a player -&gt; request; incoming request card; two-sided trade window.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX2F08F5D95B0E41DE88C9C297C8351D32"><Properties><string name="Name">Trade</string><ProtectedString name="Source">-- Trading UI: TRADE button (right side) -&gt; pick a player -&gt; request; incoming request card; two-sided trade window.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -20797,11 +20391,14 @@ local function buildWindow()
 				send()
 			end })
 	end
-	-- parts steppers: 10 parts in two rows of five, in their own well
-	local steps = well(mine, 226, 174)
+	-- parts steppers: rows of five in their own well; two rows show, the rest scroll (v27: 16 parts)
+	local rowsN = math.ceil(#PartConfig.Order / 5)
+	local steps = K.new("ScrollingFrame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 6,
+		ScrollBarImageColor3 = P.ink, CanvasSize = UDim2.fromOffset(0, rowsN * 84 + 4), ScrollingDirection = Enum.ScrollingDirection.Y, ZIndex = 24 },
+		well(mine, 226, 174))
 	w.partRows = {}
 	for i, id in ipairs(PartConfig.Order) do
-		local x, y = 3 + ((i - 1) % 5) * 84, 4 + math.floor((i - 1) / 5) * 84
+		local x, y = 3 + ((i - 1) % 5) * 82, 4 + math.floor((i - 1) / 5) * 84
 		local img = K.new("ImageLabel", { Position = UDim2.fromOffset(x + 22, y), Size = UDim2.fromOffset(36, 36), BackgroundTransparency = 1, Image = Icons.Get(id) or "", ZIndex = 25 }, steps)
 		local n = K.text(steps, { Text = "0", TextSize = 17, TextColor3 = P.ink, Outline = false, Position = UDim2.fromOffset(x, y + 36), Size = UDim2.fromOffset(80, 18), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 25 })
 		K.toy(steps, { Text = "-", Color = P.red, Size = UDim2.fromOffset(36, 30), Position = UDim2.fromOffset(x + 2, y + 54), TextSize = 20, ZIndex = 26, OnClick = function()
@@ -20836,7 +20433,7 @@ local function partsLine(parts)
 	local out = {}
 	for _, id in ipairs(PartConfig.Order) do
 		if parts and (parts[id] or 0) &gt; 0 then
-			table.insert(out, parts[id] .. " " .. id)
+			table.insert(out, parts[id] .. " " .. (PartConfig.Parts[id] and PartConfig.Parts[id].name or id))
 		end
 	end
 	return #out &gt; 0 and table.concat(out, ", ") or "no parts"
@@ -20972,10 +20569,10 @@ function TR.Start(ui)
 end
 
 return TR
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX78F7661FBD2C4F4E97B85C55F1617AEE"><Properties><string name="Name">TrapVisuals</string><ProtectedString name="Source">-- Throw platform levels on the client (v24):
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX06855C6811AB44F4806704C784719996"><Properties><string name="Name">TrapVisuals</string><ProtectedString name="Source">-- Throw platform levels on the client (v24):
 --   * spins the "TrapSpin" models (the geared turntable ring) that BaseService builds on every owned base nearby
 --   * scales the "TrapSpark" emitters (metal grinding sparks) with Perf (LOW = fewer sparks)
---   * an "Upgrade Platform" prompt at your own trap (client-only, so only the owner sees it) that opens the throw menu
+--   * an "Upgrade Platform" prompt at your own trap (client-only, so only the owner sees it): hold to buy the next level
 --   * the upgrade burst (dust puff, metal sparks, clank + cash sound, small shake) when the server says "TrapUpgraded"
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -20989,6 +20586,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared:WaitForChild("Net"))
 local BaseLayout = require(Shared:WaitForChild("BaseLayout"))
 local TrapConfig = require(Shared:WaitForChild("TrapConfig"))
+local Strings = require(Shared:WaitForChild("Strings"))
+local Util = require(Shared:WaitForChild("Util"))
 local Perf = require(script.Parent:WaitForChild("Perf"))
 
 local TrapVisuals = {}
@@ -21105,7 +20704,7 @@ local function refreshPrompt()
 			p.Parent = Workspace
 			local pp = Instance.new("ProximityPrompt")
 			pp.ActionText = "Upgrade Platform"
-			pp.HoldDuration = 0
+			pp.HoldDuration = 0.5
 			pp.MaxActivationDistance = 14
 			pp.RequiresLineOfSight = false
 			pp.Parent = p
@@ -21113,17 +20712,26 @@ local function refreshPrompt()
 				if UI.IsCinematic and UI.IsCinematic() then
 					return
 				end
-				local K = UI.Kit()
-				if K.state.open ~= "throw" then
-					UI.TogglePanel("throw") -- the PLATFORM row with the UPGRADE button is in the throw menu
+				-- v27: upgrades right here (the server checks money and level again)
+				local cost = TrapConfig.NextCost(trapLevel())
+				local actions = UI.Kit().actions
+				if not cost then
+					return
+				elseif (store.Money or 0) &lt; cost then
+					UI.Toast(Strings.T("n_noMoney"), "error")
+				elseif actions and actions.UpgradeTrap then
+					actions.UpgradeTrap()
 				end
 			end)
 			promptPart, prompt = p, pp
 		end
 	end
 	if prompt then
-		local lvl = trapLevel()
-		prompt.ObjectText = lvl &gt;= TrapConfig.MaxLevel and string.format("PLATFORM Lv %d (MAX)", lvl) or string.format("PLATFORM Lv %d", lvl)
+		local cost = TrapConfig.NextCost(trapLevel())
+		prompt.Enabled = cost ~= nil -- fully upgraded: nothing left to buy here
+		if cost then
+			prompt.ObjectText = string.format("$%s · +%d%% luck", Util.FormatNumber(cost), math.floor(TrapConfig.LuckPerLevel * 100 + 0.5))
+		end
 	end
 end
 
@@ -21249,13 +20857,6 @@ function TrapVisuals.Start(ui, storeModule, cine)
 	RunService.RenderStepped:Connect(step)
 	store.Changed.Event:Connect(refreshPrompt)
 	refreshPrompt()
-	-- money ticks only refresh the HUD: keep the throw menu's UPGRADE button colour live too
-	store.MoneyChanged.Event:Connect(function()
-		local K = UI.Kit()
-		if K.state.open == "throw" and K.panels.trapRefresh then
-			K.panels.trapRefresh()
-		end
-	end)
 	Net.Get("TrapUpgraded").OnClientEvent:Connect(function(level, baseIndex)
 		TrapVisuals.Burst(level, baseIndex)
 	end)
@@ -21263,7 +20864,7 @@ function TrapVisuals.Start(ui, storeModule, cine)
 end
 
 return TrapVisuals
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX7BFBA971CF2B43098DA8289348917B27"><Properties><string name="Name">Tutorial</string><ProtectedString name="Source">-- First-time tutorial (10 steps) and, afterwards, the "next goal" line. One objective card at the top,
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX683036CDF8964AF4B5A4044157FA800B"><Properties><string name="Name">Tutorial</string><ProtectedString name="Source">-- First-time tutorial (10 steps) and, afterwards, the "next goal" line. One objective card at the top,
 -- a guide beam + marker in the world, and a pulse on the button you need. Progress is saved on the server
 -- (DataService.TutorialSteps must match DONE - 1).
 --   1 run to the City (sprint, arch)          6 upgrade your platform (skipped if it can't be paid)
@@ -21356,15 +20957,6 @@ local function anyCarGeared(st)
 	return false
 end
 
-local function mixPicked()
-	for _, v in pairs(K.state.mix or {}) do
-		if (tonumber(v) or 0) &gt; 0 then
-			return true
-		end
-	end
-	return false
-end
-
 -- platform upgrade: next cost (nil at max) and whether the player can pay it now
 local function platformCost(st)
 	local cost = TrapConfig.NextCost(st.trapLevel or 1)
@@ -21389,32 +20981,22 @@ local STEPS = {
 		-- a point on the run apron on the player's side, inside the safe zone behind the arch
 		function(_, hrp) return archPoint(hrp, -30) end,
 		function() return events.banked end },
-	{ "THROW PARTS AT YOUR PLATFORM", "At your platform open THROW, press ALL, then THROW", nil,
+	{ "THROW YOUR PARTS", "At your platform press THROW - all your parts go in, one car comes out", nil,
 		function(st) return trapPad(st) end,
 		function(st) return (st.stats and st.stats.throws or 0) &gt; 0 end, nil,
-		function()
-			if K.state.open == "throw" then
-				return mixPicked() and K.panels.throwGo or K.panels.throwAll
-			end
-			return K.hud.throw
-		end },
+		function() return K.state.open == nil and K.hud.throw or nil end },
 	{ "YOUR GARAGE", "Open GARAGE: every parked car earns money every second", nil,
 		function() return nil end,
 		function() return K.state.open == "garage" end, nil,
 		function() return K.hud.garageBtn end },
-	{ "UPGRADE YOUR PLATFORM", "Open THROW at your platform and press UPGRADE: more luck for rarer cars", nil,
+	{ "UPGRADE YOUR PLATFORM", "At your platform press UPGRADE on the PLATFORM card: more luck for rarer cars", nil,
 		function(st) return K.state.open == nil and trapPad(st) or nil end,
 		-- also passes when the upgrade can't be paid (after a short look), so a broke player never gets stuck here
 		function(st)
 			local cost, ok = platformCost(st)
 			return (st.trapLevel or 1) &gt;= 2 or cost == nil or (not ok and since(6) &gt; 8)
 		end, nil,
-		function()
-			if K.state.open == "throw" then
-				return K.panels.trapUpgradeBtn
-			end
-			return K.state.open == nil and K.hud.throw or nil
-		end },
+		function() return K.state.open == nil and K.hud.trapUpgradeBtn or nil end },
 	{ "VISIT BIG TONY", "Walk up to Big Tony and APPLY your free gear to a car", nil,
 		function() return K.state.open == nil and mapSpot("TonyGarage", "TonySpot", MapConfig.Tony) or nil end,
 		-- done when a car runs a gear or a gear was used up; no gear and no car to put one on = nothing to do here
@@ -21573,7 +21155,7 @@ local function tick()
 	elseif step == 6 then
 		local cost, ok = platformCost(st)
 		if cost and ok then
-			body = string.format("Open THROW at your platform and press UPGRADE ($%s): more luck for rarer cars", Util.FormatNumber(cost))
+			body = string.format("At your platform press UPGRADE ($%s) on the PLATFORM card: more luck for rarer cars", Util.FormatNumber(cost))
 		elseif cost then
 			body = string.format("The upgrade costs $%s - you'll do it later, moving on...", Util.FormatNumber(cost))
 			target = nil
@@ -21591,7 +21173,7 @@ local function tick()
 		d.Size = UDim2.fromOffset(i == step and 9 or 6, i == step and 9 or 6)
 	end
 	show("step" .. step .. def[1], step .. "/" .. (DONE - 1), "STEP", color, def[1], body, prog, progText, true)
-	-- steps that happen inside a panel (garage, throw, Tony, jobs): the card goes on top of the panel's dim, at the very top
+	-- steps that happen inside a panel (garage, Tony, jobs): the card goes on top of the panel's dim, at the very top
 	local inPanel = K.state.open ~= nil
 	w.card.ZIndex = inPanel and 30 or 1
 	K.hud.tutInPanel = inPanel
@@ -21651,7 +21233,7 @@ function Tut.Start(ui, cine, guide)
 end
 
 return Tut
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX5564FFCB8CC74DEDA16D6EA9FF3A387D"><Properties><string name="Name">UIExtra</string><ProtectedString name="Source">-- Extra HUD + panels: Pit Stop perks, Golden Magnate donations, combo meter, contracts, hot drop banner, boosts.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX23E4C4F69F1E474985245E5A47F1F547"><Properties><string name="Name">UIExtra</string><ProtectedString name="Source">-- Extra HUD + panels: Pit Stop perks, Golden Magnate donations, combo meter, contracts, hot drop banner, boosts.
 local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
 local ProximityPromptService = game:GetService("ProximityPromptService")
@@ -22821,7 +22403,7 @@ function X.Init(ui)
 end
 
 return X
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX6F3A25240A28474EA68643DB2FD184CE"><Properties><string name="Name">VoidStage</string><ProtectedString name="Source">-- v26 throw cinematic in a black void (client only, visual only: the server already decided the result).
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXB35D0724151D475E9E4FFCECA623C8AD"><Properties><string name="Name">VoidStage</string><ProtectedString name="Source">-- v26 throw cinematic in a black void (client only, visual only: the server already decided the result).
 --   VoidStage.Play(res, ctx, opts)   the player throws the parts onto a podium (only the player, the podium and the parts
 --                                    are lit; everything else is pure black) -&gt; the podium spins up with a rarity aura -&gt;
 --                                    flash, the car bursts out at the lens -&gt; void road: white lane lines only, the car
@@ -22885,7 +22467,14 @@ local AURA = {
 	Rare = { c1 = C(72, 152, 255), c2 = C(170, 225, 255), swirl = 46, rings = 1.6, beams = 5, bolts = 0, rays = 0, arms = 3 },
 	Epic = { c1 = C(255, 77, 109), c2 = C(255, 140, 230), swirl = 60, rings = 2, beams = 6, bolts = 3, rays = 0, arms = 3 },
 	Legendary = { c1 = C(255, 176, 32), c2 = C(255, 240, 170), swirl = 80, rings = 2.5, beams = 8, bolts = 4, rays = 10, arms = 4, flames = true },
+	-- v27: the strongest aura; prism = its colours rotate through the rainbow (prismAt) while it charges / drives
+	Mythic = { c1 = C(200, 80, 255), c2 = C(140, 230, 255), swirl = 100, rings = 3, beams = 10, bolts = 5, rays = 14, arms = 5, flames = true, prism = true },
 }
+-- rotating rainbow pair for prism auras: c1 = the hue now, c2 = a third of the wheel further, lighter
+local function prismAt(now)
+	local h = (now * 0.35) % 1
+	return Color3.fromHSV(h, 0.75, 1), Color3.fromHSV((h + 0.33) % 1, 0.45, 1)
+end
 local QUALITY = { HIGH = 1, MED = 0.7, LOW = 0.4 }
 local PART_CAP = { HIGH = 12, MED = 8, LOW = 5 }
 
@@ -23452,7 +23041,7 @@ local function buildCar(def, parent, lvl, rc, aura, q, low)
 	local root = car.PrimaryPart
 	local _, size = car:GetBoundingBox()
 	local L, H, W = size.X, size.Y, size.Z
-	new("Highlight", {
+	local hl = new("Highlight", {
 		Adornee = car,
 		FillColor = rc,
 		FillTransparency = lvl &gt;= 5 and 0.72 or 0.8,
@@ -23470,7 +23059,7 @@ local function buildCar(def, parent, lvl, rc, aura, q, low)
 		new("Trail", {
 			Attachment0 = a0,
 			Attachment1 = a1,
-			Color = ColorSequence.new(aura.c2, aura.c1),
+			Color = aura.prism and PartVisual.PRISM or ColorSequence.new(aura.c2, aura.c1),
 			LightEmission = 1,
 			LightInfluence = 0,
 			Brightness = 1 + 0.4 * lvl,
@@ -23487,7 +23076,7 @@ local function buildCar(def, parent, lvl, rc, aura, q, low)
 		new("Trail", {
 			Attachment0 = a0,
 			Attachment1 = a1,
-			Color = ColorSequence.new(aura.c1, aura.c2),
+			Color = aura.prism and PartVisual.PRISM or ColorSequence.new(aura.c1, aura.c2),
 			LightEmission = 1,
 			LightInfluence = 0,
 			Brightness = 1 + 0.3 * lvl,
@@ -23537,8 +23126,12 @@ local function buildCar(def, parent, lvl, rc, aura, q, low)
 			end
 		end
 	end
-	-- lightning crackling around the body
+	-- lightning crackling around the body (and the prism highlight cycling its colours)
 	function c.crackle(now)
+		if aura.prism then
+			local p1, p2 = prismAt(now)
+			hl.FillColor, hl.OutlineColor = p1, p2
+		end
 		if #bolts == 0 or now &lt; c.nextBolt then
 			return
 		end
@@ -23607,10 +23200,13 @@ function VS.Play(res, ctx, opts)
 	local rar = CarConfig.Rarities[res.rarity] or CarConfig.Rarities.Common
 	local lvl, rc = rar.index, rar.color
 	local aura = AURA[res.rarity] or AURA.Common
+	if aura.prism then
+		aura = table.clone(aura) -- c1 / c2 are animated per play
+	end
 	local level = Perf.Level()
 	local q = QUALITY[level] or 1
 	local low = level == "LOW"
-	local k = 1 / math.max(1, res.speed or 1) -- a fast trap pass / the batch "best car" shortens the beats
+	local k = 1 / math.max(1, res.speed or 1) -- a fast trap pass (game pass) shortens the beats
 	local cam = Workspace.CurrentCamera
 
 	local st = { tasks = {}, conns = {}, cam = { want = cam.CFrame, cf = cam.CFrame, rate = 4, snap = true } }
@@ -23665,10 +23261,12 @@ function VS.Play(res, ctx, opts)
 	end)
 	table.insert(st.conns, st.render)
 
-	-- ============ A) fade to black, build the stage, black out the world
+	-- ============ A) fade to black, build the stage, black out the world. The THROW button usually faded the screen
+	-- out already (UI hold): then the fade below just keeps it black (or finishes it) and the stage builds right away
+	local wasDark = Cine.IsDark()
 	Cine.Letterbox(true, 0.3)
-	Cine.Darken(1, 0.25)
-	wait(0.27)
+	Cine.Darken(1, wasDark and 0.05 or 0.25)
+	wait(wasDark and 0.06 or 0.27)
 	st.folder = new("Folder", { Name = "VoidStage" })
 	holdLighting(st)
 	buildRoom(st.folder)
@@ -23880,6 +23478,21 @@ function VS.Play(res, ctx, opts)
 		end
 		local f = math.min(1, (now - spinT0) / chargeT)
 		spinF = f
+		if aura.prism then -- rotate the whole aura through the rainbow (new rings / bolts pick up aura.c1 / c2)
+			aura.c1, aura.c2 = prismAt(now)
+			local seqA, seqB = ColorSequence.new(aura.c2, aura.c1), ColorSequence.new(aura.c1, aura.c2)
+			column.Color, puff.Color = seqA, seqB
+			glow.Color = aura.c1
+			for _, arm in ipairs(arms) do
+				arm.e.Color = seqA
+			end
+			for _, b in ipairs(beams) do
+				b.Color = seqB
+			end
+			for _, ray in ipairs(rays) do
+				ray.b.Color = seqA
+			end
+		end
 		pod.w = 0.5 + 16 * f * f
 		local wc = (1.2 + 0.6 * lvl) * f * f
 		column.Width0, column.Width1 = wc, wc * 0.4
@@ -23957,8 +23570,8 @@ function VS.Play(res, ctx, opts)
 		Cine.Glitch(0.14 + lvl * 0.04, 0.5 + lvl * 0.2)
 	end
 	if lvl &gt;= 4 then
-		-- hype without naming the rarity: the reveal card's tier climb reveals it
-		Cine.Title(lvl &gt;= 5 and "INSANE!!" or "WHOA!", rc, 1.1, 150, 0.28)
+		-- hype without naming the rarity (the reveal card's tier climb reveals it); Mythic gets its own shout
+		Cine.Title(lvl &gt;= 6 and "MYTHIC!!!" or lvl &gt;= 5 and "INSANE!!" or "WHOA!", lvl &gt;= 6 and aura.c2 or rc, lvl &gt;= 6 and 1.3 or 1.1, lvl &gt;= 6 and 170 or 150, 0.28)
 	end
 	partsM:Destroy() -- (and its Highlight: the car's takes its place)
 	auraM:Destroy()
@@ -24130,7 +23743,7 @@ function VS.Teardown(ctx, camBack)
 end
 
 return VS
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX76E48F60CEA347808D3D9600DEE09C9E"><Properties><string name="Name">ZoneFx</string><ProtectedString name="Source">-- Per-district hazards on the client: level-crossing lights/arms (docks), sandstorm (desert),
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXD59B855D415D403FA26CDE2FD0844360"><Properties><string name="Name">ZoneFx</string><ProtectedString name="Source">-- Per-district hazards on the client: level-crossing lights/arms (docks), sandstorm (desert),
 -- jet blast behind taxiing planes (airport), rain + lightning (storm).
 local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
