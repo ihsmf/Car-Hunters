@@ -297,8 +297,23 @@ local function htoy(parent, o)
 		ZIndex = o.ZIndex, Depth = o.Depth, Radius = o.Radius, OnClick = o.OnClick })
 	t.label.Visible = false
 	local z = t.face.ZIndex
-	local row = new("Frame", { Name = "Row", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = z }, t.face)
+	local row = new("Frame", { Name = "Row", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5), ZIndex = z }, t.face)
 	list(row, o.Vertical and Enum.FillDirection.Vertical or Enum.FillDirection.Horizontal, o.Gap or 8, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center)
+	-- shrink icon + label + chip together when a long price ("$1.25M", "LEVEL 2 $600K") would overflow the button
+	local rowScale = new("UIScale", { Scale = 1 }, row)
+	local rowList = row:FindFirstChildOfClass("UIListLayout")
+	local function fitRow()
+		local avail = t.face.AbsoluteSize.X - 12
+		local s0 = rowScale.Scale
+		local natural = rowList.AbsoluteContentSize.X / math.max(s0, 0.01)
+		local want = (avail > 0 and natural > 0) and math.clamp(avail / natural, 0.5, 1) or 1
+		if math.abs(want - s0) > 0.01 then
+			rowScale.Scale = want
+		end
+	end
+	rowList:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(fitRow)
+	t.face:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitRow)
 	local ts = o.TextSize or 24
 	local setIcon
 	if o.Icon then
@@ -1130,6 +1145,10 @@ local function confirmSell(c)
 	if not cdef then
 		return
 	end
+	if cdef.exclusive then
+		UI.Toast(T("n_exclusiveKeep"), "warn") -- the server refuses it anyway
+		return
+	end
 	local price = CarConfig.SellPrice(cdef, c.level)
 	UI.Confirm("SELL THIS CAR?", string.format("<b>%s</b>  Lv %d\nfor <b>$%s</b>", cdef.name, c.level, Util.FormatNumber(price)), "SELL $" .. Util.FormatNumber(price), P.red, function()
 		actions.Sell(c.uid)
@@ -1428,9 +1447,10 @@ local function buildCard(c, i, tab, withVp)
 	-- gear chip while a gear runs (ticked every second by UI.TickGarageGears)
 	local tag = UI.GearTag and UI.GearTag(c)
 	if ph then
-		e.gearChip, e.gearLabel = badge(prev, tag or "", 20, 10, { Color = P.cyan, Icon = "gear", IconSize = 13, Pad = 5, AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -3, 1, -3), ZIndex = z + 3 })
+		-- under the rarity badge (the stars own the bottom edge, the badge the top)
+		e.gearChip, e.gearLabel = badge(prev, tag or "", 20, 10, { Color = P.cyan, Icon = "gear", IconSize = 13, Pad = 5, Position = UDim2.fromOffset(3, 27), ZIndex = z + 3 })
 	else
-		e.gearChip, e.gearLabel = badge(prev, tag or "", 26, 13, { Color = P.cyan, Icon = "gear", IconSize = 18, Pad = 7, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -5, 0, 5), ZIndex = z + 3 })
+		e.gearChip, e.gearLabel = badge(prev, tag or "", 26, 13, { Color = P.cyan, Icon = "gear", IconSize = 18, Pad = 7, Position = UDim2.fromOffset(5, 35), ZIndex = z + 3 })
 	end
 	e.gearChip.Visible = tag ~= nil
 	-- action row: primary (UPGRADE / PARK) + the square secondary (STORE / SELL)
@@ -1684,6 +1704,7 @@ refreshGarage = function()
 	G.tabs.parked.SetFlat(tab ~= "parked")
 	G.tabs.storage.SetFlat(tab ~= "storage")
 	G.sellCommons.holder.Visible = tab == "storage" and #st.cars > 0
+	commons = math.min(commons, 100) -- sellCommons sells at most 100 per press
 	G.sellCommons.SetText(nil, tostring(commons))
 	G.sellCommons.SetColor(commons > 0 and P.red or P.grey)
 	if ph then
