@@ -556,6 +556,14 @@ local function normalize(car, forward)
 	return size
 end
 
+-- Verified against front and rear meshes of these specific Store assets. Other
+-- candidates for the same car can have a different orientation.
+local FRONT_YAW = {
+	[8730246035] = 180, -- SLS
+	[119003203375239] = 180, -- Continental
+	[12243147019] = 180, -- LFA
+	[14141792426] = 180, -- Revuelto
+}
 function Tool.Install(carId, assetId, yaw)
 	local def = CarConfig.ById[carId]
 	if not def then
@@ -628,7 +636,7 @@ function Tool.Install(carId, assetId, yaw)
 		old:Destroy()
 	end
 	car.Name = carId
-	car:SetAttribute("Yaw", yaw or 0)
+	car:SetAttribute("Yaw", yaw or FRONT_YAW[tonumber(assetId)] or 0)
 	car:SetAttribute("Recolor", false)
 	car:SetAttribute("CarName", def.name)
 	car:SetAttribute("Rarity", def.rarity)
@@ -677,7 +685,7 @@ end
 Tool.AllCars = allCars
 
 function Tool.InstallMissingEmbedded()
-	local done = 0
+	local done, pending = 0, 0
 	for _, def in ipairs(allCars()) do
 		local root = ReplicatedStorage:FindFirstChild("CarModels")
 		local cur = root and root:FindFirstChild(def.id)
@@ -688,7 +696,11 @@ function Tool.InstallMissingEmbedded()
 					break
 				end
 			end
-			task.wait() -- big models: yield between cars so the server start never hits the script timeout
+			pending += 1
+			if pending == 4 then
+				pending = 0
+				task.wait()
+			end
 		end
 	end
 	return done

@@ -123,14 +123,13 @@ local STEPS = {
 		function() return nil end,
 		function() return K.state.open == "garage" end, nil,
 		function() return K.hud.garageBtn end },
-	{ "UPGRADE YOUR PLATFORM", "At your platform press UPGRADE on the PLATFORM card: more luck for rarer cars", nil,
+	{ "UPGRADE YOUR PLATFORM", "Use the Upgrade Platform prompt for more luck with rare cars", nil,
 		function(st) return K.state.open == nil and trapPad(st) or nil end,
 		-- also passes when the upgrade can't be paid (after a short look), so a broke player never gets stuck here
 		function(st)
 			local cost, ok = platformCost(st)
 			return (st.trapLevel or 1) >= 2 or cost == nil or (not ok and since(6) > 8)
-		end, nil,
-		function() return K.state.open == nil and K.hud.trapUpgradeBtn or nil end },
+		end, nil, nil },
 	{ "VISIT BIG TONY", "Walk up to Big Tony and APPLY your free gear to a car", nil,
 		function() return K.state.open == nil and mapSpot("TonyGarage", "TonySpot", MapConfig.Tony) or nil end,
 		-- done when a car runs a gear or a gear was used up; no gear and no car to put one on = nothing to do here
@@ -289,7 +288,7 @@ local function tick()
 	elseif step == 6 then
 		local cost, ok = platformCost(st)
 		if cost and ok then
-			body = string.format("At your platform press UPGRADE ($%s) on the PLATFORM card: more luck for rarer cars", Util.FormatNumber(cost))
+			body = string.format("Use the Upgrade Platform prompt ($%s) for more luck with rare cars", Util.FormatNumber(cost))
 		elseif cost then
 			body = string.format("The upgrade costs $%s - you'll do it later, moving on...", Util.FormatNumber(cost))
 			target = nil

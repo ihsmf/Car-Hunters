@@ -232,4 +232,99 @@ function RevealFx.Burst(parent, o)
 	return stop
 end
 
+-- Choose the actual optical meshes by name and location in car-local coordinates.
+-- A combined light strip can supply the two camera targets even if the lens is a single mesh.
+local function isFrontLens(name)
+	name = string.lower(name):gsub("[^%w]", "")
+	if name:find("rear") or name:find("tail") or name:find("brake") or name:find("socket")
+		or name:find("carbon") or name:find("casing") or name:find("chrome") or name:find("paint") then
+		return false
+	end
+	return name == "head" or name == "headson" or name:find("headlight") or name:find("frontlight")
+		or name:find("daylight") or name:find("runninglight") or name:find("lightcluster")
+		or name:find("^lights?%d*$") or name:find("^lightglass") or name:find("vehiclelights128")
+end
+
+local function copyLens(part, parent)
+	local lens = part:Clone()
+	if not lens then return end
+	for _, child in ipairs(lens:GetChildren()) do
+		if child:IsA("SpecialMesh") then
+			child.TextureId = ""
+		else
+			child:Destroy()
+		end
+	end
+	if lens:IsA("MeshPart") then lens.TextureID = "" end
+	lens.Anchored, lens.CanCollide, lens.CanTouch, lens.CanQuery = true, false, false, false
+	lens.Material, lens.Color, lens.Transparency = Enum.Material.Neon, Color3.fromRGB(225, 241, 255), 1
+	lens.Parent = parent
+	return { part = lens, alpha = 0.08 }
+end
+
+function RevealFx.HeadlightRig(model, parent, scene, center, size)
+	local groups = { {}, {} }
+	local common = {}
+	for _, part in ipairs(model:GetDescendants()) do
+		if part:IsA("BasePart") and part.Transparency < 1 and isFrontLens(part.Name) then
+			local offset = part.Position - center
+			local cf, half = part.CFrame, part.Size / 2
+			local width = 2 * (math.abs(cf.RightVector.Z) * half.X + math.abs(cf.UpVector.Z) * half.Y
+				+ math.abs(cf.LookVector.Z) * half.Z)
+			local length = 2 * (math.abs(cf.RightVector.X) * half.X + math.abs(cf.UpVector.X) * half.Y
+				+ math.abs(cf.LookVector.X) * half.Z)
+			if offset.X > size.X * 0.22 and length < size.X * 0.34 then
+				if math.abs(offset.Z) > size.Z * 0.115 and width < size.Z * 0.48 then
+					table.insert(groups[offset.Z > 0 and 1 or 2], part)
+				elseif math.abs(offset.Z) < size.Z * 0.115 and width > size.Z * 0.35 and width <= size.Z * 1.04 then
+					table.insert(common, part)
+				end
+			end
+		end
+	end
+
+	-- A wide, single piece (a light bar or both lenses welded in one mesh) is retained intact.
+	-- The camera isolates each end for the individual shots.
+	local commonSurfaces = {}
+	if #groups[1] == 0 or #groups[2] == 0 then
+		for _, part in ipairs(common) do
+			local surface = copyLens(part, parent)
+			if surface then table.insert(commonSurfaces, surface) end
+		end
+	end
+	local lamps = {}
+	for i, meshes in ipairs(groups) do
+		local side = i == 1 and 1 or -1
+		local surfaces = {}
+		local weighted, weight = Vector3.zero, 0
+		for _, part in ipairs(meshes) do
+			local surface = copyLens(part, parent)
+			if surface then
+				table.insert(surfaces, surface)
+				local support = math.max(0.02, part.Size.Magnitude)
+				weighted += part.Position * support
+				weight += support
+			end
+		end
+		local support = common[1]
+		local opposite = groups[3 - i][1]
+		local focus
+		if weight > 0 then
+			focus = weighted / weight
+		elseif support then
+			focus = Vector3.new(support.Position.X, support.Position.Y, center.Z + side * size.Z * 0.31)
+		elseif opposite then
+			focus = Vector3.new(opposite.Position.X, opposite.Position.Y, 2 * center.Z - opposite.Position.Z)
+		else
+			focus = center + Vector3.new(size.X * 0.46, -size.Y * 0.12, side * size.Z * 0.31)
+		end
+		if #surfaces == 0 and #commonSurfaces == 0 then
+			local hit = scene:Raycast(focus + Vector3.new(size.X * 0.18, 0, 0), Vector3.new(-size.X * 0.38, 0, 0))
+			if hit then focus = hit.Position end
+		end
+		lamps[i] = { focus = focus, surfaces = surfaces, shared = #surfaces == 0 and #commonSurfaces > 0 }
+	end
+	return lamps, commonSurfaces
+end
+
 return RevealFx

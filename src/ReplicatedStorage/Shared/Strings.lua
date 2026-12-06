@@ -10,7 +10,7 @@ local en = {
 	part_brake_kit = "Brake Kit", part_radiator = "Radiator", part_nitro_tank = "Nitro Tank", part_v12_block = "V12 Block", part_quantum_core = "Quantum Core", part_plasma_turbine = "Plasma Turbine",
 	rarity_Common = "Common", rarity_Uncommon = "Uncommon", rarity_Rare = "Rare", rarity_Epic = "Epic", rarity_Legendary = "Legendary", rarity_Mythic = "Mythic",
 	btn_throw = "THROW!", btn_garage = "GARAGE", btn_zones = "TELEPORT", btn_index = "CARS", btn_close = "X",
-	btn_teleport = "TELEPORT", btn_go = "GO!", btn_awesome = "AWESOME!", tp_title = "TELEPORT", tp_home = "MY GARAGE",
+	btn_teleport = "TELEPORT", btn_go = "GO!", btn_continue = "CONTINUE", tp_title = "TELEPORT", tp_home = "MY GARAGE",
 	tp_home_desc = "Safe zone. Bank loot, throw parts.", tp_walk = "Carrying loot? Run it home on foot!",
 	hud_risky = "RISKY LOOT %d / %d", wrecked = "WRECKED!", wrecked_lost = "LOST: %s", wrecked_safe = "Cars, money and banked parts are safe",
 	wrecked_back = "Back in %d...",

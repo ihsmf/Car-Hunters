@@ -54,6 +54,9 @@ end
 
 -- floating world text
 function Fx.Float(pos, text, color)
+	if UI.IsCinematic() then
+		return
+	end
 	local p = anchor(pos)
 	local bb = K.new("BillboardGui", { Adornee = p, AlwaysOnTop = true, Size = UDim2.fromOffset(200, 50), LightInfluence = 0 }, K.gui.Parent)
 	local l = K.text(bb, { Text = text, TextSize = 30, TextColor3 = color, Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, Outline = 3 })
@@ -71,6 +74,9 @@ end
 
 function Fx.Pickup(info)
 	local def = PartConfig.Parts[info.partId]
+	if K.state.hudHidden and not UI.IsCinematic() and def then
+		UI.Toast(string.format("+%d %s", info.amount, def.name), "pickup", true)
+	end
 	local color = def and CarConfig.Rarities[def.rarity].color or GOLD
 	Fx.Burst(info.pos + Vector3.new(0, 3, 0), color, info.risk == "road" and 40 or 22)
 	Fx.Float(info.pos + Vector3.new(0, 5, 0), "+" .. info.amount .. " " .. (K.PART_ICON[info.partId] or ""), color)
@@ -141,7 +147,7 @@ function Fx.Donate(buyer, key)
 	if buyer == Players.LocalPlayer then
 		for k = 1, 26 do
 			task.delay(k * 0.03, function()
-				local l = K.text(K.gui, { Text = "🪙", Font = K.BODY, TextSize = math.random(26, 44), Position = UDim2.new(math.random(), 0, -0.1, 0),
+				local l = K.text(K.overlay, { Text = "🪙", Font = K.BODY, TextSize = math.random(26, 44), Position = UDim2.new(math.random(), 0, -0.1, 0),
 					Size = UDim2.fromOffset(50, 50), ZIndex = 55 })
 				tw(l, 1.4 + math.random() * 0.6, { Position = UDim2.new(l.Position.X.Scale, 0, 1.1, 0), Rotation = math.random(-200, 200) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 				task.delay(2.1, function()

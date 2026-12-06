@@ -1,4 +1,4 @@
--- Owner-only filming mode: a small CAM button (top-right) or the P key turns on a free-flying camera with the whole HUD
+-- Owner-only filming mode: a small CAM button in Settings or the P key turns on a free-flying camera with the whole HUD
 -- hidden. WASD move, E/Q up/down, hold right mouse to look around, mouse wheel = zoom (field of view), Shift = fast,
 -- Ctrl = slow. P or the button again = back to normal. The character does not move while flying.
 -- Purely visual and client-side: only the experience owner sees the button.
@@ -88,16 +88,15 @@ local function toggle()
 	end
 end
 
-function Photo.Start(ui, cine)
+function Photo.Start(ui, cine, cameraRow)
 	if not Owner.Is(Players.LocalPlayer) then
 		return -- nobody else gets the button
 	end
 	UI, Cine = ui, cine
 	K = UI.Kit()
-	-- on the overlay layer so it stays clickable; tiny, top-right under the Roblox menu
-	btn = K.toy(K.overlay, { Text = "CAM", Color = K.P.grey, Size = UDim2.fromOffset(70, 36), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -150, 0, 10),
+	btn = K.toy(cameraRow, { Text = "CAM", Color = K.P.grey, Size = UDim2.fromOffset(70, 36), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 7),
 		TextSize = 16, Depth = 4, Radius = 10, ZIndex = 90, OnClick = toggle })
-	hint = K.text(K.overlay, { Text = "FILM MODE  ·  WASD move · E/Q up/down · right mouse look · wheel zoom · Shift fast · P exit", TextSize = 16,
+	hint = K.text(K.sceneOverlay, { Text = "FILM MODE  ·  WASD move · E/Q up/down · right mouse look · wheel zoom · Shift fast · P exit", TextSize = 16,
 		AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -12), Size = UDim2.fromOffset(900, 20), TextXAlignment = Enum.TextXAlignment.Center, Visible = false, ZIndex = 90 })
 	UserInputService.InputBegan:Connect(function(input, gp)
 		if gp then

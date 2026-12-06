@@ -115,12 +115,15 @@ function Capture.Throw(player)
 	local rarity, def, isNew, bonus, pityUsed = rollOne(s, points)
 	local r = { partId = bestPart, typeId = def.id, rarity = rarity, isNew = isNew, bonus = bonus }
 	local copy = not isNew and bestCopy(d, def.id)
+	local showcaseCar
 	if copy and copy.level < EconomyConfig.MergeMaxLevel then
 		copy.level = copy.level + 1
 		r.merged = copy.level
+		showcaseCar = copy
 	elseif #d.cars < EconomyConfig.MaxCars then
 		r.uid = HttpService:GenerateGUID(false)
-		table.insert(d.cars, { uid = r.uid, typeId = def.id, level = 1 })
+		showcaseCar = { uid = r.uid, typeId = def.id, level = 1 }
+		table.insert(d.cars, showcaseCar)
 	else
 		-- storage full: pay out the car's sell value instead
 		r.sold = CarConfig.SellPrice(def, 1)
@@ -129,16 +132,12 @@ function Capture.Throw(player)
 	d.stats.throws = d.stats.throws + total
 	S.Cars.ParkBest(s)
 	if r.uid then
-		for _, c in ipairs(d.cars) do
-			if c.uid == r.uid then
-				r.slot = c.parkedSlot
-			end
-		end
+		r.slot = showcaseCar.parkedSlot
 	end
 	S.Income.Recalc(player)
 	local animTime = S.Shop.ThrowCooldown(s)
 	if r.uid then
-		-- the new car stays hidden in its bay until the cinematic's drive-in has parked it
+		-- Keep the assigned bay reserved during the throw.
 		s.hidden[r.uid] = os.clock() + animTime + 0.1
 		task.delay(animTime + 0.15, function()
 			s.hidden[r.uid] = nil
@@ -147,12 +146,14 @@ function Capture.Throw(player)
 			end
 		end)
 	end
+	S.Base.RefreshAll(player)
 	Net.Get("ThrowResult"):FireClient(player, {
 		partId = r.partId, typeId = r.typeId, uid = r.uid, rarity = r.rarity, slot = r.slot, isNew = r.isNew, bonus = r.bonus,
 		merged = r.merged, sold = r.sold, pityUsed = pityUsed, points = points, parts = total, plan = plan, -- plan: the void throw shows these parts
+		showcaseUid = showcaseCar and showcaseCar.uid, showcaseSlot = showcaseCar and showcaseCar.parkedSlot,
+		showcaseIncome = showcaseCar and CarConfig.CarIncome(showcaseCar),
 		animTime = animTime, speed = EconomyConfig.ThrowAnimTime / animTime,
 	})
-	S.Base.RefreshAll(player)
 	S.Data.Push(player)
 	S.Contracts.Progress(player, "throw", total)
 	S.Contracts.Progress(player, "catch", 1, { rarity })

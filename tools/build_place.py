@@ -32,7 +32,9 @@ for dp, _, fs in os.walk(src):
         node = doc
         for p in parts[:-1]:
             nxt = child(node, p)
-            if nxt is None: nxt = new_item(node, 'Folder', p)
+            if nxt is None:
+                # a missing top-level service (ReplicatedFirst: the loading screen) is created as that service
+                nxt = new_item(node, p if node is doc and p in ('ReplicatedFirst',) else 'Folder', p)
             node = nxt
         it = child(node, leaf)
         if it is None:

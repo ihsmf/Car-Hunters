@@ -302,6 +302,12 @@ local function background()
 	end
 end
 
+function CarPreload.UseStartupCache(models)
+	for id in pairs(models) do
+		if CarConfig.ById[id] then loaded[id] = true end
+	end
+end
+
 function CarPreload.Start()
 	if started then
 		return

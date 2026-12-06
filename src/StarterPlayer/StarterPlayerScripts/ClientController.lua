@@ -110,12 +110,17 @@ local actions = {
 
 UI.Init(Store, actions)
 CineFx.Init(UI.Gui())
+Net.Get("StateUpdate").OnClientEvent:Connect(function(state) Store.Set(state) end)
+Net.Get("MoneySync").OnClientEvent:Connect(function(m, inc, val) Store.SetMoney(m, inc, val) end)
+IntroFx.Start(UI, CineFx)
+Tutorial.Start(UI, CineFx, Guidance)
+JoinFlow.Start(UI, CineFx, IntroFx, Tutorial)
 TrapFx.SetSfx(UI.Sfx)
 TrapFx.SetReveal(UI.ShowReveal, UI.HideReveal)
 TrapFx.SetCinematic(UI.SetCinematic)
 require(Client:WaitForChild("Perf")).Start() -- adaptive quality (HIGH/MED/LOW) + exhaust LOD
 WorldFx.Start(Store)
-TrafficRenderer.Start()
+task.defer(TrafficRenderer.Start)
 Guidance.Start()
 SpeedLanes.Start(function()
 	return Store.State and Store.State.walkSpeed or MapConfig.WalkSpeed
@@ -124,30 +129,24 @@ UIExtra.Init(UI)
 ZoneFx.Start()
 BossFx.Start(UI, CineFx)
 Checkpoint.Start(UI, CineFx)
-Tutorial.Start(UI, CineFx, Guidance)
 Rewards.Start(UI)
-Settings.Start(UI)
+local cameraRow = Settings.Start(UI)
 OwnerTools.Start(UI, Tutorial) -- owner only: HIDE ALL UI (eye button / H), tutorial reset on a sandbox swap
 Trade.Start(UI)
 Backpack.Start(UI)
-IntroFx.Start(UI, CineFx)
-JoinFlow.Start(UI, CineFx, IntroFx, Tutorial)
-PhotoMode.Start(UI, CineFx)
+PhotoMode.Start(UI, CineFx, cameraRow)
 ClientFx.Init(UI)
 Markers.Start(UI.Kit(), UIExtra)
 GaragePrompts.Start(UI.Kit(), CineFx)
 GearFx.Start() -- auras + countdown tags on cars with a running gear
 TrapVisuals.Start(UI, Store, CineFx)
 UI.Refresh()
-CarPreload.Start() -- background: car meshes + templates (owned and likely cars first), so reveals never pop in
 
 Net.Get("HotDrop").OnClientEvent:Connect(function(info) UIExtra.OnHotDrop(info) end)
 Net.Get("PickupFx").OnClientEvent:Connect(function(info) ClientFx.Pickup(info) end)
 Net.Get("BankFx").OnClientEvent:Connect(function(info) ClientFx.Bank(info) end)
 Net.Get("DonateFx").OnClientEvent:Connect(function(buyer, key) ClientFx.Donate(buyer, key) end)
 
-Net.Get("StateUpdate").OnClientEvent:Connect(function(state) Store.Set(state) end)
-Net.Get("MoneySync").OnClientEvent:Connect(function(m, inc, val) Store.SetMoney(m, inc, val) end)
 Net.Get("Notify").OnClientEvent:Connect(function(payload)
 	if payload and (payload.key == "lost" or payload.key == "picked" or payload.key == "banked2" or payload.key == "banked") then
 		return -- shown by the WRECKED screen

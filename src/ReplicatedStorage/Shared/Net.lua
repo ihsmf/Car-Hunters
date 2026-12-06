@@ -5,6 +5,7 @@ local Net = {}
 
 Net.Names = {
 	"StateUpdate",
+	"RequestInitialState",
 	"MoneySync",
 	"Notify",
 	"Throw",

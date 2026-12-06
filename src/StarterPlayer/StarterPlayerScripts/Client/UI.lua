@@ -1,11 +1,11 @@
 -- CAR HUNTERS UI (design: Figma "CAR HUNTERS — Game UI"). Toy buttons, cartoon fonts, no purple.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local StarterGui = game:GetService("StarterGui")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local ContentProvider = game:GetService("ContentProvider")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Strings = require(Shared:WaitForChild("Strings"))
@@ -15,9 +15,9 @@ local PartConfig = require(Shared:WaitForChild("PartConfig"))
 local Icons = require(Shared:WaitForChild("Icons"))
 local CarConfig = require(Shared:WaitForChild("CarConfig"))
 local EconomyConfig = require(Shared:WaitForChild("EconomyConfig"))
-local TrapConfig = require(Shared:WaitForChild("TrapConfig"))
 local VehicleFactory = require(Shared:WaitForChild("VehicleFactory"))
 local RevealFx = require(script.Parent:WaitForChild("RevealFx"))
+local CineFx = require(script.Parent:WaitForChild("CineFx"))
 
 local T = Strings.T
 local C = Color3.fromRGB
@@ -45,8 +45,8 @@ local ZONE_COLOR = { city = P.green, highway = P.blue, industrial = P.red, neon 
 
 local UI = {}
 local store, actions
-local gui, root
-local overlay -- v10: pop-ups (reveal, dialogs, checkpoint, trade request, notifications) on one layer scaled like the HUD
+local gui, root, playLayer
+local overlay, sceneOverlay
 local hud, panels = {}, {}
 local state = { nearTrap = false, open = nil, sellArm = {} }
 local sounds = {}
@@ -504,450 +504,6 @@ local function carViewport(parent, def, props)
 	return vp, m
 end
 
----------------------------------------------------------------- v28 cartoon kit
--- docs/figma/v28_garage_mycars_desktop.png: navy-ink outlines, a hard dark slab under every shape (no blur), candy
--- gradient buttons with a gloss, white outlined labels with an ink drop shadow, 3D toy icons (IconIds toy_*).
--- Used by the GARAGE (+ car detail) and SETTINGS panels only: the older toy / htoy / card / panelShell keep their
--- look for every other panel. ZIndexBehavior is Sibling, so the small ZIndex values inside a widget only order its
--- own children.
-local TextService = game:GetService("TextService")
-local V = {
-	ink = C(22, 24, 74), shadow = C(11, 12, 46), money = C(125, 255, 79), hint = C(226, 232, 255), well = C(11, 14, 58), dim = C(8, 12, 46),
-}
--- candy styles: top colour, bottom colour, slab colour
-local CANDY = {
-	green = { C(140, 245, 94), C(34, 179, 58), C(17, 122, 43) },
-	blue = { C(116, 212, 255), C(31, 123, 255), C(20, 80, 184) },
-	orange = { C(255, 201, 85), C(255, 122, 26), C(185, 71, 10) },
-	red = { C(255, 128, 128), C(232, 40, 60), C(154, 18, 38) },
-	gold = { C(255, 242, 122), C(255, 179, 0), C(184, 116, 0) },
-	purple = { C(217, 155, 255), C(138, 60, 255), C(85, 32, 176) },
-	grey = { C(232, 236, 245), C(163, 172, 196), C(100, 108, 136) },
-	navy = { C(61, 71, 168), C(30, 36, 102), C(11, 12, 46) },
-	cyan = { C(120, 240, 244), C(22, 194, 200), C(10, 118, 128) },
-	pink = { C(255, 160, 222), C(255, 79, 160), C(170, 30, 104) },
-	off = { C(185, 193, 214), C(124, 134, 163), C(84, 91, 120) },
-	game = { C(59, 80, 200), C(34, 44, 134), C(17, 22, 82) },
-	owner = { C(138, 69, 214), C(74, 31, 138), C(40, 14, 84) },
-}
-local function inkStroke(o, th)
-	return new("UIStroke", { Color = V.ink, Thickness = th or 5, LineJoinMode = Enum.LineJoinMode.Round, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, o)
-end
-local function grad2(o, a, b, rot)
-	return new("UIGradient", { Color = typeof(a) == "ColorSequence" and a or ColorSequence.new(a, b), Rotation = rot or 90 }, o)
-end
--- white -> transparent gloss band (alpha a0 at the top, a1 at the bottom)
-local function gloss28(parent, pos, size, r, a0, a1)
-	local g = new("Frame", { Name = "Gloss", BackgroundColor3 = P.white, BorderSizePixel = 0, Position = pos, Size = size, ZIndex = 1 }, parent)
-	corner(g, r)
-	new("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(1 - a0, 1 - a1) }, g)
-	return g
-end
-
--- vlabel(parent, props) -> TextLabel, wrapper. White text, ink outline (~13 % of the size) and an ink copy a few px
--- lower (the drop shadow; follows Text / Visible). props: Text, TextSize, Font, Color, Size, Position, AnchorPoint,
--- LayoutOrder, ZIndex, Name, Auto (width follows the text, for list rows), AlignX, Wrapped, Truncate, RichText,
--- NoFit (no shrink-to-fit), Stroke (thickness, 0 = none), Drop (px, 0 = none).
-local function vlabel(parent, o)
-	local size = o.TextSize or 24
-	local font = o.Font or HEAD
-	local auto = o.Auto == true
-	local h = o.Size and o.Size.Y.Offset or (size + 8)
-	local wrap = new("Frame", { Name = o.Name or "Label", BackgroundTransparency = 1, BorderSizePixel = 0, Size = o.Size or UDim2.fromOffset(0, h), Position = o.Position or UDim2.new(),
-		AnchorPoint = o.AnchorPoint or Vector2.zero, LayoutOrder = o.LayoutOrder or 0, ZIndex = o.ZIndex or 1,
-		AutomaticSize = auto and Enum.AutomaticSize.X or Enum.AutomaticSize.None }, parent)
-	local st = o.Stroke or math.max(2.5, size * 0.13)
-	local drop = o.Drop or math.clamp(math.floor(size * 0.08 + 0.5), 2, 5)
-	local function mk(isDrop)
-		local l = new("TextLabel", { Name = isDrop and "Drop" or "Text", BackgroundTransparency = 1, Font = font, Text = o.Text or "", TextSize = size,
-			TextColor3 = isDrop and V.ink or (o.Color or P.white), RichText = o.RichText == true, TextWrapped = o.Wrapped == true,
-			TextXAlignment = o.AlignX or Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center,
-			TextTruncate = o.Truncate and Enum.TextTruncate.AtEnd or Enum.TextTruncate.None, Position = UDim2.fromOffset(0, isDrop and drop or 0),
-			Size = auto and UDim2.fromOffset(0, h) or UDim2.fromScale(1, 1), AutomaticSize = auto and Enum.AutomaticSize.X or Enum.AutomaticSize.None,
-			ZIndex = isDrop and 1 or 2 }, wrap)
-		if st > 0 then
-			new("UIStroke", { Color = V.ink, Thickness = st, LineJoinMode = Enum.LineJoinMode.Round, ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual }, l)
-		end
-		if font == HEAD then -- LuckiestGuy sits high in its line box
-			new("UIPadding", { PaddingTop = UDim.new(0, math.floor(size * 0.12)) }, l)
-		end
-		if not auto and o.NoFit ~= true then
-			l.TextScaled = true
-			new("UITextSizeConstraint", { MaxTextSize = size, MinTextSize = math.min(9, size) }, l)
-		end
-		return l
-	end
-	local sh = drop > 0 and mk(true) or nil
-	local l = mk(false)
-	if sh then
-		l:GetPropertyChangedSignal("Text"):Connect(function()
-			sh.Text = l.Text
-		end)
-	end
-	l:GetPropertyChangedSignal("Visible"):Connect(function()
-		wrap.Visible = l.Visible
-	end)
-	return l, wrap
-end
-
--- 3D toy icons (IconIds toy_*); without an uploaded id the older flat ui_* icon, else an outlined glyph
-local TOY_ID = {
-	up = "toy_upgrade", store = "toy_store_box", sell = "toy_sell", park = "toy_park", gear = "toy_gear", wand = "toy_wand", plus = "toy_plus",
-	star = "toy_star_full", star_half = "toy_star_half", star_empty = "toy_star_empty", close = "toy_close", coin = "toy_coin", cash = "toy_cash_rate",
-	bag = "toy_money_bag", garage = "toy_garage", car = "toy_car_toy", slot = "toy_slot", settings = "toy_settings", shield = "toy_shield",
-	sprout = "toy_sprout", eye = "toy_eye", lock = "toy_lock", crown = "toy_crown", trophy = "toy_trophy", sparkle = "toy_sparkle",
-}
-local TOY_UI = { up = "ui_up", store = "ui_store", sell = "ui_sell", bag = "ui_sell", park = "ui_park", gear = "ui_gear", wand = "ui_wand", plus = "ui_plus",
-	star = "ui_star", star_half = "ui_star_half", star_empty = "ui_star_empty", close = "ui_close", coin = "coin", garage = "garage", settings = "settings" }
-local TOY_GLYPH = { up = "⬆", store = "📦", sell = "$", bag = "$", coin = "$", cash = "$", park = "P", slot = "P", gear = "⚙", wand = "✨", plus = "+", star = "★",
-	star_half = "★", star_empty = "☆", close = "X", garage = "🏠", car = "🚗", settings = "⚙", shield = "🛡", sprout = "🌱", eye = "👁", lock = "🔒",
-	crown = "👑", trophy = "🏆", sparkle = "✦", music = "♪" }
-local TOY_GLYPH_COLOR = { star = P.yellow, star_half = P.yellow, coin = P.yellow, sparkle = P.yellow, sell = C(125, 255, 79), bag = C(125, 255, 79), park = P.blue }
--- toyIcon(parent, name, size, props) -> ImageLabel, set(name)
-local function toyIcon(parent, name, size, props)
-	local img = new("ImageLabel", { Name = "Icon", BackgroundTransparency = 1, Size = UDim2.fromOffset(size, size), ScaleType = Enum.ScaleType.Fit, Image = "" }, parent)
-	for k, v in pairs(props or {}) do
-		img[k] = v
-	end
-	local glyph = new("TextLabel", { Name = "Glyph", BackgroundTransparency = 1, Font = HEAD, Text = "", TextScaled = true, TextColor3 = P.white, Size = UDim2.fromScale(1, 1),
-		Visible = false }, img)
-	new("UIStroke", { Color = V.ink, Thickness = math.max(2, math.floor(size * 0.07)), ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual }, glyph)
-	local function set(n)
-		local id = Icons.Get(TOY_ID[n] or n) or (TOY_UI[n] and Icons.Get(TOY_UI[n])) or nil
-		img.Image = id or ""
-		glyph.Visible = id == nil
-		glyph.Text = TOY_GLYPH[n] or "?"
-		glyph.TextColor3 = TOY_GLYPH_COLOR[n] or P.white
-	end
-	set(name)
-	return img, set
-end
-
--- five toy stars for a level 0..10 (star i full at level >= 2i, half at 2i - 1)
-local function starRow28(parent, size, gap, props)
-	local f = new("Frame", { Name = "Stars", BackgroundTransparency = 1, Size = UDim2.fromOffset(size * 5 + gap * 4, size) }, parent)
-	for k, v in pairs(props or {}) do
-		f[k] = v
-	end
-	list(f, Enum.FillDirection.Horizontal, gap, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
-	local sets = {}
-	for i = 1, 5 do
-		local _, set = toyIcon(f, "star_empty", size, { LayoutOrder = i })
-		sets[i] = set
-	end
-	return f, function(level)
-		for i = 1, 5 do
-			sets[i](level >= 2 * i and "star" or (level == 2 * i - 1 and "star_half" or "star_empty"))
-		end
-	end
-end
-
--- stars on an ink pill -> frame, setLevel
-local function starsPill(parent, size, props)
-	local pad = math.max(4, math.floor(size * 0.3))
-	local f = new("Frame", { Name = "StarsPill", BackgroundColor3 = V.ink, BackgroundTransparency = 0.2, BorderSizePixel = 0, Size = UDim2.fromOffset(size * 5 + 8 + pad * 2, size + pad) }, parent)
-	for k, v in pairs(props or {}) do
-		f[k] = v
-	end
-	corner(f, 999)
-	local _, set = starRow28(f, size, 2, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5) })
-	return f, set
-end
-
--- shrinks a list row (UIScale) so its content never runs past the row's width
-local function fitRow(row, layout, minScale)
-	local rs = new("UIScale", { Scale = 1 }, row)
-	local function fit()
-		local avail = row.AbsoluteSize.X
-		local natural = layout.AbsoluteContentSize.X
-		local want = (avail > 0 and natural > 0) and math.clamp(avail / natural, minScale or 0.5, 1) or 1
-		if math.abs(want - rs.Scale) > 0.01 then
-			rs.Scale = want
-		end
-	end
-	layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(fit)
-	row:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
-	return rs
-end
-
--- red count badge (white rim + ink ring) -> frame, label
-local function countBadge(parent, size, props)
-	local ring = new("Frame", { Name = "Count", BackgroundColor3 = V.ink, BorderSizePixel = 0, Size = UDim2.fromOffset(size + 6, size + 6) }, parent)
-	for k, v in pairs(props or {}) do
-		ring[k] = v
-	end
-	corner(ring, 999)
-	local dot = new("Frame", { BackgroundColor3 = P.white, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(size - 6, size - 6) }, ring)
-	corner(dot, 999)
-	grad2(dot, C(255, 107, 107), C(224, 24, 46))
-	new("UIStroke", { Color = P.white, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, dot)
-	local l = vlabel(dot, { Text = "", TextSize = math.floor(size * 0.55), Size = UDim2.fromScale(1, 1), AlignX = Enum.TextXAlignment.Center, Drop = 0, Stroke = 2 })
-	return ring, l
-end
-
--- 2-row checker strip in ink 22 % (cols cells per row, half of them filled)
-local function checker28(parent, w, h, cols, props)
-	local f = new("Frame", { Name = "Checker", BackgroundTransparency = 1, Size = UDim2.fromOffset(w, h) }, parent)
-	for k, v in pairs(props or {}) do
-		f[k] = v
-	end
-	local cw, rh = w / cols, math.floor(h / 2)
-	for row = 0, 1 do
-		for col = row, cols - 1, 2 do
-			new("Frame", { BackgroundColor3 = V.ink, BackgroundTransparency = 0.78, BorderSizePixel = 0, Position = UDim2.fromOffset(math.floor(col * cw), row * rh),
-				Size = UDim2.fromOffset(math.ceil(cw), rh) }, f)
-		end
-	end
-	return f
-end
-
--- candy(parent, props) -> api. Candy button: top->bottom gradient, 5 px ink outline, gloss on the top 42 %, a slab
--- in the darker colour under it; a row inside (toy icon, outlined label, ink price chip). props: Size (the face;
--- the holder is Depth px taller), Position, AnchorPoint, LayoutOrder, ZIndex, Name, Style (CANDY key), Icon,
--- IconSize, Text, TextSize, ChipSize, Chip, Badge (count badge size), Round, Vertical, Gap, Depth, OnClick.
--- api: holder, face, label, SetColor(style), SetText(label|nil, chip|nil), SetIcon(name), SetBadge(text|nil).
-local function candy(parent, o)
-	local style = CANDY[o.Style] and o.Style or "blue"
-	local w, h = o.Size.X.Offset, o.Size.Y.Offset
-	local depth = o.Depth or (h >= 60 and 8 or 6)
-	local r = o.Round and math.floor(h / 2) or math.min(math.floor(h / 2), o.Radius or 22)
-	local holder = new("Frame", { Name = o.Name or "Candy", BackgroundTransparency = 1, Size = UDim2.fromOffset(w, h + depth), Position = o.Position or UDim2.new(),
-		AnchorPoint = o.AnchorPoint or Vector2.zero, LayoutOrder = o.LayoutOrder or 0, ZIndex = o.ZIndex or 1 }, parent)
-	local press = new("UIScale", {}, holder)
-	local slab = new("Frame", { Name = "Slab", BackgroundColor3 = CANDY[style][3], BorderSizePixel = 0, Position = UDim2.fromOffset(0, depth), Size = UDim2.fromOffset(w, h), ZIndex = 1 }, holder)
-	corner(slab, r)
-	inkStroke(slab, 5)
-	local face = new("TextButton", { Name = "Face", Text = "", AutoButtonColor = false, BackgroundColor3 = P.white, BorderSizePixel = 0, Size = UDim2.fromOffset(w, h), ZIndex = 2 }, holder)
-	corner(face, r)
-	inkStroke(face, 5)
-	local grad = grad2(face, CANDY[style][1], CANDY[style][2])
-	local gi = math.max(5, math.floor(r * 0.45))
-	gloss28(face, UDim2.fromOffset(gi, 3), UDim2.new(1, -2 * gi, 0.42, -3), math.max(4, math.floor(r * 0.6)), 0.8, 0.1)
-	local row = new("Frame", { Name = "Row", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.new(1, -math.min(18, math.floor(h * 0.3)), 1, 0), ZIndex = 2 }, face)
-	local layout = list(row, o.Vertical and Enum.FillDirection.Vertical or Enum.FillDirection.Horizontal, o.Gap or math.floor(h * (o.Vertical and 0.02 or 0.12)),
-		Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center)
-	fitRow(row, layout)
-	local ts = o.TextSize or math.floor(h * 0.4)
-	local icon, setIcon
-	if o.Icon then
-		icon, setIcon = toyIcon(row, o.Icon, o.IconSize or math.floor(h * 0.62), { LayoutOrder = 1 })
-	end
-	local lbl = vlabel(row, { Auto = true, Text = o.Text or "", TextSize = ts, Size = UDim2.fromOffset(0, ts + 8), LayoutOrder = 2 })
-	lbl.Visible = lbl.Text ~= ""
-	-- price chip: ink 88 %, fully rounded, 75 % of the label size
-	local cs = o.ChipSize or math.floor(ts * 0.75)
-	local chipF = new("Frame", { Name = "Chip", BackgroundColor3 = V.ink, BackgroundTransparency = 0.12, BorderSizePixel = 0, AutomaticSize = Enum.AutomaticSize.X,
-		Size = UDim2.fromOffset(0, cs + 12), LayoutOrder = 3, Visible = false }, row)
-	corner(chipF, 999)
-	new("UIPadding", { PaddingLeft = UDim.new(0, 9), PaddingRight = UDim.new(0, 9) }, chipF)
-	local chipL = vlabel(chipF, { Auto = true, Text = "", TextSize = cs, Size = UDim2.fromOffset(0, cs + 12), Drop = 0, Stroke = 0 })
-	local api = { holder = holder, face = face, label = lbl, text = lbl, row = row, icon = icon, enabled = true, style = style, slab = slab, grad = grad }
-	function api.SetColor(s)
-		if CANDY[s] and s ~= api.style then
-			api.style = s
-			grad.Color = ColorSequence.new(CANDY[s][1], CANDY[s][2])
-			slab.BackgroundColor3 = CANDY[s][3]
-		end
-	end
-	function api.SetText(label, chipText)
-		if label then
-			lbl.Text = label
-			lbl.Visible = label ~= ""
-		end
-		chipF.Visible = chipText ~= nil
-		chipL.Text = chipText or ""
-	end
-	function api.SetIcon(n)
-		if setIcon then
-			setIcon(n)
-		end
-	end
-	local badgeL
-	if o.Badge then
-		api.badge, badgeL = countBadge(holder, o.Badge, { Position = UDim2.new(1, -math.floor(o.Badge * 0.74), 0, -math.floor(o.Badge * 0.37)), ZIndex = 5, Visible = false })
-	end
-	function api.SetBadge(t)
-		if api.badge then
-			api.badge.Visible = t ~= nil
-			badgeL.Text = t or ""
-		end
-	end
-	if o.Chip then
-		api.SetText(nil, o.Chip)
-	end
-	local function up()
-		face.Position = UDim2.new()
-		if press.Scale < 1 then
-			tween(press, 0.16, { Scale = 1 }, Enum.EasingStyle.Back)
-		end
-	end
-	face.MouseButton1Down:Connect(function()
-		face.Position = UDim2.fromOffset(0, depth - 2)
-		press.Scale = 0.95
-	end)
-	face.MouseButton1Up:Connect(up)
-	face.MouseLeave:Connect(up)
-	face.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-			up()
-		end
-	end)
-	face.Activated:Connect(function()
-		up()
-		if o.OnClick and api.enabled then
-			UI.Sfx("click")
-			o.OnClick()
-		end
-	end)
-	return api
-end
-
--- 12 soft diagonal white stripes (8 %): 3 full-size frames with a stepped UIGradient each (no rotated frames to clip)
-local function stripes28(parent, r)
-	local i = 0
-	for _ = 1, 3 do
-		local kp = { NumberSequenceKeypoint.new(0, 1) }
-		for _ = 1, 4 do
-			local a = 0.03 + i * 0.08
-			table.insert(kp, NumberSequenceKeypoint.new(a, 1))
-			table.insert(kp, NumberSequenceKeypoint.new(a + 0.004, 0.92))
-			table.insert(kp, NumberSequenceKeypoint.new(a + 0.03, 0.92))
-			table.insert(kp, NumberSequenceKeypoint.new(a + 0.034, 1))
-			i = i + 1
-		end
-		table.insert(kp, NumberSequenceKeypoint.new(1, 1))
-		local f = new("Frame", { Name = "Stripes", BackgroundColor3 = P.white, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 1 }, parent)
-		corner(f, r)
-		new("UIGradient", { Rotation = 45, Transparency = NumberSequence.new(kp) }, f)
-	end
-end
-
--- the title ribbon: gold body (tilted -2 deg) on a slab, notched orange tails behind, checker strip, gloss, toy icon,
--- sparkles at the corners -> { holder, title }
-local function ribbon28(parent, title, iconName, fs, maxW)
-	local h = fs + 30
-	local function measure(size)
-		local tw = TextService:GetTextSize(title, size, HEAD, Vector2.new(4000, 400)).X
-		local isz = iconName and math.floor(size * 1.3) or 0
-		return tw + (iconName and isz + 12 or 0) + 2 * math.floor(h * 0.42), isz
-	end
-	local bw, isz = measure(fs)
-	while maxW and bw > maxW and fs > 16 do
-		fs = fs - 2
-		bw, isz = measure(fs)
-	end
-	local holder = new("Frame", { Name = "Ribbon", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(bw, h), Rotation = -2, ZIndex = 10 }, parent)
-	-- swallow-tail flags: two halves per side splay apart at the outer end (the notch)
-	local tw, th = math.floor(h * 1.05), math.floor(h * 0.4)
-	for side = -1, 1, 2 do
-		for half = -1, 1, 2 do
-			local t = new("Frame", { Name = "Tail", BackgroundColor3 = C(217, 88, 26), BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5),
-				Position = UDim2.new(side < 0 and 0 or 1, side * math.floor(tw * 0.42), 0, math.floor(h * 0.62) + half * math.floor(th * 0.42)), Size = UDim2.fromOffset(tw, th),
-				Rotation = -side * half * 9, ZIndex = 1 }, holder)
-			corner(t, 6)
-			inkStroke(t, 6)
-		end
-	end
-	local r = math.floor(h * 0.3)
-	local slab = new("Frame", { Name = "Slab", BackgroundColor3 = C(196, 92, 14), BorderSizePixel = 0, Position = UDim2.fromOffset(0, 7), Size = UDim2.fromScale(1, 1), ZIndex = 2 }, holder)
-	corner(slab, r)
-	inkStroke(slab, 7)
-	local body = new("Frame", { Name = "Body", BackgroundColor3 = P.white, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 3 }, holder)
-	corner(body, r)
-	inkStroke(body, 7)
-	grad2(body, C(255, 230, 92), C(255, 154, 31))
-	local cell = math.max(4, math.floor(h / 16))
-	checker28(body, bw - 2 * r, cell * 2, 16, { Position = UDim2.new(0, r, 1, -(cell * 2 + 5)), ZIndex = 1 })
-	gloss28(body, UDim2.fromOffset(r, 4), UDim2.new(1, -2 * r, 0.36, 0), math.floor(r * 0.7), 0.85, 0.05)
-	local row = new("Frame", { Name = "Row", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, -4), ZIndex = 2 }, body)
-	list(row, Enum.FillDirection.Horizontal, 12, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center)
-	if iconName then
-		toyIcon(row, iconName, isz, { LayoutOrder = 1 })
-	end
-	local lbl = vlabel(row, { Auto = true, Text = title, TextSize = fs, Size = UDim2.fromOffset(0, fs + 10), LayoutOrder = 2, Drop = math.clamp(math.floor(fs * 0.09), 3, 5) })
-	for i, s in ipairs({ { 30, -16, -18 }, { 22, bw - 4, -14 }, { 16, bw + 6, h - 6 } }) do
-		local k = h / 80
-		toyIcon(holder, "sparkle", math.floor(s[1] * math.max(k, 0.7)), { Name = "Sparkle" .. i, Position = UDim2.fromOffset(s[2], s[3]), ZIndex = 6 })
-	end
-	return { holder = holder, title = lbl, h = h }
-end
-
--- shell28(host, props) -> body, holder, ribbon. The v28 pop-up: blue -> violet body (45 deg), 8 px ink outline, a
--- hard slab 12 px under it, 12 diagonal stripes, a top gloss band, the title ribbon over the top edge and a red
--- round close button overhanging the top-right corner. props: W, H, Title, Icon, TitleSize, Compact, OnClose, ZIndex.
-local function shell28(host, o)
-	local W, H, ph = o.W, o.H, o.Compact
-	local r = ph and 34 or 40
-	local th = ph and 7 or 8
-	local holder = new("Frame", { Name = "Shell", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(W, H), ZIndex = o.ZIndex or 21 }, host)
-	local slab = new("Frame", { Name = "Slab", BackgroundColor3 = V.shadow, BorderSizePixel = 0, Position = UDim2.fromOffset(0, 12), Size = UDim2.fromScale(1, 1), ZIndex = 1 }, holder)
-	corner(slab, r)
-	inkStroke(slab, th)
-	local body = new("TextButton", { Name = "Card", Text = "", AutoButtonColor = false, BackgroundColor3 = P.white, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 2 }, holder)
-	corner(body, r)
-	inkStroke(body, th)
-	grad2(body, C(91, 140, 255), C(123, 63, 242), 45)
-	stripes28(body, r)
-	gloss28(body, UDim2.fromOffset(16, 10), UDim2.new(1, -32, 0, math.min(90, math.floor(H * 0.14))), r - 10, 0.4, 0)
-	local rib = ribbon28(body, o.Title, o.Icon, o.TitleSize or (ph and 34 or 50), W - (ph and 130 or 240))
-	rib.holder.Position = UDim2.new(0.5, 0, 0, ph and 0 or -2)
-	local cs = ph and 60 or 76
-	candy(body, { Name = "Close", Style = "red", Round = true, Text = "X", TextSize = math.floor(cs * 0.5), Size = UDim2.fromOffset(cs, cs), Depth = 6,
-		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, ph and -14 or -18, 0, ph and 10 or 14), ZIndex = 11, OnClick = o.OnClose })
-	return body, holder, rib
-end
-
--- pop-in: 0.85 -> 1.05 -> 1 (Back) and the ribbon drops in from above
-local function popIn28(sc, rib, rest)
-	sc.Scale = 0.85
-	local a = tween(sc, 0.12, { Scale = 1.05 })
-	a.Completed:Connect(function(state0)
-		if state0 == Enum.PlaybackState.Completed then
-			tween(sc, 0.2, { Scale = 1 }, Enum.EasingStyle.Back)
-		end
-	end)
-	if rib then
-		rib.holder.Position = rest - UDim2.fromOffset(0, 48)
-		tween(rib.holder, 0.45, { Position = rest }, Enum.EasingStyle.Back)
-	end
-end
-
--- panel28(name, title, icon, w, h, props) -> panels[name] (root, card, content, scale, fit, onOpen): a v28 panel on a
--- blue-tinted dim; props: Compact, Fit (UIScale on a wrapper), TitleSize
-local function panel28(name, title, iconName, w, h, o)
-	o = o or {}
-	local dim = new("TextButton", { Name = name, Text = "", AutoButtonColor = false, Size = UDim2.fromScale(1, 1), BackgroundColor3 = V.dim, BackgroundTransparency = 0.42,
-		Visible = false, ZIndex = 20 }, root)
-	dim.Activated:Connect(function()
-		UI.TogglePanel(nil)
-	end)
-	local host, fit = dim, nil
-	if o.Fit then
-		host = new("Frame", { Name = "Fit", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(w, h), ZIndex = 20 }, dim)
-		fit = new("UIScale", { Scale = o.Fit }, host)
-	end
-	local body, shell, rib = shell28(host, { W = w, H = h, Title = title, Icon = iconName, Compact = o.Compact, TitleSize = o.TitleSize, OnClose = function()
-		UI.TogglePanel(nil)
-	end })
-	local sc = new("UIScale", {}, shell)
-	local rest = rib.holder.Position
-	panels[name] = { root = dim, card = body, content = body, scale = sc, fit = fit, ribbon = rib, onOpen = function()
-		popIn28(sc, rib, rest)
-	end }
-	return panels[name]
-end
-
--- the scroll well: navy 45 %, ink outline, rounded
-local function well28(parent, pos, size)
-	local f = new("Frame", { Name = "Well", BackgroundColor3 = V.well, BackgroundTransparency = 0.55, BorderSizePixel = 0, Position = pos, Size = size, ZIndex = 3 }, parent)
-	corner(f, 28)
-	inkStroke(f, 5)
-	return f
-end
-
 ---------------------------------------------------------------- sound / toasts
 function UI.Sfx(name)
 	if name == "soft" then
@@ -987,8 +543,15 @@ local function noteY(i)
 end
 
 local function noteLayout()
-	for i, it in ipairs(notes.items) do
-		tween(it.f, 0.22, { Position = UDim2.new(0.5, 0, 0, noteY(i)) })
+	local i = 0
+	for _, it in ipairs(notes.items) do
+		local keepVisible = state.hudHidden and it.kind == "pickup"
+		it.f.Parent = keepVisible and playLayer or hud.toasts
+		if not state.hudHidden or keepVisible then
+			i += 1
+			local y = keepVisible and (16 + (i - 1) * (NOTE_H + NOTE_GAP)) or noteY(i)
+			tween(it.f, 0.22, { Position = UDim2.new(0.5, 0, 0, y) })
+		end
 	end
 end
 
@@ -1243,7 +806,7 @@ local function buildHud()
 	stroke(hud.newDot, P.white, 3)
 
 	-- THROW (only near own trap; the PLATFORM card sits above it, buildTrapCard)
-	hud.throw = toy(root, { Name = "Throw", Text = T("btn_throw"), Sub = "", Color = P.yellow, Size = UDim2.fromOffset(300, 104),
+	hud.throw = toy(playLayer, { Name = "Throw", Text = T("btn_throw"), Sub = "", Color = P.yellow, Size = UDim2.fromOffset(300, 104),
 		AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -24), OnClick = function()
 			-- v27: no menu - all banked parts go in at once (ClientController fades to black and fires the throw)
 			if store.BankedTotal() <= 0 then
@@ -1309,95 +872,61 @@ local function scroller(parent, pos, size)
 	return s
 end
 
--- v27 one-button THROW: every banked part goes in (rarest first, up to MaxBatch, like the server), one car comes out.
--- Returns the part count and their summed rarity points
-local function throwPoints()
-	local total, points = 0, 0
-	for i = #PartConfig.Order, 1, -1 do
-		local id = PartConfig.Order[i]
-		local n = math.min(store.Banked(id), EconomyConfig.MaxBatch - total)
-		if n > 0 then
-			total = total + n
-			points = points + n * PartConfig.Parts[id].points
-		end
-	end
-	return total, points
-end
-
--- PLATFORM card over the THROW button (same near-trap visibility): level + luck, UPGRADE, the odds of the next throw
--- with all banked parts and the pity countdown
+-- Banked parts available at the player's platform.
 local function buildTrapCard()
-	local body, holder = card(root, { Name = "TrapCard", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -140), Size = UDim2.fromOffset(400, 96),
-		Radius = 18, Accent = P.cyan, Visible = false })
+	local body, holder = card(playLayer, { Name = "TrapCard", AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -140), Size = UDim2.fromOffset(480, 112), Radius = 18, Visible = false,
+		Color = C(42, 46, 51), StrokeColor = C(21, 24, 28), ShadowColor = C(17, 19, 22) })
 	hud.trapCard = holder
-	hud.trapTitle = text(body, { Text = "", TextSize = 19, TextColor3 = P.ink, Outline = false, Position = UDim2.fromOffset(10, 6), Size = UDim2.fromOffset(250, 24) })
-	-- recessed track; one coloured share per rarity (resized on refresh, never rebuilt)
-	local track = inset(body, { Position = UDim2.fromOffset(10, 34), Size = UDim2.fromOffset(250, 14), Radius = 4 })
-	local bar = new("Frame", { Position = UDim2.fromOffset(2, 2), Size = UDim2.new(1, -4, 1, -4), BackgroundTransparency = 1, ClipsDescendants = true }, track)
-	list(bar, Enum.FillDirection.Horizontal, 0)
-	hud.trapOdds = {}
-	for i, r in ipairs(CarConfig.RarityOrder) do
-		hud.trapOdds[r] = new("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = rarityColor(r), BorderSizePixel = 0, LayoutOrder = i, Visible = false }, bar)
+	text(body, { Text = "Parts You Have:", TextSize = 28, Outline = 2.5, Position = UDim2.fromOffset(0, 5),
+		Size = UDim2.new(1, 0, 0, 32), TextXAlignment = Enum.TextXAlignment.Center })
+	local grid = new("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(8, 40),
+		Size = UDim2.new(1, -16, 1, -46) }, body)
+	local cellHeight = 64
+	new("UIGridLayout", { CellSize = UDim2.fromOffset(54, cellHeight), CellPadding = UDim2.fromOffset(4, 4),
+		FillDirectionMaxCells = 8, HorizontalAlignment = Enum.HorizontalAlignment.Center,
+		SortOrder = Enum.SortOrder.LayoutOrder }, grid)
+	hud.trapParts = {}
+	for i, id in ipairs(PartConfig.Order) do
+		local cell = new("Frame", { Name = id, BackgroundTransparency = 1, LayoutOrder = i, Visible = false }, grid)
+		local well = new("Frame", { BackgroundColor3 = C(88, 94, 100), BorderSizePixel = 0,
+			Position = UDim2.fromOffset(3, 0), Size = UDim2.fromOffset(48, 44) }, cell)
+		corner(well, 8)
+		new("ImageLabel", { BackgroundTransparency = 1, Image = Icons.Get(id) or "", ScaleType = Enum.ScaleType.Fit,
+			Position = UDim2.fromOffset(2, 2), Size = UDim2.new(1, -4, 1, -4) }, well)
+		local count = text(cell, { Text = "", Font = HEAD, TextScaled = true, Outline = 2,
+			Position = UDim2.fromOffset(1, 44), Size = UDim2.new(1, -2, 0, 20), TextXAlignment = Enum.TextXAlignment.Center })
+		new("UITextSizeConstraint", { MaxTextSize = 20 }, count)
+		hud.trapParts[id] = { cell = cell, count = count }
 	end
-	hud.trapChances = text(body, { Text = "", Font = BODY, TextSize = 13, TextColor3 = P.ink, RichText = true, Position = UDim2.fromOffset(10, 50), Size = UDim2.fromOffset(250, 18) })
-	-- up to 4 rarities on one line: shrink to fit the 250 px column instead of overflowing
-	hud.trapChances.TextScaled = true
-	new("UITextSizeConstraint", { MaxTextSize = 13, MinTextSize = 8 }, hud.trapChances)
-	hud.trapPity = text(body, { Text = "", Font = BODY, TextSize = 13, TextColor3 = P.orange, Position = UDim2.fromOffset(10, 68), Size = UDim2.fromOffset(250, 18) })
-	hud.trapUpgradeBtn = toy(body, { Name = "Upgrade", Text = "UPGRADE", Sub = "", SubSize = 15, TextSize = 19, Color = P.green, Size = UDim2.fromOffset(118, 76),
-		Position = UDim2.fromOffset(266, 6), Depth = 5, Radius = 14,
-		OnClick = function()
-			local st = store.State
-			local cost = TrapConfig.NextCost(st and st.trapLevel or 1)
-			if not cost then
-				UI.Toast(T("n_maxLevel"), "warn")
-			elseif store.Money < cost then
-				UI.Toast(T("n_noMoney"), "error")
-			elseif actions.UpgradeTrap then
-				actions.UpgradeTrap()
-			end
-		end }) -- (the tutorial pulses it)
+	hud.trapEmpty = text(body, { Text = "X0", Font = HEAD, TextSize = 22, Outline = 2, Position = grid.Position,
+		Size = UDim2.new(1, -16, 0, cellHeight), TextXAlignment = Enum.TextXAlignment.Center })
 end
 
--- the THROW button label + the PLATFORM card (also on money ticks: UPGRADE turns green the moment you can pay)
 local function refreshThrowHud()
-	local st = store.State
-	if not st then
-		return
-	end
-	local ready, points = throwPoints()
+	local atPlatform = state.nearTrap and state.open == nil and not state.cine
+	hud.throw.holder.Visible = atPlatform
+	local total = store.BankedTotal()
+	local ready = math.min(total, EconomyConfig.MaxBatch)
 	hud.throw.SetText(T("btn_throw"), ready > 0 and string.format("%d parts ready", ready) or T("throw_none"))
-	hud.throw.SetColor(ready > 0 and P.yellow or P.grey)
-	local show = state.nearTrap and state.open == nil
-	hud.trapCard.Visible = show
-	if not show then
+	hud.throw.sub.Visible = not state.hudHidden
+	hud.throw.SetColor(total > 0 and P.yellow or P.grey)
+	hud.trapCard.Visible = atPlatform
+	if not atPlatform then
 		return
 	end
-	local lvl = TrapConfig.Clamp(st.trapLevel or 1)
-	local cost = TrapConfig.NextCost(lvl)
-	hud.trapTitle.Text = string.format("PLATFORM Lv %d  ·  LUCK x%.2f", lvl, TrapConfig.LuckMult(lvl))
-	if cost then
-		hud.trapUpgradeBtn.SetText("UPGRADE", "$" .. Util.FormatNumber(cost))
-		hud.trapUpgradeBtn.SetColor(store.Money >= cost and P.green or P.grey)
-	else
-		hud.trapUpgradeBtn.SetText("MAX", "Lv " .. lvl)
-		hud.trapUpgradeBtn.SetColor(P.yellow)
-	end
-	-- the odds of one car from all banked parts, every luck source (st.luckMult) applied
-	local chances = CarConfig.ApplyLuck(CarConfig.ChancesForPoints(math.max(points, 1)), tonumber(st.luckMult) or 1)
-	local line = {}
-	for _, r in ipairs(CarConfig.RarityOrder) do
-		local share = ready > 0 and (chances[r] or 0) / 100 or 0
-		hud.trapOdds[r].Visible = share > 0
-		hud.trapOdds[r].Size = UDim2.new(math.max(share, 0.012), 0, 1, 0)
-		if ready > 0 and (chances[r] or 0) > 0 and CarConfig.Rarities[r].index >= 3 then
-			table.insert(line, string.format('<font color="#%s">%s %s%%</font>', lift(rarityColor(r), -0.3):ToHex(), T("rarity_" .. r),
-				chances[r] >= 10 and string.format("%.0f", chances[r]) or string.format("%.1f", chances[r])))
+	local kinds = 0
+	for _, id in ipairs(PartConfig.Order) do
+		local n = store.Banked(id)
+		local entry = hud.trapParts[id]
+		entry.cell.Visible = n > 0
+		if n > 0 then
+			kinds += 1
+			entry.count.Text = "X" .. n
 		end
 	end
-	hud.trapChances.Text = ready > 0 and (#line > 0 and table.concat(line, "  ") or "Common / Uncommon only - bring rarer parts") or "Bank parts to see your odds"
-	local left = EconomyConfig.PityThreshold - (st.pity or 0)
-	hud.trapPity.Text = left <= 1 and T("throw_pity_now") or T("throw_pity", left)
+	hud.trapEmpty.Visible = kinds == 0
+	hud.trapCard.Size = UDim2.fromOffset(480, 116 + (math.max(1, math.ceil(kinds / 8)) - 1) * 68)
 end
 
 -- TELEPORT (also unlocks districts)
@@ -1516,7 +1045,7 @@ end
 -- The cards are rebuilt only when the car data changes (or the tab / layout does); money ticks only recolour the
 -- buttons and update prices and income figures (garageMoney).
 state.garageTab = "parked"
-local G = { cards = {}, rays = {} } -- the current garage widgets (rebuilt with the panel when the layout changes)
+local G = { cards = {} } -- the current garage widgets (rebuilt with the panel when the layout changes)
 local GARAGE_VIEWPORTS = 24 -- only the first cards get a 3D preview
 
 local function isCompact()
@@ -1642,83 +1171,6 @@ local function previewBox(parent, def, w, h, o)
 	return f
 end
 
--- v28 rarity looks: card gradient, showcase fill (centre -> edge), white ray strength, rarity pill; spin = the rays
--- turn (Epic+), sparkle = toy sparkles in the showcase
-local RARITY28 = {
-	Common = { card = { C(227, 232, 242), C(152, 163, 189) }, show = { P.white, C(185, 195, 217) }, rays = 0, pill = { C(195, 203, 221), C(124, 135, 163) } },
-	Uncommon = { card = { C(155, 245, 138), C(34, 168, 71) }, show = { C(240, 255, 232), C(127, 224, 143) }, rays = 0.25, pill = { C(140, 240, 122), C(30, 154, 62) } },
-	Rare = { card = { C(134, 214, 255), C(42, 95, 239) }, show = { C(234, 248, 255), C(126, 195, 255) }, rays = 0.3, pill = { C(125, 211, 255), C(30, 98, 255) } },
-	Epic = { card = { C(255, 139, 234), C(138, 43, 226) }, show = { C(255, 240, 253), C(231, 156, 255) }, rays = 0.4, pill = { C(255, 123, 234), C(155, 48, 240) }, spin = true },
-	Legendary = { card = { C(255, 234, 97), C(255, 143, 0) }, show = { C(255, 253, 232), C(255, 200, 58) }, rays = 0.65, pill = { C(255, 225, 77), C(255, 138, 0) },
-		spin = true, sparkle = true },
-	Mythic = { card = PRISM, show = { P.white, C(201, 168, 255) }, rays = 0.6, pill = PRISM, spin = true, sparkle = true },
-}
-local function rar28(r)
-	return RARITY28[r] or RARITY28.Common
-end
-local function seq28(c)
-	return typeof(c) == "ColorSequence" and c or ColorSequence.new(c[1], c[2])
-end
--- the slab under a fill: its last colour, darker
-local function slabOf(c)
-	local last = typeof(c) == "ColorSequence" and c.Keypoints[#c.Keypoints].Value or c[2]
-	return lift(last, -0.42)
-end
-
--- showcase(parent, def, w, h, props) -> frame. The car stage: rarity fill (a soft radial look from two crossed
--- ellipses), white sunburst rays behind the car (props.Rays: the list the shared spin loop turns, Epic+ only), the
--- 3D car at 88 % (props.Viewport, else the toy car), sparkles (Legendary / Mythic), the rarity pill top-left.
--- props: Position, AnchorPoint, Radius, Stroke, PillH, PillSize, Viewport, Rays
-local function showcase(parent, def, w, h, o)
-	local rd = rar28(def.rarity)
-	local f = new("Frame", { Name = "Showcase", Position = o.Position or UDim2.new(), AnchorPoint = o.AnchorPoint or Vector2.zero, Size = UDim2.fromOffset(w, h),
-		BackgroundColor3 = rd.show[2], BorderSizePixel = 0, ZIndex = o.ZIndex or 3 }, parent)
-	corner(f, o.Radius or 20)
-	inkStroke(f, o.Stroke or 5)
-	local clip = new("Frame", { Name = "Clip", BackgroundTransparency = 1, Position = UDim2.fromOffset(5, 5), Size = UDim2.new(1, -10, 1, -10), ClipsDescendants = true, ZIndex = 1 }, f)
-	for i, g in ipairs({ { 1.15, 1.25, 0 }, { 0.95, 1.1, 90 } }) do
-		local e = new("Frame", { Name = "Glow" .. i, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.52), Size = UDim2.fromScale(g[1], g[2]),
-			BackgroundColor3 = rd.show[1], BorderSizePixel = 0, ZIndex = 1 }, clip)
-		corner(e, 999)
-		new("UIGradient", { Rotation = g[3], Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, i == 1 and 0.1 or 0.35),
-			NumberSequenceKeypoint.new(1, 1) }) }, e)
-	end
-	if rd.rays > 0 then
-		local s = math.floor(math.max(w, h) * 1.6)
-		local pivot = new("Frame", { Name = "Rays", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.52),
-			Size = UDim2.fromOffset(s, s), ZIndex = 2 }, clip)
-		local a = rd.rays
-		for i = 0, 5 do
-			local bar = new("Frame", { BackgroundColor3 = P.white, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-				Size = UDim2.new(1, 0, 0, math.floor(h * 0.17)), Rotation = i * 30, ZIndex = 1 }, pivot)
-			new("UIGradient", { Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1 - a * 0.4), NumberSequenceKeypoint.new(0.3, 1 - a),
-				NumberSequenceKeypoint.new(0.5, 1 - a * 0.5), NumberSequenceKeypoint.new(0.7, 1 - a), NumberSequenceKeypoint.new(1, 1 - a * 0.4) }) }, bar)
-		end
-		if rd.spin and o.Rays then
-			table.insert(o.Rays, pivot)
-		end
-	end
-	if o.Viewport then
-		carViewport(f, def, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.52), Size = UDim2.fromScale(0.88, 0.88), ZIndex = 3 })
-	else
-		local s = math.floor(math.min(w, h) * 0.62)
-		toyIcon(f, "car", s, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.52), ImageTransparency = 0.1, ZIndex = 3 })
-	end
-	if rd.sparkle then
-		toyIcon(f, "sparkle", math.floor(h * 0.17), { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -6, 0, 6), ZIndex = 4 })
-		toyIcon(f, "sparkle", math.floor(h * 0.11), { Position = UDim2.new(0, 8, 0.5, -4), ZIndex = 4 })
-	end
-	local ph = o.PillH or 22
-	local pill = new("Frame", { Name = "Rarity", Position = UDim2.fromOffset(6, 6), Size = UDim2.fromOffset(0, ph), AutomaticSize = Enum.AutomaticSize.X, BackgroundColor3 = P.white,
-		BorderSizePixel = 0, ZIndex = 5 }, f)
-	corner(pill, 999)
-	inkStroke(pill, 3)
-	new("UIGradient", { Color = seq28(rd.pill), Rotation = typeof(rd.pill) == "ColorSequence" and 0 or 90 }, pill)
-	new("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, pill)
-	vlabel(pill, { Auto = true, Text = string.upper(T("rarity_" .. def.rarity)), TextSize = o.PillSize or 13, Size = UDim2.fromOffset(0, ph), Drop = 0, Stroke = 2 })
-	return f
-end
-
 ---------------------------------------------------------------- detail pop-up
 -- one at a time, updated in place by refreshGarage / money ticks / the gear countdown. It sits under the gear chooser
 -- (ZIndex 70) and the confirm dialog (85), which open on top of it.
@@ -1728,34 +1180,6 @@ local function closeDetail()
 		local d = detail
 		detail = nil
 		d.dim:Destroy()
-	end
-end
-
--- the Epic+ sunburst spin: ONE Heartbeat connection for every card (and the detail pop-up), only while the garage
--- is open; it disconnects itself when the panel closes or nothing spins any more
-local raysConn
-local function raysStep()
-	local dr = detail and detail.rays
-	if state.open ~= "garage" or (#G.rays == 0 and not (dr and #dr > 0)) then
-		if raysConn then
-			raysConn:Disconnect()
-			raysConn = nil
-		end
-		return
-	end
-	local a = (os.clock() * 22) % 360
-	for _, pv in ipairs(G.rays) do
-		pv.Rotation = a
-	end
-	if dr then
-		for _, pv in ipairs(dr) do
-			pv.Rotation = a
-		end
-	end
-end
-local function raysLoop()
-	if not raysConn and state.open == "garage" then
-		raysConn = RunService.Heartbeat:Connect(raysStep)
 	end
 end
 
@@ -1784,27 +1208,27 @@ local function updateDetail(st)
 		d.gearVal.Text = (left or tag) .. (d.compact and "" or " LEFT")
 	end
 	if d.compact then
-		d.worthTile.Size = UDim2.fromOffset(tag and 159 or 326, 58 + 6)
+		d.worthTile.Size = UDim2.fromOffset(tag and 160 or 330, 69)
 	end
 	local ucost, ok = upgradeInfo(def, c)
 	if ucost then
 		d.nextLab.Text = "NEXT STAR:"
 		d.nextVal.Text = money(ucost)
 		d.nextVal.Visible = true
-		d.upBtn.SetColor(ok and "blue" or "grey")
+		d.upBtn.SetColor(ok and P.blue or P.grey)
 		d.upBtn.SetIcon("up")
 		d.upBtn.SetText(T("btn_upgrade"), money(ucost))
 	else
 		d.nextLab.Text = "ALL STARS - MAX LEVEL"
 		d.nextVal.Visible = false
-		d.upBtn.SetColor("gold")
+		d.upBtn.SetColor(P.gold)
 		d.upBtn.SetIcon("star")
 		d.upBtn.SetText("MAX LEVEL", nil)
 	end
-	d.mainBtn.SetColor(c.slot and "orange" or "green")
+	d.mainBtn.SetColor(c.slot and P.orange or P.green)
 	d.mainBtn.SetIcon(c.slot and "store" or "park")
 	d.mainBtn.SetText(c.slot and "STORE" or T("btn_place"), nil)
-	d.gearBtn.SetColor(tag and "cyan" or "purple")
+	d.gearBtn.SetColor(tag and P.cyan or P.yellow)
 	d.sellBtn.SetText(T("btn_sell"), (not d.compact) and money(worth) or nil)
 end
 
@@ -1820,60 +1244,44 @@ local function openDetail(uid)
 		return
 	end
 	local ph = G.compact == true
-	local W, H = ph and 366 or 780, ph and 670 or 640
-	local dim = new("TextButton", { Name = "CarDetail", Text = "", AutoButtonColor = false, Size = UDim2.fromScale(1, 1), BackgroundColor3 = V.dim, BackgroundTransparency = 0.4,
-		ZIndex = 62 }, overlay)
-	local host = new("Frame", { Name = "Fit", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(W, H) }, dim)
+	local W, H = ph and 366 or 680, ph and 680 or 620
+	local dim = new("TextButton", { Name = "CarDetail", Text = "", AutoButtonColor = false, Size = UDim2.fromScale(1, 1), BackgroundColor3 = C(0, 0, 0), BackgroundTransparency = 0.45, ZIndex = 62 }, overlay)
+	local host = dim
 	if ph then
-		new("UIScale", { Scale = fitScale(W, H + 12) }, host)
+		host = new("Frame", { Name = "Fit", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(W, H), ZIndex = 62 }, dim)
+		new("UIScale", { Scale = fitScale(W, H) }, host)
 	end
-	local box, shell, rib = shell28(host, { W = W, H = H, Title = string.upper(def.name), Icon = "car", TitleSize = ph and 26 or 38, Compact = ph, OnClose = closeDetail })
-	popIn28(new("UIScale", {}, shell), rib, rib.holder.Position)
-	local d = { dim = dim, uid = uid, car = car, compact = ph, rays = {} }
-	-- a stat tile: candy slab, toy icon, small Fredoka label, big outlined value
-	local function tile(x, y, w, h, style, icon, label, vsize)
-		local holder = new("Frame", { Name = "Tile", BackgroundTransparency = 1, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, h + 6), ZIndex = 4 }, box)
-		local slab = new("Frame", { BackgroundColor3 = CANDY[style][3], BorderSizePixel = 0, Position = UDim2.fromOffset(0, 6), Size = UDim2.new(1, 0, 1, -6), ZIndex = 1 }, holder)
-		corner(slab, 20)
-		inkStroke(slab, 5)
-		local face = new("Frame", { BackgroundColor3 = P.white, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, -6), ZIndex = 2 }, holder)
-		corner(face, 20)
-		inkStroke(face, 5)
-		grad2(face, CANDY[style][1], CANDY[style][2])
-		gloss28(face, UDim2.fromOffset(12, 3), UDim2.new(1, -24, 0.4, 0), 12, 0.6, 0.05)
-		local is = math.floor(h * 0.78)
-		toyIcon(face, icon, is, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 8, 0.5, 0), ZIndex = 2 })
-		local tx = 8 + is + 8
-		local top = math.floor(h / 2 - (vsize + 20) / 2)
-		local lab = vlabel(face, { Text = label, Font = BODY, TextSize = 15, Stroke = 2, Drop = 0, Position = UDim2.fromOffset(tx, top), Size = UDim2.new(1, -tx - 10, 0, 18), ZIndex = 2 })
-		local val = vlabel(face, { Text = "", TextSize = vsize, Position = UDim2.fromOffset(tx, top + 16), Size = UDim2.new(1, -tx - 10, 0, vsize + 6), ZIndex = 2 })
+	local box, shell, head = dialogShell(host, { Class = "TextButton", Size = UDim2.fromOffset(W, H), ZIndex = 63, Color = rarityColor(def.rarity), HeadH = ph and 56 or 64,
+		Title = string.upper(def.name), TitleSize = ph and 24 or 32, Radius = ph and 24 or 26 })
+	if isPrism(def.rarity) and head then
+		local g = head:FindFirstChildOfClass("UIGradient")
+		if g then
+			g.Color, g.Rotation = PRISM, 0
+		end
+	end
+	local sc = new("UIScale", { Scale = 0.6 }, shell)
+	tween(sc, 0.25, { Scale = 1 }, Enum.EasingStyle.Back)
+	htoy(box, { Name = "Close", Icon = "close", IconSize = ph and 29 or 32, Gap = 0, Color = P.red, Size = ph and UDim2.fromOffset(50, 60) or UDim2.fromOffset(56, 66),
+		AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, ph and 6 or 14, 0, ph and -14 or -16), ZIndex = 68, OnClick = closeDetail })
+	local d = { dim = dim, uid = uid, car = car, compact = ph }
+	-- a stat tile: white card, icon, small muted label, big value
+	local function tile(x, y, w, h, icon, label, vcol, vsize, bg)
+		local face, holder = card(box, { Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, h), Radius = 18, Shadow = 5, Color = bg, ZIndex = 65 })
+		local is = vsize > 28 and (h >= 72 and 44 or 40) or 34
+		uiIcon(face, icon, is, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 12, 0.5, 0), ZIndex = 67 })
+		local tx = 12 + is + (vsize > 28 and 12 or 8)
+		local lab = text(face, { Text = label, Font = BODY, TextSize = vsize > 28 and 15 or 13, TextColor3 = P.muted, Position = UDim2.fromOffset(tx, h / 2 - (vsize + 18) / 2),
+			Size = UDim2.new(1, -tx - 8, 0, 18), ZIndex = 67 })
+		local val = sink(text(face, { Text = "", TextSize = vsize, TextColor3 = vcol, Outline = false, Position = UDim2.fromOffset(tx, h / 2 - (vsize + 18) / 2 + 17),
+			Size = UDim2.new(1, -tx - 8, 0, vsize + 4), ZIndex = 67 }), vsize)
 		return holder, lab, val
 	end
-	-- stars on the ink pill + the gold LV chip
-	local function levelRow(parent, size, props)
-		local row = new("Frame", { Name = "Level", BackgroundTransparency = 1, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, size + 16), ZIndex = 4 }, parent)
-		for k, v in pairs(props) do
-			row[k] = v
-		end
-		list(row, Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
-		d.setStars = select(2, starsPill(row, size, { LayoutOrder = 1 }))
-		local lvF = new("Frame", { Name = "Lv", BackgroundColor3 = P.white, BorderSizePixel = 0, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, size + 4),
-			LayoutOrder = 2 }, row)
-		corner(lvF, 999)
-		inkStroke(lvF, 4)
-		grad2(lvF, CANDY.gold[1], CANDY.gold[2])
-		new("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }, lvF)
-		d.lv = vlabel(lvF, { Auto = true, Text = "", TextSize = math.floor(size * 0.62), Size = UDim2.fromOffset(0, size + 4) })
-	end
-	-- the NEXT STAR bar (money only since v27)
-	local function nextBar(x, y, w, h, ls, vs)
-		local bar = new("Frame", { Name = "NextStar", BackgroundColor3 = V.ink, BackgroundTransparency = 0.2, BorderSizePixel = 0, Position = UDim2.fromOffset(x, y),
-			Size = UDim2.fromOffset(w, h), ZIndex = 4 }, box)
-		corner(bar, 999)
-		list(bar, Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center)
-		toyIcon(bar, "star", math.floor(h * 0.8), { LayoutOrder = 0 })
-		d.nextLab = vlabel(bar, { Auto = true, Text = "", Font = BODY, TextSize = ls, Color = V.hint, Stroke = 0, Drop = 0, Size = UDim2.fromOffset(0, h), LayoutOrder = 1 })
-		d.nextVal = vlabel(bar, { Auto = true, Text = "", TextSize = vs, Color = CANDY.gold[1], Size = UDim2.fromOffset(0, h), LayoutOrder = 2 })
+	-- the NEXT STAR line (money only since v27)
+	local function nextLine(y, ls, vs)
+		local row = new("Frame", { Name = "NextStar", BackgroundTransparency = 1, Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, vs + 6), ZIndex = 66 }, box)
+		list(row, Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center)
+		d.nextLab = text(row, { Text = "", Font = BODY, TextSize = ls, TextColor3 = P.muted, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, vs + 6), LayoutOrder = 1, ZIndex = 66 })
+		d.nextVal = sink(text(row, { Text = "", TextSize = vs, TextColor3 = P.ink, Outline = false, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, vs + 6), LayoutOrder = 2, ZIndex = 66 }), vs)
 	end
 	local function onUpgrade()
 		upgradeCar(d.car)
@@ -1890,40 +1298,47 @@ local function openDetail(uid)
 		confirmSell(d.car)
 	end
 	if not ph then
-		showcase(box, def, 340, 300, { Position = UDim2.fromOffset(30, 66), Radius = 26, PillH = 30, PillSize = 18, Viewport = true, Rays = d.rays, ZIndex = 4 })
-		levelRow(box, 40, { Position = UDim2.fromOffset(394, 62) })
-		local _, _, earns = tile(394, 128, 356, 66, "green", "cash", "EARNS", 30)
+		previewBox(box, def, 296, 292, { Position = UDim2.fromOffset(22, 82), Radius = 18, Stroke = 4, BadgeH = 32, BadgeSize = 18, Viewport = true, ZIndex = 65 })
+		local stars
+		stars, d.setStars = starRow(box, 38, 2, { Position = UDim2.fromOffset(336, 84), ZIndex = 66 })
+		d.lv = sink(text(box, { Text = "", TextSize = 24, TextColor3 = P.muted, Outline = false, Position = UDim2.fromOffset(336 + stars.Size.X.Offset + 10, 84), Size = UDim2.fromOffset(110, 40), ZIndex = 66 }), 24)
+		local _, _, earns = tile(336, 132, 322, 72, "sell", "EARNS", P.money, 32)
 		d.earns = earns
-		d.worthTile, _, d.worth = tile(394, 206, 356, 66, "blue", "bag", "WORTH", 30)
-		d.gearTile, d.gearLab, d.gearVal = tile(394, 284, 356, 66, "cyan", "gear", "GEAR", 30)
-		nextBar(30, 384, 720, 46, 20, 26)
-		local function btn(x, y, style, icon, label, onClick)
-			return candy(box, { Style = style, Icon = icon, IconSize = 44, Text = label, TextSize = 27, ChipSize = 19, Position = UDim2.fromOffset(x, y),
-				Size = UDim2.fromOffset(352, 66), ZIndex = 5, OnClick = onClick })
+		d.worthTile, _, d.worth = tile(336, 216, 322, 72, "store", "WORTH", P.ink, 32)
+		d.gearTile, d.gearLab, d.gearVal = tile(336, 300, 322, 72, "gear", "GEAR", P.ink, 32, C(221, 249, 249))
+		nextLine(386, 19, 22)
+		local btns = new("Frame", { Name = "Buttons", BackgroundTransparency = 1, Position = UDim2.fromOffset(22, 424), Size = UDim2.fromOffset(634, 168), ZIndex = 66 }, box)
+		new("UIGridLayout", { CellSize = UDim2.fromOffset(311, 78), CellPadding = UDim2.fromOffset(12, 12), SortOrder = Enum.SortOrder.LayoutOrder }, btns)
+		local function btn(order, color, icon, label, onClick)
+			local cell = new("Frame", { BackgroundTransparency = 1, LayoutOrder = order, ZIndex = 66 }, btns)
+			return htoy(cell, { Color = color, Icon = icon, IconSize = 40, Text = label, TextSize = 28, ChipSize = 20, Gap = 10, Size = UDim2.fromOffset(311, 78), ZIndex = 67, OnClick = onClick })
 		end
-		d.upBtn = btn(30, 448, "blue", "up", T("btn_upgrade"), onUpgrade)
-		d.mainBtn = btn(398, 448, "green", "park", T("btn_place"), onMain)
-		d.gearBtn = btn(30, 536, "purple", "gear", T("gears_btn"), onGear)
-		d.sellBtn = btn(398, 536, "red", "bag", T("btn_sell"), onSell)
+		d.upBtn = btn(1, P.blue, "up", T("btn_upgrade"), onUpgrade)
+		d.mainBtn = btn(2, P.green, "park", T("btn_place"), onMain)
+		d.gearBtn = btn(3, P.yellow, "gear", T("gears_btn"), onGear)
+		d.sellBtn = btn(4, P.red, "sell", T("btn_sell"), onSell)
 	else
-		showcase(box, def, 326, 196, { Position = UDim2.fromOffset(20, 50), Radius = 22, PillH = 26, PillSize = 15, Viewport = true, Rays = d.rays, ZIndex = 4 })
-		local holder = new("Frame", { Name = "LevelRow", BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 254), Size = UDim2.new(1, 0, 0, 44), ZIndex = 4 }, box)
-		list(holder, Enum.FillDirection.Horizontal, 0, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center)
-		levelRow(holder, 28, {})
-		local _, _, earns = tile(20, 306, 326, 58, "green", "cash", "EARNS", 28)
+		previewBox(box, def, 330, 170, { Position = UDim2.fromOffset(14, 70), Radius = 16, Stroke = 4, BadgeH = 28, BadgeSize = 15, Viewport = true, ZIndex = 65 })
+		local srow = new("Frame", { Name = "Level", BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 252), Size = UDim2.new(1, 0, 0, 38), ZIndex = 66 }, box)
+		list(srow, Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center)
+		d.setStars = select(2, starRow(srow, 34, 2, { LayoutOrder = 1, ZIndex = 66 }))
+		d.lv = sink(text(srow, { Text = "", TextSize = 22, TextColor3 = P.muted, Outline = false, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 30), LayoutOrder = 2, ZIndex = 66 }), 22)
+		local _, _, earns = tile(14, 298, 330, 70, "sell", "EARNS", P.money, 30)
 		d.earns = earns
-		d.worthTile, _, d.worth = tile(20, 374, 159, 58, "blue", "bag", "WORTH", 22)
-		d.gearTile, d.gearLab, d.gearVal = tile(187, 374, 159, 58, "cyan", "gear", "GEAR", 22)
-		nextBar(20, 444, 326, 38, 16, 21)
-		d.upBtn = candy(box, { Style = "blue", Icon = "up", IconSize = 38, Text = T("btn_upgrade"), TextSize = 24, ChipSize = 18, Position = UDim2.fromOffset(20, 494),
-			Size = UDim2.fromOffset(326, 60), ZIndex = 5, OnClick = onUpgrade })
-		local function small(x, style, icon, label, onClick)
-			return candy(box, { Style = style, Icon = icon, IconSize = 36, Text = label, TextSize = 17, Vertical = true, Gap = 0, Position = UDim2.fromOffset(x, 572),
-				Size = UDim2.fromOffset(102, 76), Depth = 6, ZIndex = 5, OnClick = onClick })
+		d.worthTile, _, d.worth = tile(14, 380, 160, 64, "store", "WORTH", P.ink, 24)
+		d.gearTile, d.gearLab, d.gearVal = tile(184, 380, 160, 64, "gear", "GEAR", P.ink, 24, C(221, 249, 249))
+		nextLine(456, 16, 19)
+		d.upBtn = htoy(box, { Color = P.blue, Icon = "up", IconSize = 38, Text = T("btn_upgrade"), TextSize = 28, ChipSize = 20, Gap = 10, Position = UDim2.fromOffset(14, 490),
+			Size = UDim2.fromOffset(330, 74), ZIndex = 67, OnClick = onUpgrade })
+		local row = new("Frame", { Name = "Buttons", BackgroundTransparency = 1, Position = UDim2.fromOffset(14, 576), Size = UDim2.fromOffset(330, 82), ZIndex = 66 }, box)
+		list(row, Enum.FillDirection.Horizontal, 10)
+		local function small(order, color, icon, label, onClick)
+			return htoy(row, { Color = color, Icon = icon, IconSize = 34, Text = label, TextSize = 18, Vertical = true, Gap = 2, Size = UDim2.fromOffset(103, 82), LayoutOrder = order,
+				ZIndex = 67, OnClick = onClick })
 		end
-		d.mainBtn = small(20, "green", "park", T("btn_place"), onMain)
-		d.gearBtn = small(132, "purple", "gear", T("gears_btn"), onGear)
-		d.sellBtn = small(244, "red", "bag", T("btn_sell"), onSell)
+		d.mainBtn = small(1, P.green, "park", T("btn_place"), onMain)
+		d.gearBtn = small(2, P.yellow, "gear", T("gears_btn"), onGear)
+		d.sellBtn = small(3, P.red, "sell", T("btn_sell"), onSell)
 	end
 	dim.Activated:Connect(closeDetail)
 	detail = d
@@ -1935,7 +1350,6 @@ local function openDetail(uid)
 		end
 	end)
 	updateDetail(st)
-	raysLoop()
 end
 
 ---------------------------------------------------------------- cards
@@ -1948,113 +1362,95 @@ local function updateCard(e, now)
 	end
 	local ucost, ok = upgradeInfo(def, c)
 	if ucost then
-		e.prim.SetColor(ok and "blue" or "grey")
+		e.prim.SetColor(ok and P.blue or P.grey)
 		e.prim.SetIcon("up")
-		e.prim.SetText(T("btn_upgrade"), money(ucost))
+		if G.compact then
+			e.prim.SetText(money(ucost), nil)
+		else
+			e.prim.SetText(T("btn_upgrade"), money(ucost))
+		end
 	else
-		e.prim.SetColor("gold")
+		e.prim.SetColor(P.gold)
 		e.prim.SetIcon("star")
-		e.prim.SetText("MAX LEVEL", nil)
+		e.prim.SetText(G.compact and "MAX" or "MAX LEVEL", nil)
 	end
 end
 
--- v28 card: rarity gradient (45 deg), 6 px ink outline, slab 7 px under it; showcase left (car, rays, rarity pill,
--- stars), name / income chip / gear chip / buttons right (phones: the buttons run along the bottom)
 local function buildCard(c, i, tab, withVp)
 	local def = CarConfig.ById[c.typeId]
 	if not def then
 		return
 	end
 	local ph = G.compact
-	local rd = rar28(def.rarity)
-	local CW, CH = ph and 328 or 524, ph and 210 or 180
-	local r = ph and 22 or 26
-	local holder = new("Frame", { Name = "Card", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.fromOffset(CW, CH + 7), LayoutOrder = i }, G.grid)
-	local slab = new("Frame", { Name = "Slab", BackgroundColor3 = slabOf(rd.card), BorderSizePixel = 0, Position = UDim2.fromOffset(0, 7), Size = UDim2.fromOffset(CW, CH), ZIndex = 1 }, holder)
-	corner(slab, r)
-	inkStroke(slab, 6)
-	local face = new("TextButton", { Name = "Face", Text = "", AutoButtonColor = false, BackgroundColor3 = P.white, BorderSizePixel = 0, Size = UDim2.fromOffset(CW, CH), ZIndex = 2 }, holder)
-	corner(face, r)
-	inkStroke(face, 6)
-	new("UIGradient", { Color = seq28(rd.card), Rotation = 45 }, face)
-	gloss28(face, UDim2.fromOffset(r, 5), UDim2.new(1, -2 * r, 0, math.floor(CH * 0.28)), math.floor(r * 0.6), 0.35, 0)
+	local bandH = ph and 8 or 10
+	local r = ph and 16 or 20
+	-- the face is the rarity band; a white body covers all but the top bandH px (plus a filler so the band keeps a
+	-- straight lower edge inside the rounded corners)
+	local body, _, face = card(G.grid, { Class = "TextButton", Radius = r, Shadow = 5, Accent = rarityColor(def.rarity), AccentTop = true, AccentSize = bandH, LayoutOrder = i, ZIndex = 23 })
+	if isPrism(def.rarity) then
+		face.BackgroundColor3 = P.white
+		new("UIGradient", { Name = "Prism", Color = PRISM }, face)
+	end
+	new("Frame", { Name = "Filler", BackgroundColor3 = P.card, BorderSizePixel = 0, Position = UDim2.fromOffset(3, bandH), Size = UDim2.new(1, -6, 0, r), ZIndex = 24 }, face)
+	body.ZIndex = 25 -- above the filler
 	face.Activated:Connect(function()
 		UI.Sfx("click")
 		openDetail(c.uid)
 	end)
 	local e = { car = c, def = def, tab = tab }
-	local sx, sy, sw, sh = 12, 12, 196, 156
-	if ph then
-		sx, sy, sw, sh = 10, 10, 124, 118
+	local z = 26
+	local prev, setStars
+	if not ph then
+		prev = previewBox(body, def, 220, 146, { Position = UDim2.fromOffset(12, 10), Radius = 14, Stroke = 3, BadgeH = 26, BadgeSize = 14, Viewport = withVp, ZIndex = z })
+		setStars = select(2, starRow(prev, 26, 2, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -4), ZIndex = z + 3 }))
+		text(body, { Text = def.name, TextSize = 26, NoFit = true, TextTruncate = Enum.TextTruncate.AtEnd, TextColor3 = P.ink, Outline = false, Position = UDim2.fromOffset(246, 8),
+			Size = UDim2.fromOffset(293, 32), ZIndex = z })
+		uiIcon(body, "sell", 36, { Position = UDim2.fromOffset(246, 44), ZIndex = z })
+		e.income = sink(text(body, { Text = "", TextSize = 36, TextColor3 = P.money, Outline = false, Position = UDim2.fromOffset(288, 42), Size = UDim2.fromOffset(251, 40), ZIndex = z }), 36)
+	else
+		prev = previewBox(body, def, 146, 100, { Position = UDim2.fromOffset(8, 6), Radius = 12, Stroke = 3, BadgeH = 20, BadgeSize = 11, Viewport = withVp, ZIndex = z })
+		setStars = select(2, starRow(prev, 14, 0, { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 3, 1, -3), ZIndex = z + 3 }))
+		text(body, { Text = def.name, TextSize = 17, NoFit = true, TextTruncate = Enum.TextTruncate.AtEnd, TextColor3 = P.ink, Outline = false, Position = UDim2.fromOffset(8, 110),
+			Size = UDim2.fromOffset(146, 22), ZIndex = z })
+		uiIcon(body, "sell", 24, { Position = UDim2.fromOffset(8, 136), ZIndex = z })
+		e.income = sink(text(body, { Text = "", TextSize = 22, TextColor3 = P.money, Outline = false, Position = UDim2.fromOffset(36, 134), Size = UDim2.fromOffset(118, 28), ZIndex = z }), 22)
 	end
-	showcase(face, def, sw, sh, { Position = UDim2.fromOffset(sx, sy), PillH = ph and 20 or 22, PillSize = ph and 11 or 13, Viewport = withVp, Rays = G.rays, ZIndex = 3,
-		Radius = ph and 18 or 20 })
-	local starSize = ph and 18 or 23
-	local _, setStars = starsPill(face, starSize, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromOffset(sx + sw / 2, sy + sh - 5), ZIndex = 4 })
 	-- the level as stars (drawn once: a level change rebuilds the list)
 	setStars(c.level)
-	local rx = sx + sw + (ph and 10 or 14)
-	local rw = CW - rx - (ph and 10 or 16)
-	local ns = ph and 19 or 24
-	vlabel(face, { Text = def.name, TextSize = ns, NoFit = true, Truncate = true, Position = UDim2.fromOffset(rx, ph and 8 or 10), Size = UDim2.fromOffset(rw, ns + 10), ZIndex = 4 })
-	-- income chip (+ the gear chip: beside it on desktop, under it on phones)
-	local info = new("Frame", { Name = "Info", BackgroundTransparency = 1, Position = UDim2.fromOffset(rx, ph and 42 or 46), Size = UDim2.fromOffset(rw, ph and 74 or 46), ZIndex = 4 }, face)
-	local infoList = list(info, ph and Enum.FillDirection.Vertical or Enum.FillDirection.Horizontal, ph and 6 or 8, Enum.HorizontalAlignment.Left, ph and Enum.VerticalAlignment.Top or Enum.VerticalAlignment.Center)
-	fitRow(info, infoList, 0.6)
-	local ih = ph and 38 or 44
-	local inc = new("Frame", { Name = "IncomeChip", BackgroundColor3 = V.ink, BackgroundTransparency = 0.28, BorderSizePixel = 0, AutomaticSize = Enum.AutomaticSize.X,
-		Size = UDim2.fromOffset(0, ih), LayoutOrder = 1 }, info)
-	corner(inc, 999)
-	new("UIPadding", { PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 12) }, inc)
-	list(inc, Enum.FillDirection.Horizontal, 5, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
-	toyIcon(inc, "coin", ph and 30 or 34, { LayoutOrder = 1 })
-	e.income = vlabel(inc, { Auto = true, Text = "", TextSize = ph and 21 or 27, Color = V.money, Size = UDim2.fromOffset(0, ih), LayoutOrder = 2 })
 	-- gear chip while a gear runs (ticked every second by UI.TickGarageGears)
 	local tag = UI.GearTag and UI.GearTag(c)
-	local gh = ph and 28 or 30
-	local gc = new("Frame", { Name = "GearChip", BackgroundColor3 = C(22, 194, 200), BorderSizePixel = 0, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, gh),
-		LayoutOrder = 2 }, info)
-	corner(gc, 999)
-	inkStroke(gc, 3)
-	new("UIPadding", { PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 10) }, gc)
-	list(gc, Enum.FillDirection.Horizontal, 4, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
-	toyIcon(gc, "gear", gh - 4, { LayoutOrder = 1 })
-	e.gearLabel = vlabel(gc, { Auto = true, Text = tag or "", TextSize = 15, Size = UDim2.fromOffset(0, gh), Drop = 0, Stroke = 2, LayoutOrder = 2 })
-	e.gearChip = gc
-	e.gearChip.Visible = tag ~= nil
-	-- action row: main candy (UPGRADE / MAX LEVEL / PARK) + the round secondary (STORE box / SELL money bag)
-	local bh = 56
-	local bx, by, bw = rx, 106, rw - bh - 10
 	if ph then
-		bx, by, bw = 12, 140, 242
+		-- under the rarity badge (the stars own the bottom edge, the badge the top)
+		e.gearChip, e.gearLabel = badge(prev, tag or "", 20, 10, { Color = P.cyan, Icon = "gear", IconSize = 13, Pad = 5, Position = UDim2.fromOffset(3, 27), ZIndex = z + 3 })
+	else
+		e.gearChip, e.gearLabel = badge(prev, tag or "", 26, 13, { Color = P.cyan, Icon = "gear", IconSize = 18, Pad = 7, Position = UDim2.fromOffset(5, 35), ZIndex = z + 3 })
 	end
-	local secX = bx + bw + 10
+	e.gearChip.Visible = tag ~= nil
+	-- action row: primary (UPGRADE / PARK) + the square secondary (STORE / SELL)
+	local bx, by, bw, bh, sw = 246, 94, 219, 70, 64
+	if ph then
+		bx, by, bw, bh, sw = 8, 168, 84, 62, 56
+	end
 	local uid = c.uid
 	local function cur()
 		local ent = G.cards[uid]
 		return ent and ent.car or c
 	end
 	if tab == "parked" then
-		e.prim = candy(face, { Name = "Upgrade", Style = "blue", Icon = "up", IconSize = 35, Text = T("btn_upgrade"), TextSize = 21, ChipSize = 15, Gap = 6, Depth = 7,
-			Position = UDim2.fromOffset(bx, by), Size = UDim2.fromOffset(bw, bh), ZIndex = 5, OnClick = function()
-				upgradeCar(cur())
-			end })
-		candy(face, { Name = "Store", Style = "orange", Round = true, Icon = "store", IconSize = 40, Depth = 7, Position = UDim2.fromOffset(secX, by), Size = UDim2.fromOffset(bh, bh),
-			ZIndex = 5, OnClick = function()
-				actions.Remove(uid)
-			end })
+		e.prim = htoy(body, { Name = "Upgrade", Color = P.blue, Icon = "up", IconSize = ph and 22 or 34, Text = ph and "" or T("btn_upgrade"), TextSize = ph and 17 or 20, ChipSize = 18,
+			Gap = ph and 3 or 5, Position = UDim2.fromOffset(bx, by), Size = UDim2.fromOffset(bw, bh), ZIndex = z, OnClick = function() upgradeCar(cur()) end })
+		htoy(body, { Name = "Store", Color = P.orange, Icon = "store", IconSize = ph and 36 or 46, Gap = 0, Position = UDim2.fromOffset(bx + bw + (ph and 6 or 10), by), Size = UDim2.fromOffset(sw, bh),
+			ZIndex = z, OnClick = function() actions.Remove(uid) end })
 	else
-		e.prim = candy(face, { Name = "Park", Style = "green", Icon = "park", IconSize = 35, Text = T("btn_place"), TextSize = 23, Gap = 6, Depth = 7,
-			Position = UDim2.fromOffset(bx, by), Size = UDim2.fromOffset(bw, bh), ZIndex = 5, OnClick = function()
+		e.prim = htoy(body, { Name = "Park", Color = P.green, Icon = "park", IconSize = ph and 22 or 34, Text = T("btn_place"), TextSize = ph and 17 or 26, Gap = 4,
+			Position = UDim2.fromOffset(bx, by), Size = UDim2.fromOffset(bw, bh), ZIndex = z, OnClick = function()
 				local st = store.State
 				if st then
 					actions.Place(uid, freeSlot(st))
 				end
 			end })
-		candy(face, { Name = "Sell", Style = "red", Round = true, Icon = "bag", IconSize = 40, Depth = 7, Position = UDim2.fromOffset(secX, by), Size = UDim2.fromOffset(bh, bh),
-			ZIndex = 5, OnClick = function()
-				confirmSell(cur())
-			end })
+		htoy(body, { Name = "Sell", Color = P.red, Icon = "sell", IconSize = ph and 36 or 46, Gap = 0, Position = UDim2.fromOffset(bx + bw + (ph and 6 or 10), by), Size = UDim2.fromOffset(sw, bh),
+			ZIndex = z, OnClick = function() confirmSell(cur()) end })
 	end
 	G.cards[uid] = e
 	return e
@@ -2109,59 +1505,45 @@ local function goThrow()
 	end
 end
 
--- v28 layout (docs/figma/v28_garage_mycars_desktop.png). Desktop 1180 x 664: income plaque + PARK BEST + SLOT,
--- MY CARS / STORAGE tabs (+ SELL COMMONS on the right), the scroll well with 2 columns of 524 x 180 cards.
--- Phones 374 x 780: plaque, PARK BEST / SLOT, tabs, SELL COMMONS (storage tab), one column of 328 x 210 cards.
 local function buildGarage()
 	local ph = isCompact()
-	G = { cards = {}, compact = ph, rays = {} }
-	local W, H = ph and 374 or 1180, ph and 780 or 664
-	G.W, G.H = W, H
-	local p = panel28("garage", T("btn_garage"), "garage", W, H, { Compact = ph, Fit = ph and fitScale(W, H + 12) or nil })
-	local c = p.card
+	G = { cards = {}, compact = ph }
+	local W, H = ph and 374 or 1180, ph and 786 or 680
+	local p = panelShell("garage", T("btn_garage"), W, H, P.orange, ph and {
+		HeadH = 60, TitleSize = 30, TitleX = 20, Radius = 24, CloseIcon = true, CloseW = 52, CloseH = 62, CloseX = 4, CloseY = -14,
+		PadX = 10, PadTop = 12, PadBottom = 12, Fit = fitScale(W, H),
+	} or { CloseIcon = true })
+	local c = p.content
+	local cw = W - (ph and 20 or 44)
+	local ch = H - (ph and 84 or 104)
+	G.cw, G.ch = cw, ch
 
-	-- income plaque: navy pill, the coin overhanging on the left, the bays pill on the right
-	local px, py, pw, phh = 40, 62, 508, 74
-	if ph then
-		px, py, pw, phh = 27, 50, 332, 66
-	end
-	local plq = new("Frame", { Name = "Income", BackgroundTransparency = 1, Position = UDim2.fromOffset(px, py), Size = UDim2.fromOffset(pw, phh), ZIndex = 4 }, c)
-	local pslab = new("Frame", { BackgroundColor3 = V.shadow, BorderSizePixel = 0, Position = UDim2.fromOffset(0, 6), Size = UDim2.fromScale(1, 1), ZIndex = 1 }, plq)
-	corner(pslab, 999)
-	inkStroke(pslab, 6)
-	local pface = new("Frame", { Name = "Face", BackgroundColor3 = P.white, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 2 }, plq)
-	corner(pface, 999)
-	inkStroke(pface, 6)
-	grad2(pface, C(52, 64, 176), C(20, 24, 80))
-	gloss28(pface, UDim2.fromOffset(30, 3), UDim2.new(1, -60, 0.4, 0), 14, 0.22, 0)
-	local coinS = ph and 70 or 89
-	local coinX = ph and -14 or -18
-	toyIcon(plq, "coin", coinS, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, coinX, 0.5, 1), ZIndex = 5 })
-	local pillW, pillH = ph and 100 or 124, ph and 46 or 52
-	local tx = coinX + coinS + (ph and 4 or 8)
-	vlabel(pface, { Text = "INCOME", Font = BODY, TextSize = ph and 12 or 14, Color = V.hint, Stroke = 0, Drop = 0, Position = UDim2.fromOffset(tx, ph and 3 or 4),
-		Size = UDim2.fromOffset(120, ph and 14 or 16), ZIndex = 2 })
-	local ias = ph and 32 or 44
-	G.income = vlabel(pface, { Text = "", TextSize = ias, Color = V.money, Stroke = ph and 4 or 5, Position = UDim2.fromOffset(tx, ph and 14 or 16),
-		Size = UDim2.new(1, -tx - pillW - 18, 1, -(ph and 16 or 18)), ZIndex = 2 })
-	local bays = new("Frame", { Name = "Bays", BackgroundColor3 = P.white, BorderSizePixel = 0, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, ph and -10 or -12, 0.5, 0),
-		Size = UDim2.fromOffset(pillW, pillH), AutomaticSize = Enum.AutomaticSize.X, ZIndex = 3 }, pface)
-	corner(bays, 999)
-	inkStroke(bays, 4)
-	grad2(bays, P.white, C(207, 219, 255))
-	new("UIPadding", { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 12) }, bays)
-	list(bays, Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center)
-	toyIcon(bays, "park", pillH - 10, { LayoutOrder = 1 })
-	G.bays = vlabel(bays, { Auto = true, Text = "", TextSize = ph and 24 or 30, Color = V.ink, Stroke = 0, Drop = 0, Size = UDim2.fromOffset(0, pillH), LayoutOrder = 2 })
+	-- income card: coin + income per second, bays chip on the right
+	local incH = ph and 64 or 80
+	local inc = card(c, { Name = "Income", Size = UDim2.fromOffset(ph and cw or cw - 270 - 250 - 28, incH), Radius = 18, Shadow = 5, ZIndex = 23 })
+	uiIcon(inc, "sell", ph and 42 or 58, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, ph and 10 or 16, 0.5, 0), ZIndex = 24 })
+	local bays = inset(c, { Name = "Bays", AutomaticSize = Enum.AutomaticSize.X, AnchorPoint = Vector2.new(1, 0.5), Size = UDim2.fromOffset(0, ph and 40 or 54), Radius = ph and 12 or 14, ZIndex = 24 })
+	bays.Parent = inc
+	bays.Position = UDim2.new(1, ph and -8 or -12, 0.5, 0)
+	new("UIPadding", { PaddingLeft = UDim.new(0, ph and 6 or 10), PaddingRight = UDim.new(0, ph and 9 or 14) }, bays)
+	list(bays, Enum.FillDirection.Horizontal, ph and 5 or 8, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
+	uiIcon(bays, "park", ph and 28 or 40, { LayoutOrder = 1, ZIndex = 25 })
+	G.bays = sink(text(bays, { Text = "", TextSize = ph and 22 or 32, TextColor3 = P.ink, Outline = false, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, ph and 30 or 40),
+		LayoutOrder = 2, ZIndex = 25 }), ph and 22 or 32)
+	local ix = ph and 58 or 86
+	G.income = sink(text(inc, { Text = "", TextSize = ph and 34 or 52, TextColor3 = P.money, Outline = false, Position = UDim2.fromOffset(ix, 0), Size = UDim2.new(1, -ix - (ph and 100 or 150), 1, 0),
+		ZIndex = 24 }), ph and 34 or 52)
 
 	-- PARK BEST + SLOT
-	local by = ph and 130 or 62
-	local b1x, b1w, b2x, b2w, bh = 568, 280, 868, 270, 70
+	local rowY = ph and 76 or 0
+	local bw1, bw2, bh = 270, 250, 86
+	local x1, x2 = cw - 250 - 14 - 270, cw - 250
 	if ph then
-		b1x, b1w, b2x, b2w, bh = 16, 166, 192, 166, 60
+		bw1 = (cw - 10) / 2
+		bw2, bh, x1, x2 = bw1, 66, 0, bw1 + 10
 	end
-	G.autoBtn = candy(c, { Name = "ParkBest", Style = "green", Icon = "wand", IconSize = ph and 38 or 50, Text = T("btn_autopark"), TextSize = ph and 20 or 30,
-		Position = UDim2.fromOffset(b1x, by), Size = UDim2.fromOffset(b1w, bh), ZIndex = 4, OnClick = function()
+	G.autoBtn = htoy(c, { Name = "ParkBest", Color = P.green, Icon = "wand", IconSize = ph and 32 or 46, Text = T("btn_autopark"), TextSize = ph and 20 or 30, Gap = ph and 6 or 10,
+		Position = UDim2.fromOffset(x1, rowY), Size = UDim2.fromOffset(bw1, bh), ZIndex = 23, OnClick = function()
 			local st = store.State
 			if st and #st.cars == 0 then
 				UI.Toast("No cars yet - throw parts on your platform first", "warn")
@@ -2169,21 +1551,18 @@ local function buildGarage()
 				actions.AutoPark()
 			end
 		end })
-	G.slotBtn = candy(c, { Name = "Slot", Style = "blue", Icon = "plus", IconSize = ph and 32 or 40, Text = "SLOT", TextSize = ph and 20 or 30, ChipSize = ph and 15 or 21,
-		Position = UDim2.fromOffset(b2x, by), Size = UDim2.fromOffset(b2w, bh), ZIndex = 4, OnClick = buyBay })
+	G.slotBtn = htoy(c, { Name = "Slot", Color = P.blue, Icon = "plus", IconSize = ph and 26 or 36, Text = "SLOT", TextSize = ph and 20 or 28, ChipSize = ph and 16 or 24, Gap = ph and 6 or 8,
+		Position = UDim2.fromOffset(x2, rowY), Size = UDim2.fromOffset(bw2, bh), ZIndex = 23, OnClick = buyBay })
 	panels.autoBtn, panels.slotBtn = G.autoBtn, G.slotBtn -- (older references)
 
-	-- tabs (gold = active, navy = idle, red count badges) + SELL COMMONS (storage tab only; right of the tabs on
-	-- desktop, its own row on phones)
-	local tabY = ph and 210 or 156
-	local tws = ph and { 166, 166 } or { 250, 260 }
-	local txs = ph and { 16, 192 } or { 40, 312 }
-	local th = ph and 56 or 60
+	-- tabs (+ SELL COMMONS: storage tab only; on the right on desktop, its own row on phones)
+	local tabY = ph and 148 or 94
+	local tw, th = ph and (cw - 10) / 2 or 270, ph and 62 or 68
 	G.tabs = {}
 	for i, tab in ipairs({ "parked", "storage" }) do
-		G.tabs[tab] = candy(c, { Name = tab == "parked" and "TabMyCars" or "TabStorage", Style = "navy", Icon = tab == "parked" and "park" or "store", IconSize = ph and 34 or 40,
-			Text = tab == "parked" and "MY CARS" or "STORAGE", TextSize = ph and 20 or 26, Badge = ph and 32 or 38, Position = UDim2.fromOffset(txs[i], tabY),
-			Size = UDim2.fromOffset(tws[i], th), ZIndex = 4, OnClick = function()
+		G.tabs[tab] = htoy(c, { Name = tab == "parked" and "TabMyCars" or "TabStorage", Color = P.orange, Icon = tab == "parked" and "park" or "store", IconSize = ph and 26 or 34,
+			Text = tab == "parked" and "MY CARS" or "STORAGE", TextSize = ph and 18 or 26, ChipSize = ph and 15 or 20, Bubble = true, Gap = ph and 6 or 10,
+			Position = UDim2.fromOffset((i - 1) * (tw + (ph and 10 or 12)), tabY), Size = UDim2.fromOffset(tw, th), ZIndex = 23, OnClick = function()
 				if state.garageTab ~= tab then
 					state.garageTab = tab
 					refreshGarage()
@@ -2191,45 +1570,42 @@ local function buildGarage()
 			end })
 	end
 	panels.garageTabs = G.tabs
-	G.sellCommons = candy(c, { Name = "SellCommons", Style = "red", Icon = "bag", IconSize = ph and 36 or 42, Text = "SELL COMMONS", TextSize = ph and 20 or 24,
-		Badge = ph and 32 or 38, Position = ph and UDim2.fromOffset(16, 284) or UDim2.fromOffset(1138 - 340, tabY), Size = UDim2.fromOffset(ph and 342 or 340, ph and 52 or 60),
-		ZIndex = 4, OnClick = sellCommons })
+	G.sellCommons = htoy(c, { Name = "SellCommons", Color = P.red, Icon = "sell", IconSize = ph and 32 or 36, Text = "SELL COMMONS", TextSize = ph and 22 or 24, ChipSize = ph and 15 or 20,
+		Bubble = true, Gap = 8, Position = ph and UDim2.fromOffset(0, 216) or UDim2.fromOffset(cw - 300, tabY), Size = UDim2.fromOffset(ph and cw or 300, th), ZIndex = 23,
+		OnClick = sellCommons })
 	panels.sellCommons = G.sellCommons
 
-	-- the scroll well + card grid
-	G.wellX = ph and 12 or 34
-	G.wellY = ph and 284 or 238
-	G.wellY2 = 352 -- phones, under SELL COMMONS
-	G.wellW = W - 2 * G.wellX
-	G.wellB = ph and 22 or 28
-	G.well = well28(c, UDim2.fromOffset(G.wellX, G.wellY), UDim2.fromOffset(G.wellW, H - G.wellY - G.wellB))
-	local grid = new("ScrollingFrame", { Name = "Cars", BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromOffset(0, 4), Size = UDim2.new(1, 0, 1, -8),
-		ScrollBarThickness = ph and 6 or 10, ScrollBarImageColor3 = P.white, ScrollBarImageTransparency = 0.25, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		ScrollingDirection = Enum.ScrollingDirection.Y, ZIndex = 2 }, G.well)
-	new("UIGridLayout", { CellSize = UDim2.fromOffset(ph and 328 or 524, (ph and 210 or 180) + 7), CellPadding = UDim2.fromOffset(ph and 0 or 20, ph and 14 or 16),
+	-- the card grid
+	G.gridY = ph and 216 or 170
+	local grid = new("ScrollingFrame", { Name = "Cars", BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromOffset(0, G.gridY), Size = UDim2.fromOffset(cw, ch - G.gridY),
+		ScrollBarThickness = ph and 6 or 8, ScrollBarImageColor3 = P.ink, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y,
+		ZIndex = 22 }, c)
+	new("UIGridLayout", { CellSize = UDim2.fromOffset(ph and 162 or 553, (ph and 252 or 184) + 5), CellPadding = UDim2.fromOffset(ph and 10 or 16, ph and 9 or 13),
 		SortOrder = Enum.SortOrder.LayoutOrder }, grid)
-	new("UIPadding", { PaddingTop = UDim.new(0, ph and 10 or 12), PaddingBottom = UDim.new(0, 14), PaddingLeft = UDim.new(0, ph and 8 or 16) }, grid)
+	new("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 10), PaddingLeft = UDim.new(0, ph and 1 or 2) }, grid)
 	G.grid = grid
 	panels.carList = grid
 
-	-- empty state: the big toy car with a "?" bubble, title, sub line (+ GO THROW! when there is no car at all)
-	local empty = new("Frame", { Name = "Empty", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Visible = false, ZIndex = 3 }, G.well)
-	new("UIPadding", { PaddingTop = UDim.new(0, ph and 26 or 12) }, empty)
-	list(empty, Enum.FillDirection.Vertical, ph and 12 or 10, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Top)
-	local as = ph and 150 or 150
-	local art = new("Frame", { Name = "Art", BackgroundTransparency = 1, Size = UDim2.fromOffset(as + 40, as), LayoutOrder = 1 }, empty)
-	toyIcon(art, "car", as, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5) })
-	local q = candy(art, { Name = "Q", Style = "gold", Round = true, Text = "?", TextSize = ph and 34 or 38, Size = UDim2.fromOffset(ph and 56 or 62, ph and 56 or 62), Depth = 5,
-		AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, -4), ZIndex = 3 })
-	q.face.Active = false
-	G.emptyTitle = vlabel(empty, { Text = "", TextSize = ph and 28 or 38, Wrapped = true, AlignX = Enum.TextXAlignment.Center, Size = UDim2.new(1, -28, 0, ph and 70 or 46),
-		LayoutOrder = 2 })
-	G.emptySub = vlabel(empty, { Text = "", Font = BODY, TextSize = ph and 18 or 22, Color = V.hint, Stroke = 2, Drop = 0, Wrapped = true, AlignX = Enum.TextXAlignment.Center,
-		Size = UDim2.new(1, -28, 0, ph and 48 or 30), LayoutOrder = 3 })
-	local gw, gh = ph and 280 or 330, ph and 66 or 72
-	local goHolder = new("Frame", { Name = "Go", BackgroundTransparency = 1, Size = UDim2.fromOffset(gw, gh + 12), LayoutOrder = 4 }, empty)
-	candy(goHolder, { Name = "GoThrow", Style = "green", Icon = "car", IconSize = ph and 44 or 50, Text = "GO THROW!", TextSize = ph and 28 or 32, Position = UDim2.fromOffset(0, 2),
-		Size = UDim2.fromOffset(gw, gh), ZIndex = 2, OnClick = goThrow })
+	-- empty state: bay art + line + sub line (+ GO THROW! when there is no car at all)
+	local empty = new("Frame", { Name = "Empty", BackgroundTransparency = 1, Position = UDim2.fromOffset(0, G.gridY), Size = UDim2.fromOffset(cw, ch - G.gridY), Visible = false, ZIndex = 22 }, c)
+	new("UIPadding", { PaddingTop = UDim.new(0, ph and 24 or 6) }, empty)
+	list(empty, Enum.FillDirection.Vertical, ph and 12 or 14, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Top)
+	local aw, ah = ph and 300 or 420, ph and 107 or 150
+	local art = new("ImageLabel", { Name = "Art", BackgroundTransparency = 1, Size = UDim2.fromOffset(aw, ah), Image = Icons.Get("ui_empty_bay") or "", ScaleType = Enum.ScaleType.Fit,
+		LayoutOrder = 1, ZIndex = 23 }, empty)
+	if art.Image == "" then -- not uploaded: a plain recessed bay
+		inset(art, { Position = UDim2.fromScale(150 / 420, 4 / 150), Size = UDim2.fromScale(250 / 420, 140 / 150), Radius = 22, Stroke = 4, ZIndex = 23 })
+	end
+	local qs = ph and 46 or 64
+	text(art, { Text = "?", TextSize = qs, NoFit = true, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(275 / 420, 0.42), Size = UDim2.fromOffset(qs, qs + 8),
+		TextXAlignment = Enum.TextXAlignment.Center, Outline = ph and 4 or 5, ZIndex = 25 })
+	G.emptyTitle = sink(text(empty, { Text = "", TextSize = ph and 30 or 38, TextColor3 = P.ink, Outline = false, TextWrapped = true, Size = UDim2.new(1, -12, 0, ph and 70 or 46),
+		TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 2, ZIndex = 23 }), ph and 30 or 38)
+	G.emptySub = text(empty, { Text = "", Font = BODY, TextSize = ph and 18 or 22, TextColor3 = P.muted, TextWrapped = true, Size = UDim2.new(1, -12, 0, ph and 46 or 28),
+		TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 3, ZIndex = 23 })
+	local goHolder = new("Frame", { Name = "Go", BackgroundTransparency = 1, Size = UDim2.fromOffset(ph and 280 or 330, ph and 82 or 88), LayoutOrder = 4, ZIndex = 23 }, empty)
+	htoy(goHolder, { Name = "GoThrow", Color = P.yellow, Icon = "nut", IconSize = ph and 40 or 44, Text = "GO THROW!", TextSize = ph and 28 or 32, Gap = 10, Position = UDim2.fromOffset(0, 4),
+		Size = UDim2.fromOffset(ph and 280 or 330, ph and 78 or 84), ZIndex = 24, OnClick = goThrow })
 	G.goThrow = goHolder
 	G.empty = empty
 end
@@ -2240,7 +1616,6 @@ local function clearCards()
 		clear(G.grid)
 	end
 	G.cards = {}
-	G.rays = {}
 	G.sig = nil
 end
 
@@ -2255,13 +1630,13 @@ local function garageMoney()
 	local floors = st.floors or 1
 	if cost and st.slots + 1 > floors * 6 then
 		local fc = EconomyConfig.FloorCosts[floors + 1]
-		G.slotBtn.SetColor(fc and store.Money >= fc and "orange" or "grey")
+		G.slotBtn.SetColor(fc and store.Money >= fc and P.orange or P.grey)
 		G.slotBtn.SetText("LEVEL " .. (floors + 1), fc and money(fc) or nil)
 	elseif cost then
-		G.slotBtn.SetColor(store.Money >= cost and "blue" or "grey")
+		G.slotBtn.SetColor(store.Money >= cost and P.blue or P.grey)
 		G.slotBtn.SetText("SLOT", money(cost))
 	else
-		G.slotBtn.SetColor("grey")
+		G.slotBtn.SetColor(P.grey)
 		G.slotBtn.SetText("SLOT", T("btn_max"))
 	end
 	local now = store.ServerNow()
@@ -2279,7 +1654,6 @@ refreshGarage = function()
 			clearCards() -- frees the 3D previews while the panel is closed
 		end
 		G.sigTab = nil
-		raysStep() -- stops the shared spin loop
 		return
 	end
 	local ph = G.compact
@@ -2297,20 +1671,22 @@ refreshGarage = function()
 	end
 	local tab = state.garageTab
 	G.bays.Text = string.format("%d/%d", parked, st.slots)
-	G.autoBtn.SetColor(#st.cars > 0 and "green" or "grey")
-	G.tabs.parked.SetBadge(parked > 0 and tostring(parked) or nil)
-	G.tabs.storage.SetBadge(stored > 0 and tostring(stored) or nil)
-	G.tabs.parked.SetColor(tab == "parked" and "gold" or "navy")
-	G.tabs.storage.SetColor(tab == "storage" and "gold" or "navy")
+	G.autoBtn.SetColor(#st.cars > 0 and P.green or P.grey)
+	G.tabs.parked.SetText(nil, tostring(parked))
+	G.tabs.storage.SetText(nil, tostring(stored))
+	G.tabs.parked.SetFlat(tab ~= "parked")
+	G.tabs.storage.SetFlat(tab ~= "storage")
 	G.sellCommons.holder.Visible = tab == "storage" and #st.cars > 0
 	commons = math.min(commons, 100) -- sellCommons sells at most 100 per press
-	G.sellCommons.SetBadge(commons > 0 and tostring(commons) or nil)
-	G.sellCommons.SetColor(commons > 0 and "red" or "grey")
+	G.sellCommons.SetText(nil, tostring(commons))
+	G.sellCommons.SetColor(commons > 0 and P.red or P.grey)
 	if ph then
-		-- phones: SELL COMMONS takes its own row above the well
-		local y = G.sellCommons.holder.Visible and G.wellY2 or G.wellY
-		G.well.Position = UDim2.fromOffset(G.wellX, y)
-		G.well.Size = UDim2.fromOffset(G.wellW, G.H - y - G.wellB)
+		-- phones: SELL COMMONS takes its own row above the grid
+		local y = G.sellCommons.holder.Visible and 284 or 216
+		G.grid.Position = UDim2.fromOffset(0, y)
+		G.grid.Size = UDim2.fromOffset(G.cw, G.ch - y)
+		G.empty.Position = G.grid.Position
+		G.empty.Size = G.grid.Size
 	end
 	local cars = {}
 	for _, car in ipairs(sortedCars(st)) do
@@ -2337,7 +1713,6 @@ refreshGarage = function()
 			G.grid.CanvasPosition = Vector2.zero -- a new tab starts at the top (an upgrade keeps the scroll)
 			G.sigTab = tab
 		end
-		raysLoop()
 	else
 		-- same cards: point them at this push's car tables (gear countdowns read them)
 		for _, car in ipairs(cars) do
@@ -2397,7 +1772,7 @@ local function garageRelayout()
 		panels.garage.root.Visible = wasOpen
 		refreshGarage()
 	elseif p.fit then
-		p.fit.Scale = fitScale(G.W, G.H + 12)
+		p.fit.Scale = fitScale(374, 786)
 	end
 end
 
@@ -2446,8 +1821,43 @@ local function refreshIndex()
 	end
 end
 
+local coreBefore = {}
+local coreTypes = { Enum.CoreGuiType.PlayerList, Enum.CoreGuiType.Chat, Enum.CoreGuiType.Backpack,
+	Enum.CoreGuiType.Health, Enum.CoreGuiType.EmotesMenu }
+
+local function refreshCoreGui()
+	if state.cine or state.hudHidden then
+		for _, kind in ipairs(coreTypes) do
+			if coreBefore[kind] == nil then
+				local ok, enabled = pcall(StarterGui.GetCoreGuiEnabled, StarterGui, kind)
+				if ok then
+					coreBefore[kind] = enabled
+					pcall(StarterGui.SetCoreGuiEnabled, StarterGui, kind, false)
+				end
+			end
+		end
+	else
+		for kind, enabled in pairs(coreBefore) do
+			pcall(StarterGui.SetCoreGuiEnabled, StarterGui, kind, enabled)
+		end
+		table.clear(coreBefore)
+	end
+end
+
+local function refreshWorldPrompts()
+	game:GetService("ProximityPromptService").Enabled = state.open == nil and not state.cine and not state.hudHidden
+end
+
+function UI.SetHUDHidden(on)
+	state.hudHidden = on
+	refreshCoreGui()
+	noteLayout()
+	refreshWorldPrompts()
+	refreshThrowHud()
+end
+
 function UI.TogglePanel(name)
-	if name ~= nil and state.cine then
+	if name ~= nil and (state.cine or state.hudHidden) then
 		return -- no menus over a cinematic
 	end
 	if name ~= nil and state.open == name then
@@ -2458,12 +1868,8 @@ function UI.TogglePanel(name)
 		if type(p) == "table" and p.root and p.scale then
 			if n == name then
 				p.root.Visible = true
-				if p.onOpen then
-					p.onOpen() -- v28 panels: pop-in + ribbon drop
-				else
-					p.scale.Scale = 0.6
-					tween(p.scale, 0.28, { Scale = 1 }, Enum.EasingStyle.Back)
-				end
+				p.scale.Scale = 0.6
+				tween(p.scale, 0.28, { Scale = 1 }, Enum.EasingStyle.Back)
 			else
 				p.root.Visible = false
 			end
@@ -2475,14 +1881,47 @@ function UI.TogglePanel(name)
 	end
 	hud.banner.Visible = name == nil -- a panel shows its own title; the top lane stays free for the tutorial card
 	noteLayout()
-	pcall(function() -- world prompts (E/F at the garage, NPCs) only when no panel is open
-		game:GetService("ProximityPromptService").Enabled = name == nil and not state.cine
-	end)
+	refreshWorldPrompts()
 	UI.Refresh()
 end
 
--- Cinematic mode (THROW fade, car drop, WRECKED screen): the whole HUD hides, open panels close and cannot open,
--- proximity prompts and movement are off. Calls are counted, every SetCinematic(true) has one SetCinematic(false).
+-- World-space labels and touch controls are outside the main HUD frames.
+local sceneConnections = {}
+local sceneHidden = {}
+
+local function hideSceneHud(item)
+	if item:IsA("BillboardGui") or (item:IsA("ScreenGui") and item.Name == "TouchGui") then
+		if sceneHidden[item] == nil then
+			sceneHidden[item] = item.Enabled
+		end
+		item.Enabled = false
+	end
+end
+
+local function setSceneHudHidden(active)
+	if active then
+		local playerGui = Players.LocalPlayer:FindFirstChildOfClass("PlayerGui")
+		for _, parent in ipairs({ Workspace, playerGui }) do
+			table.insert(sceneConnections, parent.DescendantAdded:Connect(hideSceneHud))
+			for _, item in ipairs(parent:GetDescendants()) do
+				hideSceneHud(item)
+			end
+		end
+	else
+		for _, connection in ipairs(sceneConnections) do
+			connection:Disconnect()
+		end
+		table.clear(sceneConnections)
+		for item, enabled in pairs(sceneHidden) do
+			if item.Parent then
+				item.Enabled = enabled
+			end
+		end
+		table.clear(sceneHidden)
+	end
+end
+
+-- Startup, throw, and wreck can overlap. Only the last release brings gameplay UI back.
 local cineDepth = 0
 function UI.SetCinematic(on)
 	cineDepth = math.max(0, cineDepth + (on and 1 or -1))
@@ -2492,24 +1931,27 @@ function UI.SetCinematic(on)
 	end
 	state.cine = active
 	root.Visible = not active
-	hud.toasts.Visible = not active
-	Players.LocalPlayer:SetAttribute("Cinematic", active) -- world helpers (guide beam) hide too
-	pcall(function()
-		game:GetService("ProximityPromptService").Enabled = not active and state.open == nil
-	end)
+	playLayer.Visible = not active
+	overlay.Visible = not active
+	sceneOverlay.Visible = active
+	Players.LocalPlayer:SetAttribute("Cinematic", active)
+	refreshWorldPrompts()
+	refreshCoreGui()
+	setSceneHudHidden(active)
 	if active then
-		-- a failing hook must never leave the game half in cinematic mode
 		pcall(UI.CloseOverlays)
-		pcall(UI.TogglePanel, nil) -- closing is allowed in cinematic mode, opening is not
+		pcall(UI.TogglePanel, nil)
 	end
-	pcall(function()
-		local pm = require(Players.LocalPlayer:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule"))
-		local controls = pm:GetControls()
-		if active then
-			controls:Disable()
-		else
-			controls:Enable()
-		end
+	task.defer(function()
+		pcall(function()
+			local pm = require(Players.LocalPlayer:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule"))
+			local controls = pm:GetControls()
+			if UI.IsCinematic() then
+				controls:Disable()
+			else
+				controls:Enable()
+			end
+		end)
 	end)
 	if not active then
 		pcall(UI.Refresh)
@@ -2529,499 +1971,240 @@ function UI.CloseOverlays()
 end
 
 ---------------------------------------------------------------- reveal
--- v22 "WOW" reveal: build-up (black silhouette hovering over a shaking disc, pulsing "?", energy rings pulled in,
--- the badge climbing the rarity tiers faster and faster) -> impact (flash, the car lights up and drops onto the
--- disc, shockwaves, confetti + stars, box shake, rays spin up) -> name pops letter by letter, income counts up,
--- NEW! stamp slams in last. Longer and bigger the rarer the car (Common ~1.5 s build-up, Legendary ~3.1 s).
-local MYSTERY = C(206, 212, 228)
-local REVEAL_AMBIENT, REVEAL_LIGHT = C(200, 200, 210), C(255, 250, 240)
-local GOLD = C(255, 200, 70)
-local CAR_AT = UDim2.fromOffset(350, 236) -- centre of the car in the box
-local DISC_AT = UDim2.fromOffset(350, 352)
-
-local function buildReveal()
-	-- showcase: blurred world, rarity backdrop with turning rays + light streaks, car spinning on a glowing turntable
-	local r = new("TextButton", { Name = "Reveal", Text = "", AutoButtonColor = false, Size = UDim2.fromScale(1, 1), BackgroundColor3 = C(6, 7, 12), BackgroundTransparency = 0, Visible = false, ZIndex = 60 }, overlay)
-	local glow = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.48), Size = UDim2.fromScale(1.4, 1.4), BackgroundColor3 = P.yellow, BackgroundTransparency = 0, BorderSizePixel = 0, ZIndex = 60 }, r)
-	new("UIAspectRatioConstraint", {}, glow)
-	corner(glow, 2000)
-	local glowGrad = new("UIGradient", { Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(0.5, 0.85), NumberSequenceKeypoint.new(1, 1) }), Rotation = 90 }, glow)
-	local rays = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.45), Size = UDim2.fromOffset(10, 10), BackgroundTransparency = 1, ZIndex = 60 }, r)
-	for k = 0, 11 do
-		local ray = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(2000, 60), Rotation = k * 15, BackgroundColor3 = P.yellow, BackgroundTransparency = 0.8, BorderSizePixel = 0, ZIndex = 60 }, rays)
-		new("UIGradient", { Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.2), NumberSequenceKeypoint.new(1, 1) }) }, ray)
+local function buildReveal(uiScale)
+	local revealGui = new("ScreenGui", { Name = "RevealUI", ResetOnSpawn = false, ScreenInsets = Enum.ScreenInsets.None,
+		ClipToDeviceSafeArea = false, ZIndexBehavior = gui.ZIndexBehavior, DisplayOrder = gui.DisplayOrder + 1 })
+	local backdrop = new("Frame", { Name = "Reveal", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+		Visible = false, Active = true, ZIndex = 60 }, revealGui)
+	local stage = new("Frame", { Name = "Stage", Size = UDim2.fromScale(1, 1), BackgroundColor3 = C(0, 0, 0),
+		BorderSizePixel = 0, ZIndex = 60 }, backdrop)
+	local stats = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, ZIndex = 64 }, backdrop)
+	local shade = new("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.fromScale(1, 0.44),
+		BackgroundColor3 = C(9, 12, 18), BorderSizePixel = 0, ZIndex = 64 }, stats)
+	new("UIGradient", { Rotation = 90, Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.45, 0.15), NumberSequenceKeypoint.new(1, 0.05),
+	}) }, shade)
+	local header = new("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0.055),
+		Size = UDim2.fromOffset(680, 138), BackgroundTransparency = 1, ZIndex = 65 }, stats)
+	local footer = new("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromScale(0.5, 0.965),
+		Size = UDim2.fromOffset(680, 180), BackgroundTransparency = 1, ZIndex = 65 }, stats)
+	local headScale = new("UIScale", { Scale = uiScale.Scale }, header)
+	local footScale = new("UIScale", { Scale = uiScale.Scale }, footer)
+	local function fit()
+		local size = backdrop.AbsoluteSize
+		local s = math.min(uiScale.Scale, size.X * 0.94 / 680, size.Y / 650)
+		headScale.Scale, footScale.Scale = s, s
 	end
-	-- light streaks sweeping across + floating sparkles
-	local streaks, sparks = {}, {}
-	for k = 1, 3 do
-		local st = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.new(0.5, 0, 0, 6 + k * 3), Rotation = -18, BackgroundColor3 = C(255, 255, 255), BackgroundTransparency = 0.6, BorderSizePixel = 0, ZIndex = 61 }, r)
-		new("UIGradient", { Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(1, 1) }) }, st)
-		streaks[k] = st
-	end
-	for k = 1, 26 do
-		local sp = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(6, 6), BackgroundColor3 = C(255, 255, 255), BorderSizePixel = 0, ZIndex = 61 }, r)
-		corner(sp, 3)
-		sparks[k] = { f = sp, x = math.random(), y = math.random(), v = 0.03 + math.random() * 0.06, s = 3 + math.random() * 7 }
-	end
-	-- Legendary: gold glow along the screen edges (pulses)
-	local rim = new("Frame", { Name = "Rim", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, ZIndex = 61 }, r)
-	local rimEdges = {}
-	for _, e in ipairs({
-		{ UDim2.fromScale(0, 0), UDim2.new(1, 0, 0, 110), 90, Vector2.zero },
-		{ UDim2.fromScale(0, 1), UDim2.new(1, 0, 0, 110), -90, Vector2.new(0, 1) },
-		{ UDim2.fromScale(0, 0), UDim2.new(0, 110, 1, 0), 0, Vector2.zero },
-		{ UDim2.fromScale(1, 0), UDim2.new(0, 110, 1, 0), 180, Vector2.new(1, 0) },
-	}) do
-		local f = new("Frame", { AnchorPoint = e[4], Position = e[1], Size = e[2], BackgroundColor3 = GOLD, BorderSizePixel = 0, ZIndex = 61 }, rim)
-		new("UIGradient", { Transparency = NumberSequence.new(0, 1), Rotation = e[3] }, f)
-		table.insert(rimEdges, f)
-	end
-	local box = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(700, 640), BackgroundTransparency = 1, ZIndex = 61 }, r)
-	local sc = new("UIScale", {}, box)
-	local top = text(box, { Text = T("reveal_new"), TextSize = 34, Size = UDim2.new(1, 0, 0, 40), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 62 })
-	local badge = new("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 46), Size = UDim2.fromOffset(330, 54), BackgroundColor3 = P.white, ZIndex = 62 }, box)
-	corner(badge, 27)
-	stroke(badge, P.ink, 4)
-	local badgeGrad = gradient(badge, P.yellow)
-	local badgeScale = new("UIScale", {}, badge)
-	-- Epic+: a shine stripe runs over the badge (same rounded shape, transparent but for the moving band)
-	local badgeShine = new("Frame", { Name = "Shine", Size = UDim2.fromScale(1, 1), BackgroundColor3 = P.white, BorderSizePixel = 0, Visible = false, ZIndex = 62 }, badge)
-	corner(badgeShine, 27)
-	local badgeShineGrad = new("UIGradient", { Transparency = RevealFx.ShineBand(0.25, 0.1), Rotation = 20 }, badgeShine)
-	local rarity = text(badge, { Text = "", TextSize = 36, Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 63, Outline = 3 })
-	-- turntable: glowing ellipse under the car
-	local disc = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = DISC_AT, Size = UDim2.fromOffset(470, 90), BackgroundColor3 = P.yellow, BorderSizePixel = 0, ZIndex = 61 }, box)
-	corner(disc, 200)
-	new("UIGradient", { Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.9), NumberSequenceKeypoint.new(0.5, 0.25), NumberSequenceKeypoint.new(1, 0.9) }) }, disc)
-	local ring = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = DISC_AT, Size = UDim2.fromOffset(420, 70), BackgroundTransparency = 1, ZIndex = 61 }, box)
-	corner(ring, 200)
-	local ringStroke = stroke(ring, P.white, 4)
-	local vpHolder = new("Frame", { Position = UDim2.fromOffset(40, 106), Size = UDim2.fromOffset(620, 300), BackgroundTransparency = 1, ZIndex = 62 }, box)
-	-- the pulsing "?" over the silhouette (TextSize tops out at 100: a UIScale makes it bigger)
-	local q = text(box, { Text = "?", TextSize = 100, NoFit = true, AnchorPoint = Vector2.new(0.5, 0.5), Position = CAR_AT, Size = UDim2.fromOffset(120, 120), TextXAlignment = Enum.TextXAlignment.Center,
-		TextYAlignment = Enum.TextYAlignment.Center, Outline = 5, ZIndex = 63, Visible = false })
-	local qScale = new("UIScale", { Scale = 1.6 }, q)
-	local name = text(box, { Text = "", TextSize = 64, Position = UDim2.fromOffset(0, 410), Size = UDim2.new(1, 0, 0, 70), TextXAlignment = Enum.TextXAlignment.Center, Outline = 4, ZIndex = 62 })
-	local nameScale = new("UIScale", {}, name)
-	local nameGrad = new("UIGradient", { Enabled = false, Rotation = 12 }, name) -- Epic+: shine sweep over the letters
-	local info = text(box, { Text = "", Font = BODY, TextSize = 24, Position = UDim2.fromOffset(0, 482), Size = UDim2.new(1, 0, 0, 30), TextXAlignment = Enum.TextXAlignment.Center, RichText = true, ZIndex = 62 })
-	local stamp = text(box, { Text = "NEW!", TextSize = 46, TextColor3 = P.yellow, Rotation = -14, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(600, 120), Size = UDim2.fromOffset(160, 60), TextXAlignment = Enum.TextXAlignment.Center, Outline = 4, ZIndex = 64, Visible = false })
-	local stampScale = new("UIScale", {}, stamp)
-	local ok = toy(box, { Text = T("btn_awesome"), Color = P.green, Size = UDim2.fromOffset(300, 86), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, 0), ZIndex = 63,
-		OnClick = function() UI.HideReveal() end })
-	local okScale = new("UIScale", {}, ok.holder)
-	-- impact flash over everything
-	local flash = new("Frame", { Name = "Flash", Size = UDim2.fromScale(1, 1), BackgroundColor3 = P.white, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 70 }, r)
-	panels.reveal = { root = r, rays = rays, box = box, sc = sc, top = top, badge = badge, badgeGrad = badgeGrad, badgeScale = badgeScale, badgeShine = badgeShine,
-		badgeShineGrad = badgeShineGrad, rarity = rarity, vpHolder = vpHolder, name = name, nameScale = nameScale, nameGrad = nameGrad, info = info, ok = ok, okScale = okScale,
-		glow = glow, glowGrad = glowGrad, disc = disc, ringStroke = ringStroke, streaks = streaks, sparks = sparks, stamp = stamp, stampScale = stampScale,
-		q = q, qScale = qScale, flash = flash, rim = rim, rimEdges = rimEdges, closableAt = 0 }
-	r.Activated:Connect(function()
-		-- tap anywhere closes, but never before the car is revealed (impact + 0.5 s; also eats the tap meant for the throw)
-		if os.clock() >= (panels.reveal.closableAt or 0) then
-			UI.HideReveal()
-		end
-	end)
+	uiScale:GetPropertyChangedSignal("Scale"):Connect(fit)
+	backdrop:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+	local top = text(header, { Text = "", TextSize = 26, Size = UDim2.new(1, 0, 0, 30),
+		TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 65 })
+	local badge = new("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 36),
+		Size = UDim2.fromOffset(320, 52), BorderSizePixel = 0, ZIndex = 65 }, header)
+	corner(badge, 16)
+	stroke(badge, P.ink, 3)
+	local badgeGrad = gradient(badge, P.blue)
+	local rarity = text(badge, { Text = "", TextSize = 38, Size = UDim2.fromScale(1, 1),
+		TextXAlignment = Enum.TextXAlignment.Center, Outline = 3, ZIndex = 66 })
+	local name = text(footer, { Text = "", TextSize = 56, Size = UDim2.new(1, 0, 0, 60),
+		TextXAlignment = Enum.TextXAlignment.Center, Outline = 4, ZIndex = 65 })
+	local income = text(footer, { Text = "", TextSize = 36, TextColor3 = C(137, 255, 139), Position = UDim2.fromOffset(0, 60),
+		Size = UDim2.new(1, 0, 0, 38), TextXAlignment = Enum.TextXAlignment.Center, Outline = 3, ZIndex = 65 })
+	local info = text(footer, { Text = "", Font = BODY, TextSize = 22, TextWrapped = true, Position = UDim2.fromOffset(0, 100),
+		Size = UDim2.new(1, 0, 0, 26), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 65 })
+	toy(footer, { Text = T("btn_continue"), Color = P.green, Size = UDim2.fromOffset(248, 49), TextSize = 25,
+		AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, 0), ZIndex = 66, OnClick = function() UI.HideReveal() end })
+	panels.reveal = { root = backdrop, stats = stats, stage = stage, top = top, rarity = rarity,
+		badgeGrad = badgeGrad, name = name, income = income, info = info }
+	return revealGui
 end
 
--- ends the running reveal session: every connection, tween, particle burst and effect layer goes
-local function endReveal(rv)
-	local s = rv.sess
-	if not s then
-		return
+local function revealBay(res)
+	local index = store.State and store.State.baseIndex
+	local slot = res.showcaseSlot or res.slot
+	local uid = res.showcaseUid or res.uid
+	if not (index and slot and uid) then
+		return nil
 	end
-	rv.sess = nil
-	for _, c in ipairs(s.conns) do
-		c:Disconnect()
+	local map = Workspace:FindFirstChild("GeneratedMap")
+	local bases = map and map:FindFirstChild("Bases")
+	local base = bases and bases:FindFirstChild(string.format("Base%02d", index), true)
+	local cars = base and base:FindFirstChild("Cars")
+	local bay = cars and cars:FindFirstChild("Car_" .. slot)
+	if bay and bay:GetAttribute("CarUid") == uid then
+		return bay
 	end
-	for _, x in ipairs(s.tweens) do
-		x:Cancel()
+	return nil
+end
+
+local function cloneForReveal(bay, def)
+	local model = bay and bay:Clone() or VehicleFactory.BuildCar(def, { Low = true })
+	for _, child in ipairs(model:GetDescendants()) do
+		if child:IsA("LayerCollector") or child:IsA("ParticleEmitter") or child:IsA("Trail") or child:IsA("Beam")
+			or child:IsA("Light") or child:IsA("Sound") or child:IsA("LuaSourceContainer") then
+			child:Destroy()
+		elseif child:IsA("BasePart") then
+			child.CanCollide, child.CanTouch = false, false
+			child.CanQuery = child.Transparency < 0.95
+		end
 	end
-	for _, fn in ipairs(s.stops) do
-		pcall(fn)
-	end
-	s.back:Destroy()
-	s.front:Destroy()
-	rv.flash.BackgroundTransparency = 1
-	rv.rim.Visible = false
-	rv.box.Position = UDim2.fromScale(0.5, 0.5)
-	rv.badge.Rotation = 0
-	rv.disc.Position = DISC_AT
+	model:PivotTo(CFrame.new())
+	return model
 end
 
 function UI.HideReveal()
 	local rv = panels.reveal
-	endReveal(rv)
-	if rv.root.Visible then
-		rv.root.Visible = false
-		clear(rv.vpHolder) -- frees the showcase car
-		if rv.blur then
-			rv.blur:Destroy()
-			rv.blur = nil
-		end
-		local cb = rv.onClosed
-		rv.onClosed = nil
-		if cb then
-			cb()
-		end
+	local session = rv.session
+	if not session then
+		return
 	end
+	rv.session = nil
+	if session.sync then
+		session.sync:Disconnect()
+		CineFx.Darken(1, 0)
+	end
+	for _, motion in ipairs(session.tweens) do
+		motion:Cancel()
+	end
+	rv.root.Visible = false
+	clear(rv.stage)
+	session.onClosed()
 end
 
 function UI.ShowReveal(res, onClosed)
-	local rv = panels.reveal
 	local def = CarConfig.ById[res.typeId]
 	if not def then
+		onClosed()
 		return
 	end
-	-- a reveal still running: end it first; whoever waited for that one is told it closed
-	endReveal(rv)
-	local prev = rv.onClosed
-	rv.onClosed = onClosed
-	if prev and prev ~= onClosed then
-		task.spawn(prev)
-	end
+	UI.HideReveal()
+
+	local rv = panels.reveal
 	local rc = rarityColor(res.rarity)
-	local lvl = CarConfig.Rarities[res.rarity].index
-	local prism = CarConfig.Rarities[res.rarity].prism == true -- v27 Mythic: the scene cycles through the rainbow
-	local shakeK = Players.LocalPlayer:GetAttribute("Opt_shake") == false and 0 or 1
-	-- build-up: Common 1.5 s, Uncommon 1.9, Rare 2.3, Epic 2.7, Legendary 3.1 (a faster trap pass trims it a little)
-	local buildT = math.max(1, (1.1 + 0.4 * lvl) / math.sqrt(math.max(1, res.speed or 1)))
-	local carName = string.upper(def.name)
-	local income = CarConfig.IncomeAt(def, 1)
-	local rest = {}
-	table.insert(rest, (res.merged and string.format("Merged into your copy - now Lv %d", res.merged))
-		or (res.sold and string.format("Garage full - sold for $%s", Util.FormatNumber(res.sold)))
-		or (res.slot and T("reveal_placed", res.slot)) or T("reveal_stored"))
+	local outcome = (res.merged and string.format("MERGED  ·  LEVEL %d", res.merged))
+		or (res.sold and string.format("SOLD  ·  +$%s", Util.FormatNumber(res.sold)))
+		or (res.slot and T("reveal_placed", res.slot)) or T("reveal_stored")
+	local info = { outcome }
 	if res.isNew and res.bonus and res.bonus > 0 then
-		table.insert(rest, T("reveal_first", Util.FormatNumber(res.bonus)))
+		table.insert(info, T("reveal_first", Util.FormatNumber(res.bonus)))
 	end
 	if res.pityUsed then
-		table.insert(rest, T("reveal_pity"))
+		table.insert(info, T("reveal_pity"))
 	end
-	local function infoText(v)
-		local parts = { string.format('<font color="#34D058">+%s/s</font>', Util.FormatNumber(v)) }
-		for _, l in ipairs(rest) do
-			table.insert(parts, l)
-		end
-		return table.concat(parts, "  ·  ")
+	rv.top.Text = res.isNew and T("reveal_new") or T("reveal_got")
+	rv.rarity.Text = string.upper(T("rarity_" .. res.rarity))
+	rv.badgeGrad.Color = ColorSequence.new(lift(rc, 0.35), rc)
+	rv.name.Text = string.upper(def.name)
+	rv.info.Text = table.concat(info, "  ·  ")
+	rv.income.Text = "+$" .. Util.FormatNumber(res.showcaseIncome or CarConfig.IncomeAt(def, res.merged or 1)) .. " / SEC"
+	rv.stats.Visible = false
+	rv.stage.BackgroundTransparency = 0
+
+	local bay = revealBay(res)
+	local session = { onClosed = onClosed, tweens = {} }
+	rv.session = session
+	local function move(o, seconds, props)
+		table.insert(session.tweens, tween(o, seconds, props, Enum.EasingStyle.Sine))
+	end
+	local model = cloneForReveal(bay, def)
+	local cf, size = model:GetBoundingBox()
+	local center = cf.Position
+	local cam = new("Camera", { FieldOfView = 42 }, rv.stage)
+	local function viewport(name, z)
+		return new("ViewportFrame", { Name = name, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+			CurrentCamera = cam, Ambient = C(189, 192, 207), LightColor = C(255, 234, 212),
+			LightDirection = Vector3.new(-1, -2, -1), ZIndex = z }, rv.stage)
+	end
+	local display = viewport("Showroom", 61)
+	display.ImageTransparency = 1
+	local scene = new("WorldModel", {}, display)
+	model.Parent = scene
+	local optics = viewport("Headlights", 62)
+	local lamps, common = RevealFx.HeadlightRig(model, optics, scene, center, size)
+	common = common or {}
+	local crop = new("Frame", { Name = "OpticsCloseUp", Size = UDim2.fromScale(0.46, 0.34),
+		Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
+		ClipsDescendants = true, BackgroundTransparency = 1, ZIndex = 61 }, rv.stage)
+	local function setCrop(view, active)
+		view.Parent = active and crop or rv.stage
+		view.AnchorPoint = active and Vector2.new(0.5, 0.5) or Vector2.zero
+		view.Position = active and UDim2.fromScale(0.5, 0.5) or UDim2.fromScale(0, 0)
+		view.Size = active and UDim2.fromScale(1 / 0.46, 1 / 0.34) or UDim2.fromScale(1, 1)
 	end
 
-	local s = { conns = {}, tweens = {}, stops = {}, t0 = os.clock(), tint = MYSTERY }
-	s.back = new("Frame", { Name = "FxBack", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 61 }, rv.box)
-	s.front = new("Frame", { Name = "FxFront", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 66 }, rv.box)
-	rv.sess = s
-	local function live()
-		return rv.sess == s
+	local function closeup(focus)
+		return CFrame.lookAt(focus + Vector3.new(math.max(2.4, size.X * 0.26), size.Y * 0.08, focus.Z * 0.11), focus)
 	end
-	local function stw(o, t, props, style, dir)
-		local x = tween(o, t, props, style, dir)
-		table.insert(s.tweens, x)
-		return x
-	end
-	local function later(d, fn)
-		task.delay(d, function()
-			if live() then
-				fn()
-			end
-		end)
-	end
-	-- the whole scene takes the colour of the current tier (neutral silver while it is still "?")
-	local function tint(c)
-		s.tint = c
-		for _, ray in ipairs(rv.rays:GetChildren()) do
-			ray.BackgroundColor3 = c
-		end
-		rv.glow.BackgroundColor3 = c
-		rv.disc.BackgroundColor3 = c
-		rv.ringStroke.Color = lift(c, 0.4)
-		rv.badgeGrad.Color = ColorSequence.new(lift(c, 0.35), c)
-		rv.q.TextColor3 = lift(c, 0.55)
-	end
-
-	-- reset everything a previous reveal may have left
-	rv.top.Text = "WHAT DID YOU CATCH?"
-	rv.rarity.Text = "?  ?  ?"
-	rv.badgeScale.Scale = 1
-	rv.badge.Rotation = 0
-	rv.badgeShine.Visible = false
-	rv.name.Text = carName
-	rv.name.MaxVisibleGraphemes = 0
-	rv.name.TextColor3 = rc
-	rv.nameScale.Scale = 1
-	rv.nameGrad.Enabled = false
-	rv.info.Text = ""
-	rv.info.TextTransparency = 1
-	rv.stamp.Visible = false
-	rv.stampScale.Scale = 1
-	rv.ok.holder.Visible = false
-	rv.okScale.Scale = 1
-	rv.q.Visible = true
-	rv.qScale.Scale = 1.6
-	rv.flash.BackgroundColor3 = P.white
-	rv.flash.BackgroundTransparency = 1
-	rv.rim.Visible = false
-	rv.glow.BackgroundTransparency = 0.55
-	rv.closableAt = math.huge
-	for _, sp in ipairs(rv.sparks) do
-		sp.f.BackgroundColor3 = P.white
-	end
-	tint(MYSTERY)
-
-	-- the car: a black silhouette until the impact (ImageColor3 black hides even neon parts)
-	clear(rv.vpHolder)
-	rv.vpHolder.Position = UDim2.fromOffset(40, 51)
-	local vp, model = carViewport(rv.vpHolder, def, { Size = UDim2.fromScale(1, 1), ZIndex = 62 })
-	vp.ImageColor3 = C(0, 0, 0)
-	vp.Ambient = C(0, 0, 0)
-	vp.LightColor = C(0, 0, 0)
-	-- safety: CarPreload has normally downloaded this car already; the impact waits (max 0.8 s) if it has not
-	task.spawn(function()
-		pcall(function()
-			ContentProvider:PreloadAsync({ model })
-		end)
-		s.modelReady = true
-	end)
-	if not rv.blur then
-		rv.blur = new("BlurEffect", { Name = "RevealBlur", Size = 0 }, game:GetService("Lighting"))
-		tween(rv.blur, 0.35, { Size = 22 })
-	end
+	cam.CFrame = closeup(lamps[1].focus)
+	local aspect = rv.root.AbsoluteSize.X / math.max(1, rv.root.AbsoluteSize.Y)
+	local distance = math.max(8, size.Y * 1.8, size.Z * (1.22 / math.clamp(aspect, 0.4, 1.7)))
+	local finalAim = center + Vector3.new(size.X * 0.16, 0, 0)
+	local hero = CFrame.lookAt(finalAim + Vector3.new(size.X * 0.5 + distance, size.Y * 0.3, 0), finalAim)
 	rv.root.Visible = true
-	rv.shownAt = os.clock()
-	rv.sc.Scale = 0.2
-	stw(rv.sc, 0.45, { Scale = 1 }, Enum.EasingStyle.Back)
-	UI.Sfx("charge")
 
-	-- per frame: rays, glow, streaks, sparks, turntable, hover/drop, shakes
-	local rayAngle, camA = 0, math.rad(35)
-	table.insert(s.conns, RunService.RenderStepped:Connect(function(dt)
-		local now = os.clock()
-		local t = now - s.t0
-		local imp = s.impact
-		local f = imp and 1 or math.clamp(t / buildT, 0, 1)
-		local since = imp and (now - imp) or 0
-		local base = 18 + lvl * 4
-		rayAngle = (rayAngle + (imp and (base + 900 * math.exp(-since * 2.5)) or (10 + f * 110)) * dt) % 360
-		rv.rays.Rotation = rayAngle
-		local g = imp and (1.3 + math.sin(t * 2) * 0.05) or (1.2 + f * 0.1 + math.sin(t * (6 + f * 8)) * (0.02 + f * 0.04))
-		rv.glow.Size = UDim2.fromScale(g, g)
-		for k, st in ipairs(rv.streaks) do
-			local ph = ((t * (0.35 + k * 0.12)) + k * 0.33) % 1.6 - 0.3
-			st.Position = UDim2.fromScale(ph, 0.25 + k * 0.18)
-		end
-		local rise = imp and (1 + lvl * 0.3) or (0.6 + f * 2.5) -- sparkles get sucked up during the build-up
-		for _, sp in ipairs(rv.sparks) do
-			sp.y = sp.y - sp.v * dt * rise
-			if sp.y < -0.05 then
-				sp.y, sp.x = 1.05, math.random()
+	task.spawn(function()
+		task.wait(0.12)
+		for i, lamp in ipairs(lamps) do
+			if rv.session ~= session then
+				return
 			end
-			sp.f.Position = UDim2.fromScale(sp.x + math.sin(t + sp.s) * 0.01, sp.y)
-			sp.f.Size = UDim2.fromOffset(sp.s, sp.s)
-			sp.f.BackgroundTransparency = 0.2 + 0.6 * math.abs(math.sin(t * 3 + sp.s))
-		end
-		if rv.stamp.Visible then
-			rv.stamp.Rotation = -14 + math.sin(t * 4) * 4
-		end
-		-- turntable: slow while hidden, a fast spin on impact that settles
-		camA = camA + (imp and (0.9 + 2.6 * math.exp(-since * 1.8)) or 0.35) * dt
-		if model.Parent then
-			fitCamera(vp, model, camA)
-		end
-		-- hover (trembling more and more) -> drop onto the disc with a bounce
-		local x, y
-		if imp then
-			local a = math.clamp(since / 0.55, 0, 1)
-			x, y = 0, -55 * (1 - TweenService:GetValue(a, Enum.EasingStyle.Bounce, Enum.EasingDirection.Out))
-		else
-			local j = f * f * 5 * shakeK
-			x, y = (math.random() - 0.5) * j, -55 + math.sin(t * 3) * 5 + (math.random() - 0.5) * j
-		end
-		rv.vpHolder.Position = UDim2.fromOffset(40 + x, 106 + y)
-		local dj = imp and 0 or f * (4 + lvl) * shakeK
-		rv.disc.Position = UDim2.fromOffset(350 + (math.random() - 0.5) * dj, 352 + (math.random() - 0.5) * dj * 0.5)
-		if rv.q.Visible then
-			rv.qScale.Scale = 1.6 * (1 + (0.08 + f * 0.1) * math.sin(t * (5 + f * 12)))
-		end
-		-- box shake after the impact (and a small kick for the NEW! stamp)
-		local bm = imp and (10 + lvl * 3) * math.exp(-since * 7) or 0
-		if s.kickAt then
-			bm = bm + 6 * math.exp(-(now - s.kickAt) * 9)
-		end
-		bm = bm * shakeK
-		rv.box.Position = UDim2.new(0.5, (math.random() - 0.5) * 2 * bm, 0.5, (math.random() - 0.5) * 2 * bm)
-		if s.badgeAt then
-			local e = now - s.badgeAt
-			rv.badge.Rotation = math.sin(e * 50) * 8 * math.exp(-e * 8) * shakeK
-		end
-		if rv.rim.Visible then
-			local p = 0.15 + 0.3 * (0.5 + 0.5 * math.sin(t * 3.2))
-			for _, e in ipairs(rv.rimEdges) do
-				e.BackgroundTransparency = p
-				if prism then
-					e.BackgroundColor3 = Color3.fromHSV((t * 0.3 + 0.5) % 1, 0.65, 1)
+			if i == 2 then
+				display.ImageTransparency = 1
+				if #common > 0 then
+					for _, surface in ipairs(common) do surface.part.Transparency = 1 end
+				end
+				move(cam, 0.28, { CFrame = closeup(lamp.focus) })
+				task.wait(0.28)
+				if rv.session ~= session then
+					return
 				end
 			end
-		end
-		if prism and imp then
-			tint(Color3.fromHSV((t * 0.3) % 1, 0.7, 1))
-		end
-	end))
-
-	-- energy rings pulled into the car, faster towards the impact
-	task.spawn(function()
-		while live() and not s.impact do
-			local f = math.clamp((os.clock() - s.t0) / buildT, 0, 1)
-			RevealFx.Implode(s.front, { pos = CAR_AT, color = s.tint, dur = 0.6 - f * 0.2, thick = 4 + f * 6, from = Vector2.new(620, 620), to = Vector2.new(40, 40) })
-			task.wait(math.max(0.12, 0.42 - f * 0.3))
-		end
-	end)
-
-	-- timeline
-	task.spawn(function()
-		-- 1) tier climb: two "?" ticks, then every rarity below the real one, each tick faster; the real one lands on impact
-		local steps = { false, false }
-		for i = 1, lvl - 1 do
-			table.insert(steps, CarConfig.RarityOrder[i])
-		end
-		local ratio, m = 0.78, #steps
-		local first = (buildT - 0.2) * (1 - ratio) / (1 - ratio ^ m)
-		task.wait(0.2)
-		for j, step in ipairs(steps) do
-			if not live() then
-				return
-			end
-			rv.rarity.Text = step and string.upper(T("rarity_" .. step)) or "?  ?  ?"
-			tint(step and rarityColor(step) or MYSTERY)
-			rv.badgeScale.Scale = 1.18
-			stw(rv.badgeScale, 0.12, { Scale = 1 })
 			UI.Sfx("click")
-			task.wait(first * ratio ^ (j - 1))
+			if lamp.shared then
+				setCrop(optics, true)
+			elseif #lamp.surfaces == 0 then
+				-- Some Store cars have the entire front, including the lenses, in one texture.
+				-- Show the original texture at the car's surface instead of floating proxy lights.
+				setCrop(display, true)
+				display.Ambient = C(70, 78, 91)
+				move(display, 0.12, { ImageTransparency = 0.20 })
+			end
+			for _, surface in ipairs(lamp.shared and common or lamp.surfaces) do
+				move(surface.part, 0.12, { Transparency = surface.alpha })
+			end
+			task.wait(0.37)
 		end
-		local w0 = os.clock()
-		while live() and not s.modelReady and os.clock() - w0 < 0.8 do
-			task.wait(0.05)
-		end
-		if not live() then
+		if rv.session ~= session then
 			return
 		end
 
-		-- 2) impact
-		s.impact = os.clock()
-		rv.closableAt = s.impact + 0.5
-		tint(rc)
-		for _, sp in ipairs(rv.sparks) do
-			sp.f.BackgroundColor3 = math.random() < 0.5 and rc or P.white
-		end
-		rv.top.Text = res.isNew and T("reveal_new") or T("reveal_got")
-		UI.Sfx(lvl >= 4 and "revealBig" or "reveal")
-		rv.flash.BackgroundTransparency = 0
-		stw(rv.flash, 0.5, { BackgroundTransparency = 1 })
-		rv.q.Visible = false
-		stw(vp, 0.35, { ImageColor3 = P.white, Ambient = REVEAL_AMBIENT, LightColor = REVEAL_LIGHT })
-		stw(rv.glow, 0.3, { BackgroundTransparency = 0 })
-		rv.rarity.Text = "★ " .. string.upper(T("rarity_" .. res.rarity)) .. " ★"
-		rv.badgeScale.Scale = 2
-		stw(rv.badgeScale, 0.35, { Scale = 1 }, Enum.EasingStyle.Back)
-		s.badgeAt = os.clock()
-		-- shockwaves: two flat rings across the turntable, a round one from the car for Epic+
-		RevealFx.Shockwave(s.back, { pos = DISC_AT, from = Vector2.new(120, 24), to = Vector2.new(1100, 230), dur = 0.75, color = rc, thick = 12 })
-		RevealFx.Shockwave(s.back, { pos = DISC_AT, from = Vector2.new(80, 16), to = Vector2.new(820, 170), dur = 0.7, color = P.white, thick = 7, delay = 0.09 })
-		if lvl >= 4 then
-			RevealFx.Shockwave(s.front, { pos = CAR_AT, from = Vector2.new(60, 60), to = Vector2.new(900, 900), dur = 0.8, color = lift(rc, 0.4), thick = 9, delay = 0.16 })
-		end
-		table.insert(s.stops, RevealFx.Burst(s.front, { at = CAR_AT, colors = { rc, P.white, lift(rc, 0.5), P.yellow }, count = RevealFx.Count(), power = 0.85 + lvl * 0.08 }))
-		if lvl >= 4 then
-			-- Epic / Legendary: shine sweeps over the name and the badge
-			rv.name.TextColor3 = P.white
-			rv.nameGrad.Color = prism
-					and ColorSequence.new({ -- Mythic: a rainbow band slides over the letters
-						ColorSequenceKeypoint.new(0, C(255, 90, 130)), ColorSequenceKeypoint.new(0.25, C(255, 200, 70)),
-						ColorSequenceKeypoint.new(0.5, C(120, 255, 140)), ColorSequenceKeypoint.new(0.75, C(90, 200, 255)),
-						ColorSequenceKeypoint.new(1, C(200, 90, 255)),
-					})
-				or ColorSequence.new({
-					ColorSequenceKeypoint.new(0, rc), ColorSequenceKeypoint.new(0.42, rc), ColorSequenceKeypoint.new(0.5, P.white),
-					ColorSequenceKeypoint.new(0.58, rc), ColorSequenceKeypoint.new(1, rc),
-				})
-			rv.nameGrad.Enabled = true
-			table.insert(s.tweens, RevealFx.Sweep(rv.nameGrad, 0.9, 1.1))
-			rv.badgeShine.Visible = true
-			table.insert(s.tweens, RevealFx.Sweep(rv.badgeShineGrad, 0.9, 1.1))
-		end
-		if lvl >= 5 then
-			-- Legendary: gold rim glow + a second, golden flash with its own burst
-			rv.rim.Visible = true
-			for _, e in ipairs(rv.rimEdges) do
-				e.BackgroundColor3 = prism and rc or GOLD -- a Mythic reveal recoloured the rim every frame
+		setCrop(optics, false)
+		setCrop(display, false)
+		display.ImageTransparency = 1
+		display.Ambient = C(189, 192, 207)
+		for _, surface in ipairs(common) do surface.part.Transparency = surface.alpha end
+		local realCamera = Workspace.CurrentCamera
+		if bay and bay.Parent and realCamera then
+			local pivot = bay:GetPivot()
+			local function sync()
+				realCamera.FieldOfView = cam.FieldOfView
+				realCamera.CFrame = pivot * cam.CFrame
 			end
-			later(0.35, function()
-				local fc = prism and rc or GOLD
-				rv.flash.BackgroundColor3 = fc
-				rv.flash.BackgroundTransparency = 0.15
-				stw(rv.flash, 0.6, { BackgroundTransparency = 1 })
-				RevealFx.Shockwave(s.front, { pos = CAR_AT, from = Vector2.new(80, 80), to = Vector2.new(1000, 1000), dur = 0.9, color = fc, thick = 12 })
-				local burstCols = prism and { C(255, 90, 130), C(255, 200, 70), C(120, 255, 140), C(90, 200, 255), C(200, 90, 255), P.white }
-					or { GOLD, P.white, P.yellow }
-				table.insert(s.stops, RevealFx.Burst(s.front, { at = CAR_AT, colors = burstCols, count = RevealFx.Count(prism and 0.8 or 0.5), power = 1.1 }))
-				UI.Sfx("combo")
-			end)
+			sync()
+			session.sync = RunService.PreRender:Connect(sync)
+			CineFx.Darken(0, 0)
+			move(rv.stage, 0.42, { BackgroundTransparency = 1 })
+		else
+			new("Part", { Anchored = true, Size = Vector3.new(size.X * 1.1, 0.38, size.Z * 1.5),
+				Position = Vector3.new(0, center.Y - size.Y * 0.5 - 0.19, 0), Color = C(48, 53, 61),
+				Material = Enum.Material.Metal }, scene)
+			move(display, 0.38, { ImageTransparency = 0 })
 		end
-		later(0.5, function()
-			-- AWESOME bounces in (a tap anywhere closes from now on too)
-			rv.ok.holder.Visible = true
-			rv.okScale.Scale = 0
-			stw(rv.okScale, 0.4, { Scale = 1 }, Enum.EasingStyle.Back)
-		end)
-
-		-- 3) the name pops in letter by letter
-		task.wait(0.12)
-		if not live() then
-			return
-		end
-		UI.Sfx("fanfare")
-		rv.nameScale.Scale = 1.3
-		stw(rv.nameScale, 0.4, { Scale = 1 }, Enum.EasingStyle.Back)
-		local n = utf8.len(carName) or #carName
-		local per = math.clamp(0.5 / math.max(n, 1), 0.025, 0.06)
-		for i = 1, n do
-			rv.name.MaxVisibleGraphemes = i
-			task.wait(per)
-			if not live() then
-				return
-			end
-		end
-		rv.name.MaxVisibleGraphemes = -1
-
-		-- 4) info line fades in, income counts up
-		rv.info.Text = infoText(0)
-		stw(rv.info, 0.25, { TextTransparency = 0 })
-		local c0, dur = os.clock(), 0.7
-		while true do
-			local a = math.min(1, (os.clock() - c0) / dur)
-			rv.info.Text = infoText(math.floor(income * (1 - (1 - a) ^ 3) + 0.5))
-			if a >= 1 then
-				break
-			end
-			task.wait(1 / 30)
-			if not live() then
-				return
-			end
-		end
-		UI.Sfx("ping")
-
-		-- 5) NEW! stamp slams in last
-		if res.isNew then
-			task.wait(0.1)
-			if not live() then
-				return
-			end
-			rv.stamp.Visible = true
-			rv.stampScale.Scale = 3
-			stw(rv.stampScale, 0.3, { Scale = 1 }, Enum.EasingStyle.Back)
-			later(0.12, function()
-				UI.Sfx("clank")
-				s.kickAt = os.clock()
-				RevealFx.Shockwave(s.front, { pos = UDim2.fromOffset(600, 120), from = Vector2.new(60, 40), to = Vector2.new(320, 220), dur = 0.45, color = P.yellow, thick = 6 })
-			end)
+		move(cam, 0.56, { CFrame = hero })
+		UI.Sfx(CarConfig.Rarities[res.rarity].index >= 4 and "revealBig" or "reveal")
+		task.wait(0.5)
+		if rv.session == session then
+			rv.stats.Visible = true
 		end
 	end)
 end
@@ -3057,7 +2240,6 @@ local function refreshHud()
 		hud.bagText.Text = string.format("CARRYING  %d / %d", carried, cap) .. (risk > 1 and string.format("   RISK x%s", risk) or "")
 		hud.bagFill.Size = UDim2.fromScale(math.clamp(carried / cap, 0, 1), 1)
 	end
-	hud.throw.holder.Visible = state.nearTrap and state.open == nil
 	refreshThrowHud()
 	-- "can unlock" dot on TELEPORT
 	local dot = false
@@ -3135,15 +2317,24 @@ function UI.Init(storeModule, actionTable)
 	end)
 	root = new("Frame", { Name = "Root", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1) }, gui)
 	local uiScale = new("UIScale", {}, root)
+	local playGui = new("ScreenGui", { Name = "PlayUI", ResetOnSpawn = false, ZIndexBehavior = gui.ZIndexBehavior,
+		DisplayOrder = gui.DisplayOrder - 1, ScreenInsets = gui.ScreenInsets })
+	playLayer = new("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1) }, playGui)
+	local playScale = new("UIScale", {}, playLayer)
 	-- above the Cine layer (45), same scale as the HUD: nothing of a pop-up can fall off a phone screen
 	overlay = new("Frame", { Name = "Overlay", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 60 }, gui)
 	local ovScale = new("UIScale", {}, overlay)
+	sceneOverlay = new("Frame", { Name = "SceneOverlay", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1),
+		Visible = false, ZIndex = 60 }, gui)
+	local sceneScale = new("UIScale", {}, sceneOverlay)
 	local function rescale()
 		local vp = gui.AbsoluteSize.Magnitude > 0 and gui.AbsoluteSize or (Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize) or Vector2.new(1280, 720)
 		local s = math.clamp(math.min(vp.Y / 760, vp.X / 1240), 0.5, 1.2)
-		uiScale.Scale, ovScale.Scale = s, s
+		uiScale.Scale, ovScale.Scale, playScale.Scale, sceneScale.Scale = s, s, s, s
 		root.Size = UDim2.fromScale(1 / s, 1 / s)
-		overlay.Size = UDim2.fromScale(1 / s, 1 / s)
+		overlay.Size = root.Size
+		sceneOverlay.Size = root.Size
+		playLayer.Size = root.Size
 		-- the logical screen (what the panels are laid out in); the garage picks its desktop / phone layout from it
 		state.logical = Vector2.new(vp.X / s, vp.Y / s)
 		garageRelayout()
@@ -3193,8 +2384,11 @@ function UI.Init(storeModule, actionTable)
 	buildTeleport()
 	buildGarage()
 	buildIndex()
-	buildReveal()
+	local revealGui = buildReveal(uiScale)
 	gui.Parent = player:WaitForChild("PlayerGui")
+	playGui.Parent = gui.Parent
+	revealGui.Parent = gui.Parent
+	UI.SetCinematic(true) -- released by JoinFlow after the camera reaches the player
 	UI.SetZoneName("plaza")
 
 	local lastMoney = 0
@@ -3220,10 +2414,7 @@ function UI.Kit()
 		new = new, toy = toy, text = text, corner = corner, stroke = stroke, gradient = gradient, list = list, clear = clear,
 		tween = tween, pill = pill, lift = lift, panelShell = panelShell, scroller = scroller, carViewport = carViewport,
 		card = card, inset = inset, padding = padding, dialogShell = dialogShell,
-		-- v28 cartoon kit (garage + settings)
-		v28 = { panel = panel28, candy = candy, label = vlabel, icon = toyIcon, well = well28, checker = checker28, stroke = inkStroke, grad = grad2,
-			gloss = gloss28, fitScale = fitScale, CANDY = CANDY, V = V },
-		P = P, HEAD = HEAD, BODY = BODY, root = root, gui = gui, overlay = overlay, hud = hud, panels = panels, state = state, store = store,
+		P = P, HEAD = HEAD, BODY = BODY, root = root, gui = gui, overlay = overlay, sceneOverlay = sceneOverlay, hud = hud, panels = panels, state = state, store = store,
 		actions = actions, PART_ICON = PART_ICON, confirm = UI.Confirm,
 	}
 end

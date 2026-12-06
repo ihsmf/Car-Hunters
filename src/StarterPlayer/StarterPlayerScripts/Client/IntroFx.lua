@@ -503,7 +503,7 @@ function Intro.Play(st)
 	-- everything that can fail runs protected, so the cleanup below always gives the player back the controls
 	local skip
 	pcall(function()
-		skip = K.toy(K.overlay, { Text = "SKIP  >", Color = K.P.grey, Size = UDim2.fromOffset(150, 56), AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -24, 1, -24),
+		skip = K.toy(K.sceneOverlay, { Text = "SKIP  >", Color = K.P.grey, Size = UDim2.fromOffset(150, 56), AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -24, 1, -24),
 			TextSize = 22, ZIndex = 95, OnClick = function() skipped = true end })
 		local actor, track = makeActor()
 		if actor then

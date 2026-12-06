@@ -99,14 +99,8 @@ function Cine.IsDark()
 	return vignette ~= nil and vignette.BackgroundTransparency < 0.05
 end
 
-local StarterGui = game:GetService("StarterGui")
 function Cine.Letterbox(on, t)
-	local h = on and 0.12 or 0 -- a share of the real screen height: the same look on phones, tablets and PCs
-	-- the Roblox chat and player list would sit over the bars: hidden while the bars are up
-	pcall(function()
-		StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Chat, not on)
-		StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, not on)
-	end)
+	local h = on and 0.12 or 0
 	tw(topBar, t or 0.35, { Size = UDim2.new(1, 0, h, 0) })
 	tw(botBar, t or 0.35, { Size = UDim2.new(1, 0, h, 0) })
 end

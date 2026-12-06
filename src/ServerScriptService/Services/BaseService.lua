@@ -603,7 +603,6 @@ function Base.RefreshAll(player)
 	if b.trapLevel ~= trapLevel then
 		applyTrapLevel(b, trapLevel)
 	end
-	local now = os.clock()
 	local bySlot = {}
 	for _, c in ipairs(d.cars) do
 		if c.parkedSlot then
@@ -616,18 +615,17 @@ function Base.RefreshAll(player)
 		if not pad then
 			car = nil
 		end
-		local hidden = car and s.hidden[car.uid] and s.hidden[car.uid] > now
 		if slot > d.garageSlotCount then
 			setPad(pad, "locked")
 			car = nil
-		elseif car and not hidden then
+		elseif car then
 			local def = CarConfig.ById[car.typeId]
 			setPad(pad, "occupied", CarConfig.Rarities[def.rarity].color)
 		else
 			setPad(pad, "free")
 		end
 		local gear = car and GearConfig.Active(car.gear) and car.gear
-		local want = (car and not hidden) and (car.uid .. ":" .. car.level .. ":" .. (gear and (gear.id .. "@" .. gear.exp) or "-")) or nil
+		local want = car and (car.uid .. ":" .. car.level .. ":" .. (gear and (gear.id .. "@" .. gear.exp) or "-")) or nil
 		if b.sig[slot] ~= want then
 			if b.carModels[slot] then
 				b.carModels[slot]:Destroy()
@@ -638,6 +636,7 @@ function Base.RefreshAll(player)
 				local def = CarConfig.ById[car.typeId]
 				local model = buildCarModel(def, car.level, BaseLayout.SlotCFrame(b.index, slot), car)
 				model.Name = "Car_" .. slot
+				model:SetAttribute("CarUid", car.uid)
 				model.Parent = b.cars
 				b.carModels[slot] = model
 			end

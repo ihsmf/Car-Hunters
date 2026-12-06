@@ -131,6 +131,12 @@ function Markers.Start(kit, extraModule)
 	local tri = K.text(arrow, { Text = "➤", Font = K.BODY, TextSize = 52, Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 30, TextColor3 = K.P.orange })
 	K.new("UIStroke", { Color = K.P.ink, Thickness = 3 }, tri)
 	arrowLabel = tri
+	local player = Players.LocalPlayer
+	player:GetAttributeChangedSignal("Cinematic"):Connect(function()
+		if K.state.cine then
+			arrow.Visible = false
+		end
+	end)
 
 	store.Changed.Event:Connect(ensureBase)
 	local t = 0

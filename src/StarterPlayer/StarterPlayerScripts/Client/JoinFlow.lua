@@ -1,51 +1,78 @@
--- Join flow: a short camera preview of the plaza as soon as the player is in, then
---  * new players (tutorial 0): a centred "NEED A TUTORIAL?" card over the preview - YES plays the intro cinematic and
---    starts the step tutorial, SKIP marks the tutorial done;
---  * everyone else: the preview just ends.
--- It always finishes with a smooth glide to the normal camera behind the character (never looking at the floor).
+-- One light chase shot after startup assets are ready, followed by the existing tutorial choice.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local MapConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MapConfig"))
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local MapConfig = require(Shared:WaitForChild("MapConfig"))
+local CarConfig = require(Shared:WaitForChild("CarConfig"))
+local VehicleFactory = require(Shared:WaitForChild("VehicleFactory"))
+local JoinPreload = require(script.Parent:WaitForChild("JoinPreload"))
+local CarPreload = require(script.Parent:WaitForChild("CarPreload"))
 
 local Join = {}
 local UI, Cine, K, Intro, Tutorial
 
--- camera orbit around the plaza centre while waiting; returns a stop function
-local function orbit(cam)
-	local hub = MapConfig.Hub -- the round square with the shops (v23)
-	local centre = hub and Vector3.new(hub.x, 4, hub.z) or Vector3.new(0, 4, (MapConfig.StartZ + MapConfig.EntryZ) / 2)
-	local t0 = os.clock()
-	local conn = RunService.RenderStepped:Connect(function()
-		local a = (os.clock() - t0) * 0.12 + 0.6
-		cam.CFrame = CFrame.lookAt(centre + Vector3.new(math.cos(a) * 120, 58, math.sin(a) * 120), centre)
-	end)
-	return function()
-		conn:Disconnect()
+local function playerCamera(cam)
+	local character = Players.LocalPlayer.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if root and humanoid then
+		local aim = root.Position + Vector3.new(0, 2.5, 0)
+		local look = root.CFrame.LookVector
+		local direction = Vector3.new(look.X, 0, look.Z)
+		if direction.Magnitude < 0.01 then direction = Vector3.new(0, 0, -1) end
+		cam.CameraSubject = humanoid
+		cam.CFrame = CFrame.lookAt(aim - direction.Unit * 12 + Vector3.new(0, 3.5, 0), aim)
+		cam.Focus = CFrame.new(aim)
 	end
 end
 
-local function rootPart()
-	local char = Players.LocalPlayer.Character
-	return char and char:FindFirstChild("HumanoidRootPart")
-end
-
--- ease the camera down to "behind the character, looking ahead", then hand it back to the player
-local function glideHome(cam, t)
-	local hrp = rootPart()
-	if hrp then
-		local look = hrp.CFrame.LookVector
-		local flat = Vector3.new(look.X, 0, look.Z)
-		flat = flat.Magnitude > 0.1 and flat.Unit or Vector3.new(0, 0, -1)
-		local eye = hrp.Position - flat * 14 + Vector3.new(0, 5, 0)
-		local goal = CFrame.lookAt(eye, hrp.Position + flat * 10 + Vector3.new(0, 1.5, 0))
-		Cine.Move(goal, t, Enum.EasingStyle.Quad)
-		task.wait(t)
-		Cine.Release(0.2)
-		cam.CFrame = goal -- the default camera continues from here
-	else
-		Cine.Release(0.2)
+-- Stay on the broad paved apron and go under the run-start arch through its wide centre.
+local function chase(cam, props)
+	local character = Players.LocalPlayer.Character
+	local human = character and character:FindFirstChildOfClass("Humanoid")
+	if not human then return end
+	local car = VehicleFactory.BuildCar(CarConfig.ById.mazta_rx7, { Low = true })
+	car.Parent = props
+	for _, item in ipairs(car:GetDescendants()) do
+		if item:IsA("BasePart") then
+			item.Anchored, item.CanCollide, item.CanQuery, item.CanTouch = true, false, false, false
+		end
+	end
+	local apron = MapConfig.RunApron
+	local h = 0.5
+	local a = Vector3.new(-apron.half * 0.66, h, apron.z1 + 11)
+	local b = Vector3.new(-apron.half * 0.23, h, apron.z1 + 9)
+	local c = Vector3.new(-0.6, h, apron.z1 + 20)
+	local d = Vector3.new(0, h, apron.z2 - 2)
+	local function shot(t)
+		local s = 1 - t
+		local pos = a * s ^ 3 + b * (3 * s ^ 2 * t) + c * (3 * s * t ^ 2) + d * t ^ 3
+		local tangent = ((b - a) * s ^ 2 + (c - b) * (2 * s * t) + (d - c) * t ^ 2).Unit
+		local side = Vector3.new(-tangent.Z, 0, tangent.X)
+		car:PivotTo(CFrame.new(pos) * CFrame.Angles(0, math.atan2(-tangent.Z, tangent.X), 0))
+		local rise = t ^ 2
+		local eye = pos - tangent * (16 + rise * 9) + side * (4 * (1 - t)) + Vector3.new(0, 3.7 + rise * 9, 0)
+		local aim = pos + tangent * 4 + Vector3.new(0, 2.1, 0)
+		cam.CFrame = CFrame.lookAt(eye, aim)
+		cam.Focus = CFrame.new(aim)
+	end
+	cam.FieldOfView = 65
+	shot(0)
+	JoinPreload.Hide()
+	Cine.Darken(0, 0.23)
+	UI.Sfx("drive")
+	local start, title = os.clock(), false
+	while Players.LocalPlayer.Character == character and human.Health > 0 do
+		local t = math.min(1, (os.clock() - start) / 3.5)
+		shot(t)
+		if t >= 0.65 and not title then
+			title = true
+			Cine.Title("CAR HUNTERS", Color3.fromRGB(255, 210, 63), 1.3, 108, 0.25)
+		end
+		if t >= 1 then break end
+		RunService.RenderStepped:Wait()
 	end
 end
 
@@ -54,7 +81,7 @@ local function ask()
 	local P = K.P
 	local choice
 	-- v23 layers: 82 (over the checkpoint card 78 and WelcomeBack 80, under Confirm 85)
-	local dim = K.new("Frame", { Name = "TutorialAsk", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 82 }, K.overlay)
+	local dim = K.new("Frame", { Name = "TutorialAsk", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 82 }, K.sceneOverlay)
 	-- v23: shared dialog shell (drop shadow + orange header strip with the welcome line)
 	local card, shell = K.dialogShell(dim, { Position = UDim2.fromScale(0.5, 0.55), Size = UDim2.fromOffset(560, 300), ZIndex = 83, Color = P.orange, HeadH = 56,
 		Title = "WELCOME TO CAR HUNTERS!", TitleSize = 26 })
@@ -75,53 +102,48 @@ local function ask()
 	return choice == true
 end
 
-local function run(st)
+local function run(st, playIntro)
 	local cam = Cine.Take()
-	local stop = orbit(cam)
-	local newPlayer = (st.tutorial or 0) == 0
-	local cineOn = false
-	local ok, err = pcall(function()
-		if newPlayer then
-			UI.SetCinematic(true) -- HUD away while the question is on screen
-			cineOn = true
-			Cine.Title("CAR HUNTERS", Color3.fromRGB(255, 210, 63), 2.2, 110, 0.22)
-			task.wait(1.2)
-			local yes = ask()
-			stop()
-			UI.SetCinematic(false)
-			cineOn = false
-			if yes then
-				Intro.Play(st) -- the shown steps; ends by starting the step tutorial
-				cam = Cine.Take()
-			else
-				Tutorial.Skip()
-			end
+	Cine.Darken(1, 0)
+	local props = Instance.new("Folder")
+	props.Name = "JoinScene"
+	props.Parent = Workspace
+	if playIntro then
+		local ok, err = pcall(chase, cam, props)
+		if not ok then warn("[JoinFlow] " .. tostring(err)) end
+	end
+	Cine.Darken(1, 0)
+	props:Destroy()
+	Cine.ClearText()
+	playerCamera(cam)
+	Cine.Release(0.12)
+	JoinPreload.Hide()
+	Cine.Darken(0, 0.24)
+	if st and (st.tutorial or 0) == 0 then
+		if ask() then
+			Intro.Play(st)
 		else
-			Cine.Title("CAR HUNTERS", Color3.fromRGB(255, 210, 63), 1.8, 110, 0.22)
-			task.wait(2.4)
-			stop()
-		end
-	end)
-	stop()
-	if not ok then
-		warn("[JoinFlow] " .. tostring(err))
-		if cineOn then
-			UI.SetCinematic(false)
+			Tutorial.Skip()
 		end
 	end
-	glideHome(cam, 1.2)
 end
 
 function Join.Start(ui, cine, intro, tutorial)
 	UI, Cine, Intro, Tutorial = ui, cine, intro, tutorial
 	K = UI.Kit()
 	task.spawn(function()
-		local st
-		repeat
-			task.wait(0.3)
-			st = K.store.State
-		until st and rootPart() and Workspace:FindFirstChild("GeneratedMap")
-		run(st)
+		local ok, err = pcall(function()
+			local playIntro = JoinPreload.Wait(function() return K.store.State end, K.gui)
+			run(K.store.State, playIntro)
+		end)
+		if not ok then
+			warn("[JoinFlow] " .. tostring(err))
+			JoinPreload.Hide()
+			Cine.Release(0.2)
+			Cine.Darken(0, 0.2)
+		end
+		CarPreload.Start()
+		UI.SetCinematic(false)
 	end)
 end
 

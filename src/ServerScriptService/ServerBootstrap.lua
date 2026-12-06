@@ -119,6 +119,29 @@ if not Workspace:FindFirstChild("GeneratedMap") then
 	end
 end
 
+local function publishStartupManifest()
+	local map = Workspace:FindFirstChild("GeneratedMap")
+	if not map then
+		return
+	end
+	local storage = game:GetService("ReplicatedStorage")
+	local manifest = require(Shared:WaitForChild("StartupManifest"))
+	local folders = {}
+	for _, folder in ipairs(map:GetChildren()) do
+		folders[folder.Name] = manifest.MapCount(folder)
+	end
+	local payload = {
+		map = folders,
+		cars = manifest.CountModels(storage:FindFirstChild("CarModels")),
+		parts = manifest.CountModels(storage:FindFirstChild("PartModels")),
+	}
+	storage:SetAttribute(manifest.Attribute, game:GetService("HttpService"):JSONEncode(payload))
+end
+local manifestOk, manifestError = pcall(publishStartupManifest)
+if not manifestOk then
+	warn("[CarHunters] optional startup asset manifest failed:", manifestError)
+end
+
 local Services = ServerScriptService:WaitForChild("Services")
 local S = {}
 local names = { Data = "DataService", Inventory = "InventoryService", Base = "BaseService", PartSpawn = "PartSpawnService",
@@ -135,6 +158,12 @@ for _, svc in pairs(S) do
 	if svc.Start then svc.Start() end
 end
 
+Net.Get("RequestInitialState").OnServerEvent:Connect(function(player)
+	local session = S.Data.Get(player)
+	if session and session.ready and S.Data.RateLimit(player, "initialState", 2) then
+		S.Data.Push(player)
+	end
+end)
 Net.Get("Throw").OnServerEvent:Connect(function(p) S.Capture.Throw(p) end)
 Net.Get("PlaceCar").OnServerEvent:Connect(function(p, uid, slot) S.Cars.Place(p, uid, slot) end)
 Net.Get("RemoveCar").OnServerEvent:Connect(function(p, uid) S.Cars.Remove(p, uid) end)

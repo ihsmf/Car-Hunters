@@ -276,6 +276,22 @@ def publish_place(args):
         sys.exit(f"publish failed ({st}): {res}")
 
 
+def download_place(args):
+    """Download the LIVE place file (whatever was last published, e.g. from Studio) to build/live_place.rbxl."""
+    import gzip
+    st, res = request("GET", f"{API}/asset-delivery-api/v1/assetId/{args.place}")
+    if st != 200 or "location" not in res:
+        sys.exit(f"download failed ({st}): {res}")
+    with urllib.request.urlopen(res["location"], timeout=600) as r:
+        data = r.read()
+    if data[:2] == b"\x1f\x8b":
+        data = gzip.decompress(data)
+    out = os.path.join(ROOT, "build", "live_place.rbxl")
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    open(out, "wb").write(data)
+    print(f"saved {len(data) / 1e6:.1f} MB to {out}")
+
+
 def restart_servers(args):
     """Shut down every running server of the experience so nobody stays on an old version (profiles saved by a
     newer schema must never be loaded by an older server). Players rejoin into the newest version."""
@@ -290,7 +306,7 @@ def restart_servers(args):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("what", choices=["sounds", "products", "models", "icons", "publish", "donate-images", "restart-servers"])
+    ap.add_argument("what", choices=["sounds", "products", "models", "icons", "publish", "donate-images", "restart-servers", "download-place"])
     ap.add_argument("--creator-user", type=int)
     ap.add_argument("--creator-group", type=int)
     ap.add_argument("--universe", type=int)
@@ -315,6 +331,8 @@ if __name__ == "__main__":
         if not a.universe:
             sys.exit("need --universe")
         donate_images(a)
+    elif a.what == "download-place":
+        download_place(a)
     elif a.what == "restart-servers":
         restart_servers(a)
     elif a.what == "publish":

@@ -47,13 +47,14 @@ local function smallTouchScreen()
 	return ok and yes == true
 end
 
+local deviceCap = 3
 local idx, maxIdx -- current / highest allowed level index
 local function init()
 	if idx then
 		return
 	end
 	local lvl, explicit = savedLevel()
-	maxIdx = explicit and lvl or 3
+	maxIdx = math.min(deviceCap, explicit and lvl or 3)
 	idx = lvl
 	if smallTouchScreen() then
 		idx = math.min(idx, 2)
@@ -174,6 +175,15 @@ local function setLevel(newIdx)
 	Perf.Changed:Fire(LEVELS[idx])
 end
 
+function Perf.SetDeviceProfile(device)
+	local mobile = device == "mobile"
+	deviceCap = mobile and 2 or 3
+	init()
+	local lvl, explicit = savedLevel()
+	maxIdx = math.min(deviceCap, explicit and lvl or 3)
+	setLevel(mobile and 1 or lvl)
+end
+
 -- ---------------------------------------------------------------- measuring
 local started = false
 function Perf.Start()
@@ -199,7 +209,7 @@ function Perf.Start()
 		local ugs = UserSettings():GetService("UserGameSettings")
 		ugs:GetPropertyChangedSignal("SavedQualityLevel"):Connect(function()
 			local lvl, explicit = savedLevel()
-			maxIdx = explicit and lvl or 3
+			maxIdx = math.min(deviceCap, explicit and lvl or 3)
 			if explicit then
 				setLevel(lvl)
 			elseif idx > maxIdx then
