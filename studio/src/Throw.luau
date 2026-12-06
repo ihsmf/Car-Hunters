@@ -736,7 +736,9 @@ local function windup(start, mine, payload, shot)
 	local build = assembly(start, payload.gold, accent)
 	local built = false
 	local back, blend, charge, lift, swing, spin = 0, 0, 0, 0, 0, 0
-	local flip, tuck, fp = 0, 0, 0
+	local flip, tuck, fp, ex = 0, 0, 0, nil
+	local meta = ShotPose.Moves[style.move] or ShotPose.Moves[11] -- this cue's own move
+	local bodyPos
 	local hidden = false
 	local started = false
 	local conn
@@ -753,6 +755,16 @@ local function windup(start, mine, payload, shot)
 	end
 	local mid = start - ShotPose.Dir * 4.1
 	local stanceCf = typeof(payload.stance) == "CFrame" and payload.stance or (root and root.CFrame) or CFrame.new(mid)
+	local feetY = mid.Y - 2.8
+	do -- the floor under the stance (the props of the move stand on it)
+		local rp = RaycastParams.new()
+		rp.FilterType = Enum.RaycastFilterType.Exclude
+		rp.FilterDescendantsInstances = { char, prop }
+		local hit = workspace:Raycast(stanceCf.Position, Vector3.new(0, -12, 0), rp)
+		if hit then feetY = hit.Position.Y end
+	end
+	local moveFx = ShotAura.MoveFx({ move = style.move, accent = accent, stance = stanceCf, ball = start, feetY = feetY,
+		jump = style.jump, char = char, root = root, lite = not mine, legend = style.legend })
 	-- the cue sweeps a glowing disc while the player spins: a neon trail from tip to butt
 	local cueTrail
 	do
@@ -779,7 +791,7 @@ local function windup(start, mine, payload, shot)
 	local function cleanup()
 		if conn then conn:Disconnect(); conn = nil end
 		if resetPose and char and char.Parent then resetPose() end
-		if not auraFx.released then auraFx.Stop() end
+		if not auraFx.released then auraFx.Stop(); moveFx.stop() end
 		if leaveVoid then leaveVoid() end
 		if chargeSound then chargeSound:Destroy(); chargeSound = nil end
 		build.Stop()
@@ -793,7 +805,7 @@ local function windup(start, mine, payload, shot)
 	shot.cleanPose = cleanup
 	if animate then
 		conn = RunService.PreSimulation:Connect(function()
-			if char.Parent and hum.Health > 0 and started then animate(back, blend, lift, swing, spin, flip, tuck) end
+			if char.Parent and hum.Health > 0 and started then animate(back, blend, lift, swing, spin, flip, tuck, ex) end
 		end)
 	end
 	if mine then
@@ -806,11 +818,15 @@ local function windup(start, mine, payload, shot)
 		camFn = function()
 			local el = workspace:GetServerTimeNow() - payload.started
 			local u = ShotPose.Progress(el, W)
-			local body = mid + Vector3.new(0, 1.2 + lift, 0)
+			-- the framing follows the body: moves that travel (dash, orbit, portal, ramp) stay in frame
+			local cl = math.max(lift, 0)
+			local bp = bodyPos or mid
+			local flat = mid:Lerp(Vector3.new(bp.X, mid.Y, bp.Z), 0.8)
+			local body = flat + Vector3.new(0, 1.2 + cl, 0)
 			local openEye, openAt = mid + Vector3.new(side * 7, 3.4, 6.4), mid + Vector3.new(0, 1.6, 1.6)
-			local airEye = mid + Vector3.new(side * (14 + 0.5 * jump), 2.6 + lift * 0.75, 1.8)
-			local airAt = mid + Vector3.new(0, 1.2 + lift * 0.9, 1.2)
-			local windEye = mid + Vector3.new(side * 6.2, 3.6 + lift * 0.5, -8.4)
+			local airEye = flat + Vector3.new(side * (14 + 0.5 * jump), 2.6 + cl * 0.75, 1.8)
+			local airAt = flat + Vector3.new(0, 1.2 + cl * 0.9, 1.2)
+			local windEye = flat + Vector3.new(side * 6.2, 3.6 + cl * 0.5, -8.4)
 			local windAt = (body + start) / 2
 			local strikeEye = start + Vector3.new(side * 3.3, 2.3, -4.6)
 			local strikeAt = start + Vector3.new(0, 0.35, -0.7)
@@ -827,7 +843,8 @@ local function windup(start, mine, payload, shot)
 	local function place(release)
 		if not appearance then return end
 		-- the cue rides with the body (the same jump + spin Delta as the avatar)
-		local cf = ShotPose.Delta(stanceCf, lift, spin, flip) * ShotPose.CuePose(start, back, 0, swing)
+		local cf = ShotPose.Delta(stanceCf, lift, spin, flip, ex) * ShotPose.CuePose(start, back, 0, swing)
+		if ex and ex.hide then cf = CFrame.new(0, -500, 0) end -- vanished with the body (teleport, portal, shadow)
 		prop.CFrame=cf
 		drawEnergy(cf,workspace:GetServerTimeNow(),charge,release or 0)
 		if native then
@@ -841,10 +858,12 @@ local function windup(start, mine, payload, shot)
 	if appearance then appearance.Parent = nil end
 	while not shot.cancelled and workspace:GetServerTimeNow() < payload.impactAt do
 		local t = workspace:GetServerTimeNow() - payload.started
-		back, blend, charge, lift, swing, spin, flip, tuck, fp = ShotPose.Timeline(t,W,power,style)
+		back, blend, charge, lift, swing, spin, flip, tuck, fp, ex = ShotPose.Timeline(t,W,power,style)
 		lift, swing, spin, flip, tuck, fp = lift or 0, swing or 0, spin or 0, flip or 0, tuck or 0, fp or 0
 		local u = ShotPose.Progress(t, W)
+		bodyPos = (ShotPose.Delta(stanceCf, lift, spin, flip, ex) * stanceCf).Position
 		auraFx.Update(u, lift)
+		moveFx.update(u, os.clock(), { ex = ex, lift = lift })
 		if u >= .12 and not beats.jump then
 			beats.jump = true
 			sfx("Jump")
@@ -852,22 +871,31 @@ local function windup(start, mine, payload, shot)
 			shockwave(feet + Vector3.new(0, .1, 0), accent, 12 + 10 * style.k, .45) -- the take-off kicks a ring off the floor
 			if mine then hardShake(.1 + .15 * style.k) end
 		end
-		-- the corkscrew: the cue sweeps a light disc; every half flip a Blender blade of light cuts the flip plane
-		local airborne = fp > 0.001 and fp < 0.999
-		cueTrail.Enabled = (u > .16 and u < .60) or u > .86
-		local body = root and root.Position or (mid + Vector3.new(0, lift, 0))
-		if airborne and style.k >= .1 then -- afterimages every 1/6 flip
-			local n = math.floor(fp * 6 * style.flips)
+		-- the move's main rotation (meta.axis): the cue sweeps a light disc, afterimages trail the body and every half
+		-- turn a Blender blade of light cuts the plane of the rotation
+		local turns = math.abs(meta.turns or 0)
+		local airborne = fp > 0.001 and fp < 0.999 and not (ex and ex.hide)
+		cueTrail.Enabled = ((u > .16 and u < .60) or u > .86) and not (ex and ex.hide)
+		local body = bodyPos
+		if airborne and (meta.ghosts or (style.k >= .1 and turns > 0)) then -- afterimages every 1/6 turn
+			local n = math.floor(fp * 6 * math.max(turns, 1))
 			if n > (beats.ghost or 0) then
 				beats.ghost = n
 				afterimage(char, style.legend and Color3.fromHSV((n / 12) % 1, .7, 1) or accent, not mine)
 			end
 		end
-		local halves = math.floor(fp * 2 * style.flips + 0.001)
-		if airborne and halves > (beats.half or 0) then
+		local halves = math.floor(fp * 2 * turns + 0.001)
+		if airborne and turns > 0 and halves > (beats.half or 0) then
 			beats.half = halves
 			local col = style.legend and Color3.fromHSV((halves / 8) % 1, .7, 1) or accent:Lerp(WHITE, .25)
-			local plane = CFrame.fromMatrix(body, stanceCf.RightVector, Vector3.yAxis) * CFrame.Angles(-flip, 0, 0)
+			local plane
+			if meta.axis == "roll" then
+				plane = CFrame.fromMatrix(body, stanceCf.LookVector, Vector3.yAxis) * CFrame.Angles(ex and ex.roll or 0, 0, 0)
+			elseif meta.axis == "spin" or meta.axis == "yaw" then
+				plane = CFrame.fromMatrix(body, Vector3.yAxis, stanceCf.RightVector) * CFrame.Angles(spin + (ex and (ex.yaw + ex.orbit) or 0), 0, 0)
+			else
+				plane = CFrame.fromMatrix(body, stanceCf.RightVector, Vector3.yAxis) * CFrame.Angles(-flip, 0, 0)
+			end
 			local blade = ShotAura.Fx("ShotSlash", col, 0.6)
 			if blade then
 				local s1 = 1.1 + 0.9 * style.k
@@ -878,7 +906,7 @@ local function windup(start, mine, payload, shot)
 				end)
 			end
 			burst(body, accent:Lerp(WHITE, .3), 6 + math.floor(14 * style.k), 14)
-			if halves % 2 == 1 then sfx("Spin") end -- one whoosh per full flip
+			if halves % 2 == 1 then sfx("Spin") end -- one whoosh per full turn
 			if mine then hardShake(.05 + .08 * style.k) end
 		end
 		-- the strike: one big blade of light along the cue's whip down to the ball
@@ -931,7 +959,7 @@ local function windup(start, mine, payload, shot)
 		if cueBall and cueBall.Parent then cueBall.LocalTransparencyModifier = 0 end
 	end
 	back, blend, charge, lift, swing, spin = -.30, 1, .16, 0, 0, 0
-	flip, tuck = 0, 0
+	flip, tuck, ex = 0, 0, nil
 	if not hidden and appearance then
 		if real and real.Parent then real:SetAttribute("LocalCueHidden", true) end
 		appearance.Parent = prop
@@ -946,6 +974,7 @@ local function windup(start, mine, payload, shot)
 		tween(cs, 0.35, { Volume = 0 }).Completed:Once(function() cs:Destroy() end)
 	end
 	auraFx.Release()
+	moveFx.release()
 	if mine then -- impact frame (stark black-and-white), the white flash covers leaving the void, colour snaps back
 		cc.Saturation, cc.Contrast, cc.Brightness, cc.TintColor = -1, 1.2, 0.15, WHITE
 		doFlash(WHITE, .65, .32)

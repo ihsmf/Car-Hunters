@@ -15,6 +15,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local MeshBuilder = require(RS.Shared.MeshBuilder)
+local ShotPose = require(RS.Shared.ShotPose)
 local V = Vector3.new
 local WHITE = Color3.new(1, 1, 1)
 local rgb = Color3.fromRGB
@@ -28,6 +29,7 @@ local TEX = {
 
 local function smooth(x) x = math.clamp(x, 0, 1); return x * x * (3 - 2 * x) end
 local function seg(u, a, b) return math.clamp((u - a) / (b - a), 0, 1) end
+local function bump(u, a, b, c, d) return smooth(seg(u, a, b)) * (1 - smooth(seg(u, c, d))) end
 local function tween(o, t, props, style)
 	local tw = TweenService:Create(o, TweenInfo.new(t, style or Enum.EasingStyle.Quad, Enum.EasingDirection.Out), props)
 	tw:Play()
@@ -192,6 +194,7 @@ function A.Style(cue, dragon)
 	s.flips = i == 30 and 3 or (dragon and 2 or (i <= 9 and 1 or 2))
 	s.twists = (i == 30 or (i >= 25 and not dragon)) and 2 or 1
 	s.turns = s.flips
+	s.move = i -- its own move (ShotPose.Moves) and props (A.MoveFx)
 	s.legend = i == 30
 	s.waves = i == 30 and 3 or (k >= 0.6 and 2 or 1) -- light waves at the release
 	return s
@@ -729,6 +732,416 @@ function SIG.meteors(o, s, folder)
 		release = function() for i = 1, o.lite and 4 or 8 do task.delay(i * 0.05, meteor, i * 0.13, true) end end,
 	}
 end
+
+-- ===== Ghosts: neon force-field copies of the avatar (anime afterimages, Prism clones, Glitch copies) =====
+function A.Ghost(char, color, lite, dur, shift)
+	if not char then return end
+	dur = dur or 0.38
+	local ghost = Instance.new("Folder")
+	ghost.Name = "Afterimage"
+	ghost.Parent = workspace
+	local n = 0
+	for _, p in char:GetDescendants() do
+		if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" and p.Transparency < 0.9 and p.Size.Magnitude < 8 then
+			n += 1
+			if lite and n % 2 == 0 then continue end
+			local ok, g = pcall(function() return p:Clone() end)
+			if ok and g then
+				g:ClearAllChildren()
+				g.Anchored, g.CanCollide, g.CanQuery, g.CanTouch, g.CastShadow, g.Massless = true, false, false, false, false, true
+				g.Material, g.Color, g.Transparency, g.LocalTransparencyModifier = Enum.Material.ForceField, color, 0.1, 0
+				if g:IsA("MeshPart") then g.TextureID = "" end
+				g.CFrame = shift and (p.CFrame + shift) or p.CFrame
+				g.Parent = ghost
+				tween(g, dur, { Transparency = 1, Size = g.Size * 1.08 })
+			end
+		end
+	end
+	task.delay(dur + 0.05, ghost.Destroy, ghost)
+	return ghost
+end
+
+-- ===== The props of each cue's move (ShotPose.Moves): Blender meshes placed around the stance =====
+-- o = { move, accent, stance (CFrame), ball (Vector3), feetY, jump, char, root, lite, legend }
+-- returns { update(u, t), release(), stop() }
+function A.MoveFx(o)
+	local folder = Instance.new("Folder")
+	folder.Name = "ShotMoveFx"
+	folder.Parent = workspace
+	local i = o.move or 11
+	local accent, J = o.accent or WHITE, o.jump or 6
+	local st = o.stance
+	local rot = st.Rotation
+	local floor = V(st.Position.X, o.feetY, st.Position.Z)
+	local ball = o.ball
+	local lite = o.lite
+	local function W(v) return st:VectorToWorldSpace(v) end
+	local function body() return o.root and o.root.Position or st.Position end
+	local fired, live = {}, {}
+	local function once(key, cond) if cond and not fired[key] then fired[key] = true; return true end return false end
+	local function fx(name, color, sc) return A.Fx(name, color, sc, folder) end
+	local function keep(f, upd) if f then live[#live + 1] = { fx = f, upd = upd } end return f end
+	local ORANGE, GOLD, COPPER, ICE = rgb(255, 120, 30), rgb(255, 205, 70), rgb(230, 140, 90), rgb(170, 235, 255)
+	local M, B = {}, {} -- M: props made once at the start; B: beats checked every frame
+
+	local function leaves(colors, n)
+		for k = 1, (lite and n // 2 or n) do
+			local ph = k * 2.399
+			local c = colors[(k - 1) % #colors + 1]
+			keep(fx("ShotLeaf", c, 0.9), function(f, u, t)
+				local a = bump(u, .12, .2, .74, .84)
+				local r = 2.4 + (k % 3) * 0.6
+				local b = body()
+				local y = 2.2 * math.sin(t * 1.1 + ph) - ((t * 0.8 + ph) % 3)
+				f.set(CFrame.new(b + V(math.cos(t * 1.6 + ph) * r, y + 1.5, math.sin(t * 1.6 + ph) * r)) * CFrame.Angles(t * 3 + ph, t * 2, ph), 0.9)
+				f.alpha(1 - 0.95 * a)
+			end)
+		end
+	end
+	local function coins(p0, n)
+		for _ = 1, (lite and n // 2 or n) do
+			local f = fx("ShotCoin", GOLD, 0.6)
+			if not f then return end
+			local v = V(math.random() * 12 - 6, 18 + math.random() * 10, math.random() * 12 - 6)
+			local spin = V(math.random() * 20, math.random() * 20, 0)
+			A.Animate(f, 1.3, function(a)
+				local tt = a * 1.3
+				local p = p0 + v * tt + V(0, -40, 0) * (tt * tt / 2)
+				f.set(CFrame.new(p) * CFrame.Angles(spin.X * tt, spin.Y * tt, 0), 0.6)
+				f.alpha(a > 0.75 and (a - 0.75) / 0.25 or 0)
+			end)
+		end
+	end
+	local function wings(c, sc)
+		keep(fx("ShotWings", c, sc), function(f, u, t)
+			local a = bump(u, .1, .16, .8, .88)
+			local r = o.root and o.root.CFrame or st
+			f.set(r * CFrame.new(0, 0.8, 0.7) * CFrame.Angles(0.15 * math.sin(t * 10), 0, 0), sc * (1 + 0.06 * math.sin(t * 10)))
+			f.alpha(1 - 0.92 * a)
+			if o.legend then f.color(rainbow(t)) end
+		end)
+	end
+	local function halo(c, sc, up)
+		local h = MeshBuilder.Create("AuraRing", CFrame.new(floor), { Glow = c }, sc)
+		if not h then return end
+		h.Parent, h.Transparency = folder, 1
+		keep({ p = h, set = function() end, alpha = function(a) h.Transparency = a end }, function(_, u, t)
+			local r = o.root and o.root.CFrame or st
+			h.CFrame = r * CFrame.new(0, up, 0) * CFrame.Angles(0, t * 2, 0)
+			h.Transparency = 1 - 0.95 * bump(u, .1, .18, .84, .9)
+		end)
+	end
+	local function beam(c, w)
+		local p = part(folder, V(60, w, w), c, Enum.PartType.Cylinder)
+		p.Transparency = 1
+		keep({ p = p }, function(_, u, t)
+			p.CFrame = CFrame.new(floor + V(0, 30, 0)) * CFrame.Angles(0, 0, math.pi / 2)
+			p.Transparency = 1 - (0.35 + 0.1 * math.sin(t * 9)) * bump(u, .1, .2, .8, .88)
+		end)
+	end
+	local function stars(n)
+		for k = 1, (lite and n // 2 or n) do
+			local ph = k * 2.399
+			keep(fx("ShotStar", Color3.fromHSV((k / n) % 1, 0.5, 1), 0.9), function(f, u, t)
+				local r = 3 + (k % 4) * 0.7
+				f.set(CFrame.new(body() + V(math.cos(t * 0.7 + ph) * r, math.sin(t * 0.9 + ph * 2) * 2.2, math.sin(t * 0.7 + ph) * r)) * CFrame.Angles(0, t + ph, t * 2), 0.9)
+				f.alpha(1 - bump(u, .12, .2, .8, .88))
+			end)
+		end
+	end
+	local function popSlash(c, cf, s1, d)
+		local f = fx("ShotSlash", c, 0.5)
+		if not f then return end
+		A.Animate(f, d or .35, function(a)
+			f.set(cf * CFrame.Angles(-a * 2, 0, 0), 0.5 + (s1 - 0.5) * (1 - (1 - a) ^ 3))
+			f.alpha(a ^ 1.4)
+		end)
+	end
+
+	M[2] = function()
+		keep(fx("ShotHelix", accent:Lerp(WHITE, .2), 0.45), function(f, u, t)
+			f.set(CFrame.new(body()) * CFrame.Angles(0, t * 14, 0), 0.45)
+			f.alpha(1 - 0.85 * bump(u, .16, .2, .48, .54))
+		end)
+	end
+	M[3] = function() leaves({ rgb(240, 120, 40), rgb(220, 60, 40), rgb(250, 190, 60) }, 12) end
+	B[4] = function(u)
+		if once("ring", u >= .31) then
+			local f = body() - V(0, 2.7, 0)
+			A.Pop("ShotShock", COPPER, CFrame.new(f), 0.5, 1.8, 0.5, 2)
+			A.Pop("ShotHelix", COPPER, CFrame.new(f - V(0, 1.2, 0)), 0.25, 0.45, 0.45, 8)
+		end
+	end
+	B[5] = function(u) if once("crack", u >= .12) then A.Pop("ShotCrack", rgb(120, 115, 125), CFrame.new(floor), 0.3, 1.2, 1.2) end end
+	M[6] = function()
+		for k = 0, 1 do
+			keep(fx("ShotSlash", ORANGE, 0.9), function(f, u, t, P)
+				local roll = P and P.ex and P.ex.roll or 0
+				f.set(CFrame.fromMatrix(body(), st.LookVector, Vector3.yAxis) * CFrame.Angles(roll + k * math.pi + t * 6, 0, 0), 0.9)
+				f.alpha(1 - 0.9 * bump(u, .16, .2, .56, .62))
+				if o.legend then f.color(rainbow(t)) end
+			end)
+		end
+	end
+	B[7] = function(u)
+		for k, tt in ShotPose.GlitchT do
+			if once("g" .. k, u >= tt - .025) then
+				local b = body()
+				A.Ghost(o.char, rgb(0, 220, 255), lite, 0.5)
+				for _ = 1, (lite and 3 or 6) do
+					A.Pop("ShotCube", rgb(0, 220, 255), CFrame.new(b + V(math.random() * 4 - 2, math.random() * 4 - 2, math.random() * 4 - 2)) * CFrame.Angles(math.random() * 6, math.random() * 6, 0), 0.4, 0.9, 0.45, 3)
+				end
+			end
+		end
+	end
+	M[8] = function()
+		keep(fx("ShotBurst", ORANGE, 1.1), function(f, u, t)
+			f.set(CFrame.new(body()) * CFrame.Angles(t * 5, t * 3, 0), 1.1)
+			f.alpha(1 - 0.75 * seg(u, .84, .9))
+		end)
+	end
+	M[9] = function()
+		for k = 0, 1 do
+			keep(fx("ShotSlash", accent:Lerp(WHITE, .3), 0.85), function(f, u, t)
+				f.set(CFrame.fromMatrix(body(), Vector3.yAxis, Vector3.xAxis) * CFrame.Angles(t * 22 + k * math.pi, 0, 0), 0.85)
+				f.alpha(1 - 0.85 * bump(u, .16, .2, .54, .6))
+			end)
+		end
+	end
+	M[10] = function() halo(GOLD, 0.22, 3.1); leaves({ GOLD, rgb(255, 230, 140) }, 10) end
+	B[11] = function(u) if once("c1", u >= .12) then coins(floor + V(0, 0.5, 0), 14) end end
+	M[12] = function()
+		keep(fx("ShotWave", accent:Lerp(WHITE, .2), 0.3), function(f, u, t)
+			local g = 0.3 + 0.8 * smooth(seg(u, .06, .22))
+			local z = 4.5 - 2.5 * smooth(seg(u, .3, .6))
+			f.set(CFrame.new(floor + W(V(0, 0, z))) * rot, g)
+			f.alpha(1 - 0.8 * bump(u, .06, .12, .6, .7))
+		end)
+	end
+	M[13] = function()
+		keep(fx("ShotHelix", accent:Lerp(WHITE, .4), 0.5), function(f, uu, t)
+			f.set(CFrame.new(body()) * CFrame.Angles(0, -t * 16, 0), 0.5)
+			f.alpha(1 - 0.85 * bump(uu, .05, .1, .3, .36))
+		end)
+	end
+	B[13] = function(u)
+		for k, tt in { .14, .22, .30 } do
+			if once("p" .. k, u >= tt) then A.Pop("ShotShock", accent, CFrame.new(floor + V(0, .1, 0)), 0.4, 1.4 + 0.3 * k, 0.4, 1) end
+		end
+	end
+	B[14] = function(u)
+		if once("c1", u >= .62) then
+			local s = W(V(-3.5, 0, -0.5))
+			A.Ghost(o.char, rgb(255, 60, 90), lite, 0.7, s)
+			popSlash(rgb(255, 60, 90), CFrame.fromMatrix(body() + s, st.RightVector, Vector3.yAxis), 1.4)
+		end
+		if once("c2", u >= .72) then
+			local s = W(V(3.5, 0, -0.5))
+			A.Ghost(o.char, rgb(60, 140, 255), lite, 0.7, s)
+			popSlash(rgb(60, 140, 255), CFrame.fromMatrix(body() + s, st.RightVector, Vector3.yAxis), 1.4)
+		end
+	end
+	M[15] = function()
+		keep(fx("ShotGeyser", ORANGE, 0.2), function(f, uu, t)
+			local g = smooth(seg(uu, .06, .16)) * (1 - 0.3 * smooth(seg(uu, .3, .42)))
+			f.set(CFrame.new(floor) * CFrame.Angles(0, t * 4, 0), math.max(0.05, math.max(0.6, (1.3 * J + 2) / 8) * g))
+			f.alpha(1 - 0.95 * bump(uu, .06, .1, .3, .44))
+		end)
+	end
+	B[15] = function(u)
+		if once("lava", u >= .14) then A.Pop("ShotBurst", ORANGE, CFrame.new(body()), 0.4, 2.6, 0.5, 2) end
+	end
+	B[16] = function(u)
+		for k, tt in ShotPose.Stairs.t do
+			if once("s" .. k, u >= tt - .02) then
+				local top = floor + W(V(0, 0, k * ShotPose.Stairs.z)) + V(0, k * ShotPose.Stairs.h, 0)
+				local f = fx("ShotStep", accent:Lerp(WHITE, .25), 0.2)
+				if f then
+					A.Animate(f, 2.2 + (5 - k) * 0.25, function(a)
+						f.set(CFrame.new(top) * rot * CFrame.Angles(0, k, 0), 0.2 + 0.9 * (1 - (1 - math.min(1, a * 8)) ^ 3))
+						f.alpha(a > 0.8 and (a - 0.8) / 0.2 or 0.05)
+					end)
+				end
+			end
+		end
+	end
+	M[17] = function()
+		keep(fx("ShotRamp", ICE, 0.4), function(f, u, t)
+			f.set(CFrame.new(floor + W(ShotPose.RampCenter)) * rot, 0.4 + 0.6 * smooth(seg(u, .03, .1)))
+			f.alpha(1 - 0.92 * bump(u, .03, .08, .6, .7))
+		end)
+	end
+	M[18] = function() wings(ORANGE, 0.72) end
+	B[19] = function(u)
+		local Y = rgb(255, 250, 200)
+		if once("b1", u >= .14) then bolt(folder, floor + V(1, 40, -1), body(), Y, 0.5) end
+		if once("b2", u >= .3) then bolt(folder, body() + V(-2, 30, 2), body(), Y, 0.5) end
+	end
+	M[20] = function()
+		keep(fx("ShotFlake", ICE, 0.9), function(f, u, t)
+			local b = body()
+			f.set(CFrame.new(b.X, o.feetY + 0.1, b.Z) * CFrame.Angles(0, t * 3, 0), 0.9)
+			f.alpha(1 - 0.9 * bump(u, .12, .2, .8, .88))
+		end)
+	end
+	M[21] = function()
+		keep(fx("ShotMoon", rgb(220, 235, 255), 1.1), function(f, u, t)
+			f.set(CFrame.new(floor + W(V(0, J + 5, 7))) * rot * CFrame.Angles(0, 0, 0.2 * math.sin(t)), 1.1)
+			f.alpha(1 - 0.95 * bump(u, .1, .2, .8, .88))
+		end)
+		beam(rgb(200, 220, 255), 4)
+	end
+	M[22] = function()
+		keep(fx("ShotFunnel", accent, 1.6), function(f, uu, t)
+			f.set(CFrame.new(floor + V(0, 6.4, 0)) * CFrame.Angles(0, -t * 7, 0), 1.6)
+			f.alpha(1 - 0.5 * bump(uu, .1, .16, .56, .64))
+		end)
+	end
+	B[22] = function(u)
+		local n = math.floor(u / .07)
+		if u > .1 and u < .7 and once("b" .. n, true) then
+			local a = math.random() * 6.28
+			local p = floor + V(math.cos(a) * 6, 0, math.sin(a) * 6)
+			bolt(folder, p + V(0, 28, 0), p, rgb(255, 250, 200), 0.3)
+		end
+	end
+	M[23] = function()
+		keep(fx("ShotSun", GOLD, 0.3), function(f, uu, t)
+			f.set(CFrame.new(body() + W(V(0, 1, 3))) * rot * CFrame.Angles(0, 0, t * 0.6), 0.3 + 0.9 * smooth(seg(uu, .4, .5)))
+			f.alpha(1 - bump(uu, .4, .46, .58, .64))
+		end)
+	end
+	B[23] = function(u)
+		if once("flash", u >= .5) then A.Pop("ShotBurst", GOLD, CFrame.new(body()), 0.5, 4, 0.5, 1) end
+	end
+	B[24] = function(u)
+		local PUR = rgb(150, 70, 255)
+		local function rise(at)
+			for k = 1, (lite and 3 or 5) do
+				local a = k / 5 * 6.28
+				local f = fx("ShotTendril", PUR, 0.1)
+				if f then
+					local cf = CFrame.new(at + V(math.cos(a) * 1.7, 0, math.sin(a) * 1.7)) * CFrame.Angles(0, -a, 0)
+					A.Animate(f, 0.9, function(x)
+						f.set(cf * CFrame.Angles(0, x * 2, 0.15 * math.sin(x * 9)), 0.1 + 0.75 * smooth(x / 0.3) * (1 - smooth((x - 0.7) / 0.3)))
+						f.alpha(x > 0.75 and (x - 0.75) / 0.25 or 0)
+					end)
+				end
+			end
+			A.Pop("ShotShock", rgb(30, 10, 50), CFrame.new(at + V(0, .05, 0)), 1.2, 2.2, 0.9, 1)
+		end
+		if once("in", u >= .1) then rise(floor) end
+		if once("out", u >= .34) then rise(floor + W(ShotPose.ShadowExit)) end
+	end
+	M[25] = function() stars(14) end
+	M[26] = function() wings(rgb(255, 250, 230), 0.78); halo(GOLD, 0.2, 3.1) end
+	M[27] = function()
+		keep(fx("ShotPortal", accent, 0.2), function(f, u, t)
+			f.set(CFrame.new(floor + V(0, J + 4.5, 0)) * CFrame.Angles(0, t * 4, 0), 0.2 + 1.0 * smooth(seg(u, .18, .26)))
+			f.alpha(1 - bump(u, .18, .24, .32, .38))
+		end)
+		keep(fx("ShotPortal", accent, 0.2), function(f, u, t)
+			f.set(CFrame.new(st.Position + W(ShotPose.PortalExit) + V(0, J, 0)) * rot * CFrame.Angles(math.pi / 2, 0, 0) * CFrame.Angles(0, t * 4, 0), 0.2 + 1.0 * smooth(seg(u, .34, .42)))
+			f.alpha(1 - bump(u, .34, .4, .5, .56))
+		end)
+	end
+	M[28] = function()
+		local c = V(ball.X, 0, ball.Z)
+		local r = (V(st.Position.X, 0, st.Position.Z) - c).Magnitude
+		keep(fx("ShotShock", accent:Lerp(WHITE, .3), r / 0.9), function(f, u, t)
+			f.set(CFrame.new(ball.X, body().Y - 1, ball.Z) * CFrame.Angles(0, t, 0), r / 0.9)
+			f.alpha(1 - 0.8 * bump(u, .14, .2, .6, .66))
+		end)
+	end
+	M[29] = function()
+		halo(GOLD, 0.24, 3.2)
+		beam(rgb(255, 235, 170), 6)
+		keep(fx("ShotSun", GOLD, 0.4), function(f, u, t)
+			local r = o.root and o.root.CFrame or st
+			f.set(r * CFrame.new(0, 1.5, 1.2) * CFrame.Angles(0, 0, t), 0.4)
+			f.alpha(1 - 0.9 * bump(u, .12, .2, .8, .88))
+		end)
+	end
+	M[30] = function()
+		wings(rainbow(0), 0.8)
+		stars(14)
+	end
+	B[30] = function(u)
+		if once("tp", u >= .13) then
+			A.Pop("ShotPortal", rainbow(os.clock()), CFrame.new(body()) * rot * CFrame.Angles(math.pi / 2, 0, 0), 0.3, 1.3, 0.5, 4)
+			A.Pop("ShotPortal", rainbow(os.clock() + 1), CFrame.new(st.Position + W(V(0, 0, 5)) + V(0, 1, 0)) * rot * CFrame.Angles(math.pi / 2, 0, 0), 0.3, 1.3, 0.6, -4)
+		end
+	end
+	M[31] = function()
+		keep(fx("ShotDragon", rgb(90, 255, 130), 0.75), function(f, u, t)
+			local b = body()
+			local a = t * 2.2
+			local p = V(b.X + math.cos(a) * 6, b.Y + 1 + math.sin(t * 3) * 0.6, b.Z + math.sin(a) * 6)
+			local tan = V(-math.sin(a), 0, math.cos(a))
+			f.set(CFrame.lookAt(p, p - tan), 0.75)
+			f.alpha(1 - 0.85 * bump(u, .04, .12, .9, 1))
+		end)
+	end
+
+	-- the props that live through the move are made on the first update (so A.MoveFx can be called early)
+	local made = false
+	local R = {}
+	function R.update(u, t, P)
+		if not made then
+			made = true
+			if M[i] then pcall(M[i]) end
+		end
+		if B[i] then pcall(B[i], u) end
+		for _, L in live do
+			if L.fx.p and L.fx.p.Parent then
+				local ok = pcall(L.upd, L.fx, u, t, P)
+				if ok and o.legend and L.fx.color then L.fx.color(rainbow(t)) end
+			end
+		end
+	end
+	function R.release()
+		local b = body()
+		if i == 8 then
+			local f = fx("ShotSpikes", rgb(140, 90, 255), 0.2)
+			if f then
+				A.Animate(f, 1.6, function(a)
+					f.set(CFrame.new(floor), 0.2 + 1.0 * (1 - (1 - math.min(1, a * 7)) ^ 3))
+					f.alpha(a > 0.7 and (a - 0.7) / 0.3 or 0)
+				end)
+			end
+		elseif i == 11 then
+			coins(ball, 20)
+		elseif i == 12 then
+			A.Pop("ShotWave", accent:Lerp(WHITE, .2), CFrame.new(V(ball.X, o.feetY, ball.Z)) * rot * CFrame.new(0, 0, 2.5), 0.5, 1.2, 0.7, 0)
+		elseif i == 19 then
+			bolt(folder, ball + V(2, 40, -2), ball, rgb(255, 250, 200), 0.6)
+		elseif i == 20 then
+			A.Pop("ShotFlake", ICE, CFrame.new(ball.X, o.feetY + 0.1, ball.Z), 0.4, 1.4, 0.8, 3)
+		elseif i == 26 or i == 29 then
+			A.Pop("ShotBurst", WHITE, CFrame.new(b), 0.5, 3.5, 0.5, 1)
+		elseif i == 31 then
+			local mouth = floor + W(V(0, 5, 5))
+			local dir = (ball - mouth).Unit
+			for _, L in live do if L.fx.p.Name == "ShotDragon" then L.fx.set(CFrame.lookAt(floor + W(V(0, 4, 7)), ball), 0.75) end end
+			local f = fx("ShotFunnel", ORANGE, 0.4)
+			if f then
+				A.Animate(f, 0.6, function(a)
+					local s = 0.4 + 0.5 * smooth(a / 0.3)
+					f.set(CFrame.lookAt(mouth + dir * 4 * s, ball) * CFrame.Angles(math.pi / 2, a * 8, 0), s)
+					f.alpha(math.clamp((a - 0.4) / 0.6, 0, 1))
+				end)
+			end
+			A.Pop("ShotBurst", ORANGE, CFrame.new(ball), 0.4, 3, 0.5, 2)
+		end
+		for _, L in live do
+			if L.fx.p and L.fx.p.Parent and L.fx.p.Name ~= "ShotDragon" then tween(L.fx.p, 0.35, { Transparency = 1 }) end
+		end
+		task.delay(1.6, function() if folder.Parent then folder:Destroy() end end)
+	end
+	function R.stop() if folder.Parent then folder:Destroy() end end
+	return R
+end
+
 
 -- o = { start = cue-ball position, dir = shot direction, root = HumanoidRootPart, char = Model, accent = Color3,
 --       style = A.Style(...), mine = bool }

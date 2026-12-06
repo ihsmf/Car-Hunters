@@ -1499,8 +1499,8 @@ def main():
         only = {int(a) for a in sys.argv if a.isdigit()} or None
         sets = (ceilings.kit(only) if "ceilings" in sys.argv else []) + (zones.kit(only) if "zones" in sys.argv else [])
     elif "shot" in sys.argv:  # the Void Strike shot meshes (blender/shot_props.py)
-        import shot_props
-        sets = shot_props.kit()
+        import shot_props, shot_moves
+        sets = shot_moves.kit() if "moves" in sys.argv else shot_props.kit()
     elif "mapend" in sys.argv:  # the sealed gate at the end of the long table (blender/mapend.py)
         import mapend
         sets = mapend.kit()
