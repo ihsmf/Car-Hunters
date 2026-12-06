@@ -823,7 +823,12 @@ function A.MoveFx(o)
 	local function body() return o.root and o.root.Position or st.Position end
 	local fired, live = {}, {}
 	local function once(key, cond) if cond and not fired[key] then fired[key] = true; return true end return false end
-	local function fx(name, color, sc) return A.Fx(name, color, sc, folder) end
+	-- the big props stood round the player and hid the animation: only the small traces are made now
+	local PROP = { ShotHelix = 1, ShotSlash = 1, ShotBurst = 1, ShotWave = 1, ShotGeyser = 1, ShotStep = 1, ShotRamp = 1,
+		ShotWings = 1, ShotFlake = 1, ShotMoon = 1, ShotFunnel = 1, ShotSun = 1, ShotPortal = 1, ShotShock = 1, ShotDragon = 1,
+		ShotSpikes = 1, ShotTendril = 1 }
+	local function fx(name, color, sc) if PROP[name] then return nil end return A.Fx(name, color, sc, folder) end
+	local Pop = { Pop = function(name, ...) if PROP[name] then return nil end return A.Pop(name, ...) end }
 	local BIG = { ShotWings = 1, ShotDragon = 1, ShotPortal = 1, ShotRamp = 1, ShotWave = 1, ShotMoon = 1, ShotSun = 1,
 		ShotGeyser = 1, ShotFunnel = 1, ShotHelix = 1, ShotFlake = 1, ShotSlash = 1, ShotBurst = 1, ShotShock = 1 }
 	local lights = 0
@@ -879,6 +884,7 @@ function A.MoveFx(o)
 		end)
 	end
 	local function halo(c, sc, up)
+		if true then return end -- a ring round the body: gone
 		local h = MeshBuilder.Create("AuraRing", CFrame.new(floor), { Glow = c }, sc)
 		if not h then return end
 		h.Parent, h.Transparency = folder, 1
@@ -889,6 +895,7 @@ function A.MoveFx(o)
 		end)
 	end
 	local function beam(c, w)
+		if true then return end -- a light column over the player: gone
 		local p = part(folder, V(60, w, w), c, Enum.PartType.Cylinder)
 		p.Transparency = 1
 		keep({ p = p }, function(_, u, t)
@@ -925,11 +932,11 @@ function A.MoveFx(o)
 	B[4] = function(u)
 		if once("ring", u >= .31) then
 			local f = body() - V(0, 2.7, 0)
-			A.Pop("ShotShock", COPPER, CFrame.new(f), 0.5, 1.8, 0.5, 2)
-			A.Pop("ShotHelix", COPPER, CFrame.new(f - V(0, 1.2, 0)), 0.25, 0.45, 0.45, 8)
+			Pop.Pop("ShotShock", COPPER, CFrame.new(f), 0.5, 1.8, 0.5, 2)
+			Pop.Pop("ShotHelix", COPPER, CFrame.new(f - V(0, 1.2, 0)), 0.25, 0.45, 0.45, 8)
 		end
 	end
-	B[5] = function(u) if once("crack", u >= .12) then A.Pop("ShotCrack", rgb(120, 115, 125), CFrame.new(floor), 0.3, 1.2, 1.2) end end
+	B[5] = function(u) if once("crack", u >= .12) then Pop.Pop("ShotCrack", rgb(120, 115, 125), CFrame.new(floor), 0.3, 1.2, 1.2) end end
 	M[6] = function()
 		for k = 0, 1 do
 			keep(fx("ShotSlash", ORANGE, 0.9), function(f, u, t, P)
@@ -946,7 +953,7 @@ function A.MoveFx(o)
 				local b = body()
 				A.Ghost(o.char, rgb(0, 220, 255), lite, 0.5)
 				for _ = 1, (lite and 3 or 6) do
-					A.Pop("ShotCube", rgb(0, 220, 255), CFrame.new(b + V(math.random() * 4 - 2, math.random() * 4 - 2, math.random() * 4 - 2)) * CFrame.Angles(math.random() * 6, math.random() * 6, 0), 0.4, 0.9, 0.45, 3)
+					Pop.Pop("ShotCube", rgb(0, 220, 255), CFrame.new(b + V(math.random() * 4 - 2, math.random() * 4 - 2, math.random() * 4 - 2)) * CFrame.Angles(math.random() * 6, math.random() * 6, 0), 0.4, 0.9, 0.45, 3)
 				end
 			end
 		end
@@ -983,7 +990,7 @@ function A.MoveFx(o)
 	end
 	B[13] = function(u)
 		for k, tt in { .14, .22, .30 } do
-			if once("p" .. k, u >= tt) then A.Pop("ShotShock", accent, CFrame.new(floor + V(0, .1, 0)), 0.4, 1.4 + 0.3 * k, 0.4, 1) end
+			if once("p" .. k, u >= tt) then Pop.Pop("ShotShock", accent, CFrame.new(floor + V(0, .1, 0)), 0.4, 1.4 + 0.3 * k, 0.4, 1) end
 		end
 	end
 	B[14] = function(u)
@@ -1006,7 +1013,7 @@ function A.MoveFx(o)
 		end)
 	end
 	B[15] = function(u)
-		if once("lava", u >= .14) then A.Pop("ShotBurst", ORANGE, CFrame.new(body()), 0.4, 2.6, 0.5, 2) end
+		if once("lava", u >= .14) then Pop.Pop("ShotBurst", ORANGE, CFrame.new(body()), 0.4, 2.6, 0.5, 2) end
 	end
 	B[16] = function(u)
 		for k, tt in ShotPose.Stairs.t do
@@ -1069,7 +1076,7 @@ function A.MoveFx(o)
 		end)
 	end
 	B[23] = function(u)
-		if once("flash", u >= .5) then A.Pop("ShotBurst", GOLD, CFrame.new(body()), 0.5, 4, 0.5, 1) end
+		if once("flash", u >= .5) then Pop.Pop("ShotBurst", GOLD, CFrame.new(body()), 0.5, 4, 0.5, 1) end
 	end
 	B[24] = function(u)
 		local PUR = rgb(150, 70, 255)
@@ -1085,7 +1092,7 @@ function A.MoveFx(o)
 					end)
 				end
 			end
-			A.Pop("ShotShock", rgb(30, 10, 50), CFrame.new(at + V(0, .05, 0)), 1.2, 2.2, 0.9, 1)
+			Pop.Pop("ShotShock", rgb(30, 10, 50), CFrame.new(at + V(0, .05, 0)), 1.2, 2.2, 0.9, 1)
 		end
 		if once("in", u >= .1) then rise(floor) end
 		if once("out", u >= .34) then rise(floor + W(ShotPose.ShadowExit)) end
@@ -1125,8 +1132,8 @@ function A.MoveFx(o)
 	end
 	B[30] = function(u)
 		if once("tp", u >= .13) then
-			A.Pop("ShotPortal", rainbow(os.clock()), CFrame.new(body()) * rot * CFrame.Angles(math.pi / 2, 0, 0), 0.3, 1.3, 0.5, 4)
-			A.Pop("ShotPortal", rainbow(os.clock() + 1), CFrame.new(st.Position + W(V(0, 0, 5)) + V(0, 1, 0)) * rot * CFrame.Angles(math.pi / 2, 0, 0), 0.3, 1.3, 0.6, -4)
+			Pop.Pop("ShotPortal", rainbow(os.clock()), CFrame.new(body()) * rot * CFrame.Angles(math.pi / 2, 0, 0), 0.3, 1.3, 0.5, 4)
+			Pop.Pop("ShotPortal", rainbow(os.clock() + 1), CFrame.new(st.Position + W(V(0, 0, 5)) + V(0, 1, 0)) * rot * CFrame.Angles(math.pi / 2, 0, 0), 0.3, 1.3, 0.6, -4)
 		end
 	end
 	M[31] = function()
@@ -1169,13 +1176,13 @@ function A.MoveFx(o)
 		elseif i == 11 then
 			coins(ball, 20)
 		elseif i == 12 then
-			A.Pop("ShotWave", accent:Lerp(WHITE, .2), CFrame.new(V(ball.X, o.feetY, ball.Z)) * rot * CFrame.new(0, 0, 2.5), 0.5, 1.2, 0.7, 0)
+			Pop.Pop("ShotWave", accent:Lerp(WHITE, .2), CFrame.new(V(ball.X, o.feetY, ball.Z)) * rot * CFrame.new(0, 0, 2.5), 0.5, 1.2, 0.7, 0)
 		elseif i == 19 then
 			bolt(folder, ball + V(2, 40, -2), ball, rgb(255, 250, 200), 0.6)
 		elseif i == 20 then
-			A.Pop("ShotFlake", ICE, CFrame.new(ball.X, o.feetY + 0.1, ball.Z), 0.4, 1.4, 0.8, 3)
+			Pop.Pop("ShotFlake", ICE, CFrame.new(ball.X, o.feetY + 0.1, ball.Z), 0.4, 1.4, 0.8, 3)
 		elseif i == 26 or i == 29 then
-			A.Pop("ShotBurst", WHITE, CFrame.new(b), 0.5, 3.5, 0.5, 1)
+			Pop.Pop("ShotBurst", WHITE, CFrame.new(b), 0.5, 3.5, 0.5, 1)
 		elseif i == 31 then
 			local mouth = floor + W(V(0, 5, 5))
 			local dir = (ball - mouth).Unit
@@ -1188,7 +1195,7 @@ function A.MoveFx(o)
 					f.alpha(math.clamp((a - 0.4) / 0.6, 0, 1))
 				end)
 			end
-			A.Pop("ShotBurst", ORANGE, CFrame.new(ball), 0.4, 3, 0.5, 2)
+			Pop.Pop("ShotBurst", ORANGE, CFrame.new(ball), 0.4, 3, 0.5, 2)
 		end
 		for _, L in live do
 			if L.fx.p and L.fx.p.Parent and L.fx.p.Name ~= "ShotDragon" then tween(L.fx.p, 0.35, { Transparency = 1 }) end
@@ -1245,7 +1252,7 @@ function A.Start(o)
 	body.Transparency = 1
 	local flames = emitter(body, {
 		Color = ColorSequence.new(hot, accent), Lifetime = NumberRange.new(0.35, 0.75), Speed = NumberRange.new(4, 8 + 6 * k),
-		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.3 + 0.9 * k), NumberSequenceKeypoint.new(1, 0) }),
+		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.7 + 0.5 * k), NumberSequenceKeypoint.new(1, 0) }),
 		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.3), NumberSequenceKeypoint.new(1, 1) }),
 		EmissionDirection = Enum.NormalId.Top, SpreadAngle = Vector2.new(8, 8), Acceleration = V(0, 7, 0),
 		Shape = Enum.ParticleEmitterShape.Cylinder, ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface,
@@ -1292,12 +1299,9 @@ function A.Start(o)
 	rim.Range, rim.Brightness, rim.Shadows, rim.Color, rim.Parent = 16, 0, false, accent, rimPart
 	-- the flight: a Blender double helix wraps the flipping body (two, counter-spinning, from tier 2 on) and a
 	-- Blender tornado funnel spins under it (all pre-built here, so nothing is created mid-flip)
+	-- (no helix or funnel round the body any more: nothing may hide the player, the body trails draw the motion)
 	local helices = {}
-	for i = 1, (k >= 0.05 and 2 or 1) do
-		local h = A.Fx("ShotHelix", i == 1 and accent or hot, 0.62, folder)
-		if h then helices[i] = h end
-	end
-	local funnel = A.Fx("ShotFunnel", accent, 1, folder)
+	local funnel = nil
 	-- the core on the cue tip: a white heart inside a spinning Blender crystal star
 	local core = part(folder, V(0.2, 0.2, 0.2), WHITE, Enum.PartType.Ball)
 	core.Transparency, core.CFrame = 1, CFrame.new(tip)
@@ -1339,7 +1343,7 @@ function A.Start(o)
 	local ctx = { accent = accent, feet = feet, tip = tip, pk = pk, lite = lite, rnd = Random.new(),
 		backDir = (-o.dir).Unit, onBolt = function() S.shake = math.max(S.shake, 0.08) end }
 	local sigs = {}
-	for _, s in el.sig or {} do
+	for _, s in (o.props and el.sig) or {} do -- signature props only on request: they stood round the player
 		local make = SIG[s[1]]
 		if make then
 			local ok, fx = pcall(make, ctx, s, folder)
@@ -1397,7 +1401,7 @@ function A.Start(o)
 		key.Brightness = (1.5 + 2 * light + 3 * burn) * (0.6 + 0.4 * amp)
 		shell.Size = V(1, 1, 1) * (5.6 + 1.2 * burn + 0.25 * math.sin(t * 8))
 		shell.CFrame = cf * CFrame.Angles(0, t * 2, 0)
-		shell.Transparency = 1 - (0.25 * light + 0.35 * burn) * amp
+		shell.Transparency = 1 -- (the shell would veil the player)
 		local grow = smooth(seg(u, 0.80, 0.99))
 		core.Size = V(1, 1, 1) * (0.2 + (1.1 + 0.6 * k) * grow) * (1 + 0.12 * math.sin(t * 40) * grow)
 		core.CFrame = CFrame.new(tip)
@@ -1442,7 +1446,7 @@ function A.Start(o)
 		-- the Blender starburst: long spikes shoot out of the tip and a second, white one spins inside it
 		A.Pop("ShotBurst", col, CFrame.new(tip) * CFrame.Angles(math.random() * 6, math.random() * 6, 0), 0.3, 2.6 + 2.4 * k, 0.45, 1.2)
 		A.Pop("ShotBurst", WHITE, CFrame.new(tip) * CFrame.Angles(math.random() * 6, 0, math.random() * 6), 0.2, 1.4 + 1.2 * k, 0.3, -2)
-		for w = 1, style.waves do
+		for w = 1, 1 do
 			task.delay((w - 1) * 0.12, function()
 				if not folder.Parent then return end
 				local wave = part(folder, V(1, 1, 1), style.legend and rainbow(w / 3) or accent, Enum.PartType.Ball, Enum.Material.ForceField)
@@ -1480,5 +1484,165 @@ function A.Start(o)
 
 	return S
 end
+
+-- ===== Body trails: every cue its own kind of trace behind the hands and the feet (the shooter's shot) =====
+local TRAIL_OF = {
+	wood = "ribbon", ivory = "ribbon", pearl = "ribbon", copper = "ribbon", leaf = "petal", gildleaf = "gold", gold = "gold",
+	ember = "flame", magma = "flame", inferno = "flame", ruby = "flame", sun = "flame", dragon = "flame",
+	crystal = "ice", glacier = "ice", frost = "ice",
+	thunder = "lightning", storm = "lightning", zenith = "lightning",
+	circuit = "glitch", prism = "glitch",
+	ash = "shadow", obsidian = "shadow", night = "shadow", shadow = "shadow",
+	nebula = "star", celestial = "star", cosmic = "star", vortex = "star", legend = "rainbow",
+}
+local function seq(a, b) return NumberSequence.new(a, b) end
+local TRAIL_KIND = {
+	-- life (s), width (start/end), glow, colours (from the cue colour), particles
+	ribbon = function(c) return { life = .45, w = { 1, 0 }, glow = .6, col = ColorSequence.new(c:Lerp(WHITE, .6), c), tr = seq(.15, 1) } end,
+	petal = function(c) return { life = .6, w = { 1, .2 }, glow = .4, col = ColorSequence.new(rgb(190, 255, 150), rgb(80, 200, 90)), tr = seq(.2, 1),
+		pt = { Texture = TEX.spark, Color = ColorSequence.new(rgb(150, 230, 110)), Rate = 10, Size = seq(.35, 0), Life = .9, Speed = 1.5 } } end,
+	gold = function(c) return { life = .5, w = { 1.2, 0 }, glow = .9, col = ColorSequence.new(rgb(255, 245, 190), rgb(255, 190, 40)), tr = seq(.05, 1),
+		pt = { Texture = TEX.spark, Color = ColorSequence.new(rgb(255, 220, 90)), Rate = 24, Size = seq(.3, 0), Life = .7, Speed = 2, Accel = V(0, -8, 0) } } end,
+	flame = function(c) return { life = .32, w = { 1.5, .3 }, glow = 1, col = ColorSequence.new(rgb(255, 240, 160), c:Lerp(rgb(255, 80, 20), .5)), tr = seq(0, 1),
+		pt = { Texture = TEX.fire, Color = ColorSequence.new(rgb(255, 200, 80), c), Rate = 26, Size = seq(.7, 0), Life = .45, Speed = 2, Accel = V(0, 6, 0) } } end,
+	ice = function(c) return { life = .7, w = { .8, .8 }, glow = .8, col = ColorSequence.new(WHITE, rgb(150, 225, 255)), tr = seq(.1, 1),
+		pt = { Texture = TEX.spark, Color = ColorSequence.new(WHITE, rgb(170, 235, 255)), Rate = 18, Size = seq(.3, .05), Life = 1, Speed = .6, Accel = V(0, -3, 0) } } end,
+	lightning = function(c) return { life = .2, w = { 1.4, .2 }, glow = 1, col = ColorSequence.new(WHITE, rgb(255, 245, 140)), tr = seq(0, .9), flicker = true,
+		pt = { Texture = TEX.spark, Color = ColorSequence.new(WHITE, rgb(255, 240, 120)), Rate = 30, Size = seq(.25, 0), Life = .2, Speed = 9 } } end,
+	glitch = function(c) return { life = .3, w = { 1, 1 }, glow = 1, col = ColorSequence.new(rgb(0, 255, 255), rgb(255, 0, 200)), tr = seq(.05, .8), glitch = true } end,
+	shadow = function(c) return { life = .65, w = { 1.6, .4 }, glow = 0, col = ColorSequence.new(rgb(60, 20, 90), rgb(10, 5, 20)), tr = seq(.1, 1),
+		pt = { Texture = TEX.smoke, Color = ColorSequence.new(rgb(70, 30, 110), rgb(10, 5, 20)), Rate = 16, Size = seq(.8, 1.6), Life = .8, Speed = .5, Light = 0 } } end,
+	star = function(c) return { life = .8, w = { .9, 0 }, glow = 1, col = ColorSequence.new(c:Lerp(WHITE, .5), rgb(90, 60, 200)), tr = seq(.05, 1),
+		pt = { Texture = TEX.spark, Color = ColorSequence.new(WHITE, c:Lerp(WHITE, .5)), Rate = 20, Size = seq(.35, 0), Life = 1.2, Speed = .3 } } end,
+	rainbow = function(c) return { life = .6, w = { 1.3, 0 }, glow = 1, col = RAINBOW, tr = seq(0, 1), rainbow = true,
+		pt = { Texture = TEX.spark, Color = RAINBOW, Rate = 24, Size = seq(.35, 0), Life = .8, Speed = 1.5 } } end,
+}
+-- returns { update(u, t, visible), stop() }
+function A.BodyTrails(char, style, accent)
+	local kind = TRAIL_OF[style.el] or "ribbon"
+	local K = TRAIL_KIND[kind](accent or WHITE)
+	local made = {}
+	local trails, emitters = {}, {}
+	local function on(partName, h, hands)
+		local p = char:FindFirstChild(partName)
+		if not (p and p:IsA("BasePart")) then return end
+		local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
+		a0.Name, a1.Name = "ShotTrail0", "ShotTrail1"
+		local y = p.Size.Y > 1.5 and -p.Size.Y / 2 + .35 or 0 -- R6 limbs: at the hand / foot end
+		a0.Position, a1.Position = V(0, y + h, 0), V(0, y - h, 0)
+		a0.Parent, a1.Parent = p, p
+		local tr = Instance.new("Trail")
+		tr.Attachment0, tr.Attachment1 = a0, a1
+		tr.Lifetime, tr.LightEmission, tr.FaceCamera = K.life, K.glow, true
+		tr.WidthScale = seq(K.w[1], K.w[2])
+		tr.Color, tr.Transparency = K.col, K.tr
+		tr.MinLength = .05
+		tr.Enabled = false
+		tr.Parent = p
+		made[#made + 1] = a0; made[#made + 1] = a1; made[#made + 1] = tr
+		trails[#trails + 1] = tr
+		if hands and K.pt then
+			local pt = K.pt
+			local e = Instance.new("ParticleEmitter")
+			e.Texture, e.Color, e.Size, e.Rate = pt.Texture, pt.Color, pt.Size, 0
+			e.Lifetime, e.Speed = NumberRange.new(pt.Life * .7, pt.Life), NumberRange.new(pt.Speed * .5, pt.Speed)
+			e.SpreadAngle, e.LightEmission, e.Acceleration = Vector2.new(180, 180), pt.Light or 1, pt.Accel or V(0, 0, 0)
+			e.Transparency = seq(.1, 1)
+			e.Parent = a0
+			made[#made + 1] = e
+			emitters[#emitters + 1] = { e = e, rate = pt.Rate }
+		end
+	end
+	local R15 = char:FindFirstChild("RightHand") ~= nil
+	if R15 then
+		on("RightHand", .22, true); on("LeftHand", .22, true); on("RightFoot", .2, false); on("LeftFoot", .2, false)
+	else
+		on("Right Arm", .25, true); on("Left Arm", .25, true); on("Right Leg", .25, false); on("Left Leg", .25, false)
+	end
+	local R = {}
+	function R.update(u, t, visible)
+		local live = visible and u > .1
+		local flick = not K.flicker or math.noise(t * 23, 1.7) > -.25
+		for i, tr in trails do
+			tr.Enabled = live and flick
+			if K.glitch then -- hard RGB jumps and stepped widths
+				local s = math.floor(t * 14 + i) % 3
+				tr.Color = s == 0 and ColorSequence.new(rgb(0, 255, 255)) or s == 1 and ColorSequence.new(rgb(255, 0, 200)) or ColorSequence.new(WHITE)
+				tr.WidthScale = seq(.5 + s * .4, .5 + s * .4)
+			end
+		end
+		for _, E in emitters do E.e.Rate = live and E.rate or 0 end
+	end
+	function R.stop()
+		for _, tr in trails do tr.Enabled = false end
+		for _, E in emitters do E.e.Rate = 0 end
+		local list = made
+		made = {}
+		task.delay(1.2, function() for _, x in list do if x.Parent then x:Destroy() end end end)
+	end
+	return R
+end
+
+-- ===== Nothing between the camera and the player (the shooter's shot) =====
+-- Every effect created during the shot that stands on the line from the camera to
+-- the player is hidden (LocalTransparencyModifier) while it is there. Returns stop().
+function A.Occlude(ignore)
+	local Players = game:GetService("Players")
+	local me = Players.LocalPlayer and Players.LocalPlayer.Character
+	local roots = {}
+	local hidden = {}
+	local function add(x)
+		if x == me or (ignore and ignore[x]) then return end
+		if x:IsA("Terrain") or x:IsA("Camera") then return end
+		roots[x] = true
+	end
+	for _, x in workspace:GetChildren() do
+		if x.Name == "ShotMoveFx" or x.Name == "ShotAura" then add(x) end
+	end
+	-- (the other players are already switched off by the void of the own shot)
+	local conn = workspace.ChildAdded:Connect(add)
+	local name = "ShotOcclude" .. tostring(math.random(1, 1e9))
+	local function test(p, e, dir, len)
+		local s = p.Size.Magnitude
+		if s > 40 then return false end -- the void, the floor, the hall: never
+		local c = p.Position
+		local t = (c - e):Dot(dir)
+		if t <= .3 or t >= len - 1.2 then return false end
+		return (e + dir * t - c).Magnitude < math.min(s * .5, 8) + .8
+	end
+	RunService:BindToRenderStep(name, Enum.RenderPriority.Camera.Value + 1, function()
+		local f = A.Focus
+		local cam = workspace.CurrentCamera
+		if not (f and cam) then return end
+		local e = cam.CFrame.Position
+		local seg = f - e
+		local len = seg.Magnitude
+		if len < 1 then return end
+		local dir = seg / len
+		for x in roots do
+			if not x.Parent then roots[x] = nil; continue end
+			local list = x:IsA("BasePart") and { x } or x:GetDescendants()
+			for _, p in list do
+				if p:IsA("BasePart") then
+					local block = test(p, e, dir, len)
+					if block and not hidden[p] then
+						hidden[p] = true
+						p.LocalTransparencyModifier = 1
+					elseif not block and hidden[p] then
+						hidden[p] = nil
+						p.LocalTransparencyModifier = 0
+					end
+				end
+			end
+		end
+	end)
+	return function()
+		conn:Disconnect()
+		pcall(RunService.UnbindFromRenderStep, RunService, name)
+		for p in hidden do if p.Parent then p.LocalTransparencyModifier = 0 end end
+		hidden = {}
+	end
+end
+
 
 return A

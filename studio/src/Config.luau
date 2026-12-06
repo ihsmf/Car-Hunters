@@ -361,7 +361,7 @@ end
 
 -- Cinematics: full show for Epic+ pulls that are near your best ever, the rest get the short version
 C.FullCinematicRarity = 4
-C.Anim = { Full = { Windup = 6.0, Slide = 0.8 }, Short = { Windup = 3.4, Slide = 0.38 } }
+C.Anim = { Full = { Windup = 5.2, Slide = 0.8 }, Short = { Windup = 3.4, Slide = 0.38 } }
 function C.AnimOf(full) return full and C.Anim.Full or C.Anim.Short end
 function C.RollTime(dist, full) return full and 2.5 + dist / 300 or 1.95 + dist / 700 end
 function C.ThrowTime(dist, full) -- until the ball is pocketed

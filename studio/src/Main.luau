@@ -585,13 +585,13 @@ function actions.Throw(plr, s, power)
             s.poseTween:Play()
 		end
 	end)
-	task.delay(.32 + animation.Windup + .12,function()
+	task.delay(.32 + animation.Windup + ShotPose.Hold + .12,function() -- after the finish pose of the cue
 		if s.shotRoot == root and root.Parent then
 			s.poseTween=TweenService:Create(root,TweenInfo.new(ShotPose.Recovery-.12,Enum.EasingStyle.Sine),{CFrame=approachOrigin})
             s.poseTween:Play()
 		end
 	end)
-	task.delay(.32 + animation.Windup + ShotPose.Recovery+.02, function()
+	task.delay(.32 + animation.Windup + ShotPose.Hold + ShotPose.Recovery+.02, function()
 		if s.shotRoot ~= root then return end
         s.poseTween = nil
 		s.shotRoot = nil

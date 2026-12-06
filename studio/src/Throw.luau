@@ -795,7 +795,8 @@ local function windup(start, mine, payload, shot)
 			if fx then fx.set(CFrame.new(0, -500, 0)); fx.alpha(0.98); task.delay(1, fx.p.Destroy, fx.p) end
 		end
 	end
-	local auraFx = ShotAura.Start({ start = start, dir = ShotPose.Dir, root = root, char = char, accent = accent, mine = mine, style = style })
+	local NOFX = { Update = function() end, Release = function() end, Stop = function() end, shake = 0, released = false }
+	local auraFx = mine and ShotAura.Start({ start = start, dir = ShotPose.Dir, root = root, char = char, accent = accent, mine = mine, style = style }) or NOFX
 	local cueBall = shot.ball
 	if cueBall then cueBall.LocalTransparencyModifier = 1 end -- it is assembled from pieces first
 	local build = assembly(start, payload.gold, accent)
@@ -830,8 +831,13 @@ local function windup(start, mine, payload, shot)
 		local hit = workspace:Raycast(stanceCf.Position, Vector3.new(0, -12, 0), rp)
 		if hit then feetY = hit.Position.Y end
 	end
-	local moveFx = ShotAura.MoveFx({ move = style.move, accent = accent, stance = stanceCf, ball = start, feetY = feetY,
+	local moveFx = mine and ShotAura.MoveFx({ move = style.move, accent = accent, stance = stanceCf, ball = start, feetY = feetY,
 		jump = style.jump, char = char, root = root, lite = not mine, legend = style.legend })
+		or { update = function() end, release = function() end, stop = function() end }
+	-- every cue its own kind of trail behind the hands, the feet and the cue tip (the shooter only)
+	local bodyTrails = mine and char and ShotAura.BodyTrails(char, style, accent)
+	-- nothing may stand between the camera and the player: every effect on that line is hidden while it is there
+	local unOcclude = mine and ShotAura.Occlude()
 	-- the cue sweeps a glowing disc while the player spins: a neon trail from tip to butt
 	local cueTrail
 	do
@@ -858,6 +864,8 @@ local function windup(start, mine, payload, shot)
 	local function cleanup()
 		if conn then conn:Disconnect(); conn = nil end
 		if mine then ShotAura.Focus = nil end
+		if bodyTrails then bodyTrails.stop(); bodyTrails = nil end
+		if unOcclude then unOcclude(); unOcclude = nil end
 		if resetPose and char and char.Parent then resetPose() end
 		if not auraFx.released then auraFx.Stop(); moveFx.stop() end
 		if leaveVoid then leaveVoid() end
@@ -886,7 +894,7 @@ local function windup(start, mine, payload, shot)
 			end
 		end)
 		-- watchdog: whatever happens, the avatar is released shortly after the shot's recovery
-		task.delay(math.max(0, payload.impactAt - workspace:GetServerTimeNow()) + ShotPose.Recovery + 1.5, function()
+		task.delay(math.max(0, payload.impactAt - workspace:GetServerTimeNow()) + ShotPose.Hold + ShotPose.Recovery + 1.5, function()
 			if conn then cleanup() end
 		end)
 	end
@@ -977,12 +985,15 @@ local function windup(start, mine, payload, shot)
 		if mine then ShotAura.Focus = bodyPos end
 		auraFx.Update(u, lift)
 		moveFx.update(u, os.clock(), { ex = ex, lift = lift })
+		if bodyTrails then bodyTrails.update(u, os.clock(), not (ex and ex.hide)) end
 		if u >= .12 and not beats.jump then
 			beats.jump = true
 			sfx("Jump")
 			local feet = mid - Vector3.new(0, 2.8, 0)
-			shockwave(feet + Vector3.new(0, .1, 0), accent, 12 + 10 * style.k, .45) -- the take-off kicks a ring off the floor
-			if mine then hardShake(.1 + .15 * style.k) end
+			if mine then
+				shockwave(feet + Vector3.new(0, .1, 0), accent, 12 + 10 * style.k, .45) -- the take-off kicks a ring off the floor
+				hardShake(.1 + .15 * style.k)
+			end
 		end
 		-- the move's main rotation (meta.axis): the cue sweeps a light disc, afterimages trail the body and every half
 		-- turn a Blender blade of light cuts the plane of the rotation
@@ -990,7 +1001,7 @@ local function windup(start, mine, payload, shot)
 		local airborne = fp > 0.001 and fp < 0.999 and not (ex and ex.hide)
 		cueTrail.Enabled = ((u > .16 and u < .60) or u > .86) and not (ex and ex.hide)
 		local body = bodyPos
-		if airborne and (meta.ghosts or (style.k >= .1 and turns > 0)) then -- afterimages every 1/6 turn
+		if mine and airborne and (meta.ghosts or (style.k >= .1 and turns > 0)) then -- afterimages every 1/6 turn
 			local n = math.floor(fp * 6 * math.max(turns, 1))
 			if n > (beats.ghost or 0) then
 				beats.ghost = n
@@ -1000,41 +1011,13 @@ local function windup(start, mine, payload, shot)
 		local halves = math.floor(fp * 2 * turns + 0.001)
 		if airborne and turns > 0 and halves > (beats.half or 0) then
 			beats.half = halves
-			local col = style.legend and Color3.fromHSV((halves / 8) % 1, .7, 1) or accent:Lerp(WHITE, .25)
-			local plane
-			if meta.axis == "roll" then
-				plane = CFrame.fromMatrix(body, stanceCf.LookVector, Vector3.yAxis) * CFrame.Angles(ex and ex.roll or 0, 0, 0)
-			elseif meta.axis == "spin" or meta.axis == "yaw" then
-				plane = CFrame.fromMatrix(body, Vector3.yAxis, stanceCf.RightVector) * CFrame.Angles(spin + (ex and (ex.yaw + ex.orbit) or 0), 0, 0)
-			else
-				plane = CFrame.fromMatrix(body, stanceCf.RightVector, Vector3.yAxis) * CFrame.Angles(-flip, 0, 0)
-			end
-			local blade = ShotAura.Fx("ShotSlash", col, 0.6)
-			if blade then
-				local s1 = 1.1 + 0.9 * style.k
-				ShotAura.Animate(blade, .42, function(a2, fx)
-					local e = 1 - (1 - a2) ^ 3
-					fx.set(plane * CFrame.Angles(-e * 2.2, 0, 0), 0.6 + (s1 - 0.6) * e)
-					fx.alpha(a2 ^ 1.4)
-				end)
-			end
-			burst(body, accent:Lerp(WHITE, .3), 6 + math.floor(14 * style.k), 14)
+			if mine then burst(body, accent:Lerp(WHITE, .3), 6 + math.floor(14 * style.k), 14) end
 			if halves % 2 == 1 then sfx("Spin") end -- one whoosh per full turn
 			if mine then hardShake(.05 + .08 * style.k) end
 		end
-		-- the strike: one big blade of light along the cue's whip down to the ball
+		-- the strike: the whoosh of the cue's whip down to the ball
 		if u >= .87 and not beats.slash then
 			beats.slash = true
-			local blade = ShotAura.Fx("ShotSlash", style.legend and Color3.fromHSV(os.clock() % 1, .7, 1) or accent, 1)
-			if blade then
-				local plane = CFrame.fromMatrix(body + ShotPose.Dir * 0.6, stanceCf.RightVector, Vector3.yAxis)
-				local s1 = 1.3 + 0.9 * style.k
-				ShotAura.Animate(blade, .34, function(a2, fx)
-					local e = 1 - (1 - a2) ^ 2
-					fx.set(plane * CFrame.Angles(-0.6 - e * 1.4, 0, 0), s1 * (0.8 + 0.2 * e))
-					fx.alpha(math.clamp((a2 - .35) / .65, 0, 1) ^ 1.2)
-				end)
-			end
 			sfx("Spin")
 		end
 		if u >= .31 and not beats.assemble then beats.assemble = true; sfx("Assemble") end
@@ -1117,8 +1100,8 @@ local function windup(start, mine, payload, shot)
 			hardShake(1.2)
 		end
 	end
-	groundCracks(start - Vector3.new(0, R - 0.02, 0), accent, style.k)
-	do -- the landing happens on the contact frame: the feet hit the floor as the tip hits the ball
+	if mine then groundCracks(start - Vector3.new(0, R - 0.02, 0), accent, style.k) end
+	if mine then -- the landing happens on the contact frame: the feet hit the floor as the tip hits the ball
 		sfx("Land")
 		local feet = mid - Vector3.new(0, 2.8, 0)
 		local sz = 0.55 + 0.45 * style.k
@@ -1129,9 +1112,11 @@ local function windup(start, mine, payload, shot)
 		ShotAura.Pop("ShotCrown", accent, CFrame.new(start.X, floorY, start.Z), 0.4, 1.8 + 1.6 * style.k, .55, .6)
 		ShotAura.Pop("ShotCrown", accent:Lerp(WHITE, .4), CFrame.new(feet.X, feet.Y, feet.Z), 0.5, 1.4 + 1.2 * style.k, .5, -.6)
 	end
-	StrikeFX.Contact(tip,ShotPose.Dir,accent,power,payload.cue)
-	burst(tip,WHITE,16,6)
-	burst(start,accent:Lerp(WHITE,.22),18+math.floor(power*18),12+power*6)
+	if mine then
+		StrikeFX.Contact(tip,ShotPose.Dir,accent,power,payload.cue)
+		burst(tip,WHITE,16,6)
+		burst(start,accent:Lerp(WHITE,.22),18+math.floor(power*18),12+power*6)
+	end
 	if mine then
 		hardShake(.12)
 		shot.contactView=cam.CFrame
@@ -1141,13 +1126,17 @@ local function windup(start, mine, payload, shot)
 	task.spawn(function()
 		task.wait(0.06 + 0.08 * style.k) -- hit-stop: the pose holds on the contact frame for a beat
 		local t0 = os.clock()
+		local J = bodyP and bodyP.J or style.jump
 		repeat
-			local release
-			back,blend,release=ShotPose.FollowThrough(os.clock()-t0)
-			charge=0
+			local el = os.clock() - t0
+			local release, fin
+			back, blend, release, fin, lift = ShotPose.After(el, meta)
+			bodyP = { m = meta, u = 1, J = J, fin = fin, t = el }
+			charge = 0
+			if bodyTrails then bodyTrails.update(1, os.clock(), el < ShotPose.Hold) end
 			place(release)
 			RunService.RenderStepped:Wait()
-		until blend <= 0 or not root or not root.Parent or shot.cancelled
+		until el >= ShotPose.Hold + ShotPose.Recovery or not root or not root.Parent or shot.cancelled
 		cleanup()
 	end)
 end

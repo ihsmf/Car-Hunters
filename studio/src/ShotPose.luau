@@ -101,6 +101,26 @@ function S.Delta(stance, lift, spin, flip, ex)
 		* CFrame.Angles(0, spin, 0) * CFrame.new(-p)
 end
 
+-- The cue in the solved right hand. By default it keeps the timeline's orientation (CuePose, carried by the body);
+-- the choreography can turn it (B.cue: the tip direction in stance space, weight B.rfree) and slide the hand from
+-- the grip to the middle of the cue (B.mid: a staff twirl).
+function S.CueFrom(d, hrpCf, cueCf, handPos, B)
+	local rot = (d * cueCf).Rotation
+	local mid = 0
+	local w = B and math.clamp(B.rfree or 0, 0, 1) or 0
+	if w > 1e-3 and B.cue then
+		local v = hrpCf:VectorToWorldSpace(B.cue)
+		if v.Magnitude > 1e-3 then
+			v = v.Unit
+			local r = hrpCf.RightVector - v * hrpCf.RightVector:Dot(v)
+			if r.Magnitude < 1e-3 then r = hrpCf.LookVector - v * hrpCf.LookVector:Dot(v) end
+			rot = rot:Lerp(CFrame.fromMatrix(Vector3.zero, r.Unit, v), w)
+			mid = math.clamp(B.mid or 0, 0, 1) * w
+		end
+	end
+	return CFrame.new(handPos) * rot * CFrame.new(0, L * .2 * (1 - mid), 0)
+end
+
 function S.Animator(char, slot, origin)
 	local stance, joints, rootAngle, waist, neck, left, right, bridge = targets(char, slot, origin)
 	stance = origin or stance
@@ -148,15 +168,30 @@ function S.Animator(char, slot, origin)
 			local ball = S.Ball(slot)
 			local cueCf, grip = S.CuePose(ball, back, 0, swing)
 			local both = S.Both(swing)
-			local B = bp and S.Body(bp.m, bp.u, bp.J, lift, tuck, S.BaseR6)
-			local leftHand = (ball - DIR * (R+1.45) + Vector3.new(.18,.18,0)):Lerp(grip + cueCf.UpVector * 0.55, both)
-			if B then leftHand = leftHand:Lerp(stance:PointToWorldSpace(B.hand), B.free) end
-			aim(r, d * grip, blend)
-			aim(l, d * leftHand, blend)
+			local B = bp and S.Body(bp.m, bp.u, bp.J, lift, tuck, S.BaseR6, bp.fin, bp.t)
+			local hrpCf = d * stance
+			-- the right hand: on the grip, or where the choreography puts it (staff twirl, finish pose)
+			local handT = d * grip
+			if B and B.rfree > 0 then handT = handT:Lerp(hrpCf:PointToWorldSpace(B.rhand), math.clamp(B.rfree, 0, 1)) end
+			if r and r.Part0 and r.Part1 then -- the hand is where a straight R6 arm really ends
+				local j = (r.Part0.CFrame * r.C0).Position
+				local v = handT - j
+				if v.Magnitude > 1e-3 then handT = j + v.Unit * math.min(v.Magnitude, r.Part1.Size.Y) end
+			end
+			local cueWorld = S.CueFrom(d, hrpCf, cueCf, handT, B)
+			local onCue = handT + cueWorld.UpVector * 0.55
+			local leftHand = (d * (ball - DIR * (R+1.45) + Vector3.new(.18,.18,0))):Lerp(onCue, both)
+			if B then
+				leftHand = leftHand:Lerp(onCue, math.clamp(B.two, 0, 1))
+				leftHand = leftHand:Lerp(hrpCf:PointToWorldSpace(B.hand), B.free)
+			end
+			aim(r, handT, blend)
+			aim(l, leftHand, blend)
 			if B then -- the legs follow the choreography (R6: straight legs aimed at the feet)
 				aim(rh, d * stance:PointToWorldSpace(B.rf), blend)
 				aim(lh, d * stance:PointToWorldSpace(B.lf), blend)
 			end
+			return cueWorld
 		end, function()
 			if r and r.Parent then r.Transform = CFrame.identity end
 			if l and l.Parent then l.Transform = CFrame.identity end
@@ -188,7 +223,8 @@ function S.Animator(char, slot, origin)
 	end
 	-- smoothed pose state (critically damped towards S.Body, ~0.06 s) and the smoothed neck
 	local sm, neckS, last = nil, nil, os.clock()
-	local KEYS = { "root", "waist", "neck", "rf", "lf", "hand" }
+	local KEYS = { "root", "waist", "neck", "rf", "lf", "hand", "rhand", "cue" }
+	local SCAL = { "free", "rfree", "mid", "two", "up" }
 	return function(back, blend, lift, swing, spin, flip, tuck, ex, bp)
 		lift, swing, spin, tuck = lift or 0, swing or 0, spin or 0, tuck or 0
 		local now = os.clock()
@@ -201,22 +237,24 @@ function S.Animator(char, slot, origin)
 		local cueCf, grip = S.CuePose(ball, back, 0, swing)
 		local both = S.Both(swing)
 		-- the choreography, smoothed in stance space (no pop can reach the joints)
-		local B = bp and S.Body(bp.m, bp.u, bp.J, lift, tuck, base)
+		local B = bp and S.Body(bp.m, bp.u, bp.J, lift, tuck, base, bp.fin, bp.t)
 		if B then
 			if not sm then
 				sm = table.clone(B)
 			else
 				local k = 1 - math.exp(-dt / .06)
 				for _, key in KEYS do sm[key] = sm[key]:Lerp(B[key], k) end
-				sm.free += (B.free - sm.free) * k
+				for _, key in SCAL do sm[key] += (B[key] - sm[key]) * k end
 				sm.air = B.air
 			end
 			B = sm
 		end
 		-- torso (the stance bend opens up as the cue lifts; the choreography on top), blended in and out
-		local rootR = rootAngle:Lerp(CFrame.Angles(0.15, 0, 0), both)
-		local waistR = waist:Lerp(CFrame.Angles(-0.25, 0, 0), both)
-		local neckR = neck:Lerp(CFrame.Angles(0.2, 0, 0), both)
+		-- (the finish poses stand up straight: up)
+		local up = B and math.clamp(B.up, 0, 1) or 0
+		local rootR = rootAngle:Lerp(CFrame.Angles(0.15, 0, 0), both):Lerp(I, up)
+		local waistR = waist:Lerp(CFrame.Angles(-0.25, 0, 0), both):Lerp(I, up)
+		local neckR = neck:Lerp(CFrame.Angles(0.2, 0, 0), both):Lerp(I, up)
 		if B then rootR, waistR, neckR = rootR * E(B.root), waistR * E(B.waist), neckR * E(B.neck) end
 		local T = {}
 		T.Root, T.Waist = I:Lerp(rootR, blend), I:Lerp(waistR, blend)
@@ -242,14 +280,20 @@ function S.Animator(char, slot, origin)
 			local la = Rig.Child(ua, el, T[side .. "Elbow"])
 			return Rig.Child(la, wr, I)
 		end
-		local hand = arm("Right", d * grip, ut:VectorToWorldSpace(Vector3.new(.6, -.5, .6).Unit))
-		-- the cue is locked into the right hand: its grip sits exactly where the hand really is
-		local cueWorld = d * cueCf + (hand.Position - d * grip)
+		-- right hand: on the grip, or where the choreography puts it (the staff twirl, the finish pose)
+		local handT = d * grip
+		if B and B.rfree > 0 then handT = handT:Lerp(hrpCf:PointToWorldSpace(B.rhand), math.clamp(B.rfree, 0, 1)) end
+		local hand = arm("Right", handT, ut:VectorToWorldSpace(Vector3.new(.6, -.5, .6).Unit))
+		-- the cue is locked into the right hand: its grip (or its middle, twirling) sits exactly where the hand really is
+		local cueWorld = S.CueFrom(d, hrpCf, cueCf, hand.Position, B)
 		local cueGrip = hand.Position
 		-- left hand: the bridge on the table, then on the cue above the right hand, or free in the choreography
 		local onCue = cueGrip + cueWorld.UpVector * .55
 		local leftT = (d * bridge):Lerp(onCue, both)
-		if B then leftT = leftT:Lerp(hrpCf:PointToWorldSpace(B.hand), B.free) end
+		if B then
+			leftT = leftT:Lerp(onCue, math.clamp(B.two, 0, 1))
+			leftT = leftT:Lerp(hrpCf:PointToWorldSpace(B.hand), B.free)
+		end
 		arm("Left", leftT, ut:VectorToWorldSpace(Vector3.new(-.6, -.5, .6).Unit))
 		-- legs: knees forward (slightly out), feet pointed in the air
 		local rf = B and stance:PointToWorldSpace(B.rf) or right
@@ -276,8 +320,9 @@ function S.Animator(char, slot, origin)
 	end
 end
 
--- The server and every client share the same approach and recovery time.
+-- The server and every client share the same approach, finish-pose hold and recovery time.
 S.Recovery = .52
+S.Hold = 1.0
 
 function S.ApproachTime(windup)
 	return math.min(.42,windup*.25)
@@ -562,16 +607,78 @@ local SIG = {
 	[30] = function(u) return WINGS, bump(u, .17, .22, .26, .3) end,
 	[31] = function(u) return { rf = V3(1, -2, -.5), lf = V3(-1, -2, -.5), waist = V3(-.15, 0, 0), hand = V3(-1.2, 2.4 + .3 * math.sin(u * 30), .3), free = 1 }, bump(u, .14, .2, .52, .58) end,
 }
-function S.Body(m, u, J, lift, tuck, base)
+-- ===== Finish poses: after the strike every cue holds its own pose for S.Hold seconds (anime "kime") =====
+-- Stance space (+X right, +Y up, -Z towards the ball). F = the floor under the feet (lift is compensated by the plant).
+-- rhand / cue (tip direction) / mid (0 grip .. 1 middle) / two (left hand on the cue) / hand + free (left hand) / up (upright)
+local FIN = {
+	shoulder = function(F) return { rhand = V3(1.05, 1.45, -.35), cue = V3(-.25, .45, 1), mid = .25, hand = V3(-1.15, -.1, .1), free = 1,
+		rf = V3(.75, F, .25), lf = V3(-.6, F, -.35), waist = V3(0, .25, 0), neck = V3(.1, -.25, 0) } end,
+	kneel = function(F) return { lift = -1.15, rhand = V3(1.1, .15, -.55), cue = V3(.05, 1, .08), mid = 0, hand = V3(-.55, -.5, -.95), free = 1,
+		rf = V3(.55, F, 1.35), lf = V3(-.6, F, -1.05), waist = V3(.12, .15, 0), neck = V3(.15, 0, 0), root = V3(-.08, 0, 0) } end,
+	samurai = function(F) return { lift = -.5, rhand = V3(.45, .35, -.85), cue = V3(.15, .75, -.65), mid = 0, two = 1, free = 0,
+		rf = V3(1.05, F, .7), lf = V3(-.95, F, -.75), waist = V3(0, -.35, 0), neck = V3(0, .3, 0) } end,
+	sky = function(F) return { rhand = V3(.85, 2.6, -.25), cue = V3(.12, 1, -.05), mid = .15, hand = V3(-1.25, -.6, .25), free = 1,
+		rf = V3(.35, F, .05), lf = V3(-.4, F, -.1), waist = V3(.12, 0, 0), neck = V3(.5, 0, 0) } end,
+	behind = function(F) return { rhand = V3(1, -.35, .65), cue = V3(-1, .2, .22), mid = .1, hand = V3(-.35, 1.75, -.55), free = 1,
+		rf = V3(.6, F, .15), lf = V3(-.55, F, -.25), waist = V3(0, -.2, 0), neck = V3(-.05, .35, 0) } end,
+	bow = function(F) return { rhand = V3(.4, .3, -.75), cue = V3(-.55, .75, -.25), mid = .2, hand = V3(-.45, -.55, .75), free = 1,
+		rf = V3(.35, F, .1), lf = V3(-.35, F, .1), waist = V3(-.65, 0, 0), root = V3(-.15, 0, 0), neck = V3(.25, 0, 0) } end,
+	staff = function(F) return { lift = -.35, rhand = V3(.55, .45, -.9), cue = V3(-1, .05, 0), mid = 1, two = 1, free = 0,
+		rf = V3(.95, F, .35), lf = V3(-.95, F, -.3), waist = V3(0, .2, 0), neck = V3(.05, 0, 0) } end,
+	lean = function(F) return { rhand = V3(1.45, 1.2, -.45), cue = V3(.3, -1, -.12), mid = 0, hand = V3(-1.1, -.1, .15), free = 1,
+		rf = V3(.85, F, .15), lf = V3(.15, F, -.35), root = V3(0, 0, -.1), waist = V3(0, .15, -.08), neck = V3(0, -.2, .1) } end,
+	victory = function(F) return { rhand = V3(.95, 2.35, -.2), cue = V3(-1, .12, 0), mid = .4, hand = V3(-.95, 2.35, -.2), free = 1,
+		rf = V3(.95, F, .2), lf = V3(-.95, F, .1), waist = V3(.18, 0, 0), neck = V3(.35, 0, 0) } end,
+	crossed = function(F) return { rhand = V3(-.35, .55, -.65), cue = V3(.45, -.35, 1), mid = .2, hand = V3(.4, .45, -.7), free = 1,
+		rf = V3(.55, F, .1), lf = V3(-.55, F, -.1), waist = V3(.05, 0, 0), neck = V3(.15, 0, 0) } end,
+	slide = function(F) return { lift = -1.25, rhand = V3(1.7, -.2, .65), cue = V3(.35, -.05, 1), mid = 0, hand = V3(-.8, -.9, -1.1), free = 1,
+		rf = V3(.75, F, 2), lf = V3(-.65, F, -1.15), waist = V3(-.35, .3, 0), root = V3(-.1, 0, 0), neck = V3(.35, 0, 0) } end,
+	fencer = function(F) return { lift = -.45, rhand = V3(1, .95, -1.75), cue = V3(0, .02, -1), mid = .25, hand = V3(-1.35, .7, 1), free = 1,
+		rf = V3(.6, F, -.9), lf = V3(-.6, F, 1), waist = V3(0, -.3, 0), neck = V3(0, .25, 0) } end,
+}
+-- per move: the pose + a twist of the waist, a turn and a tilt of the head (every cue has its own)
+local FINISH = {
+	{ "shoulder", 0, 0, 0 }, { "sky", 0, 0, 0 }, { "bow", 0, 0, 0 }, { "victory", 0, 0, 0 }, { "slide", 0, 0, 0 },
+	{ "staff", 0, 0, 0 }, { "crossed", 0, 0, 0 }, { "kneel", 0, 0, 0 }, { "samurai", 0, 0, 0 }, { "sky", .2, .3, -.1 },
+	{ "victory", -.25, .25, .1 }, { "lean", 0, 0, 0 }, { "bow", .3, -.2, 0 }, { "fencer", 0, 0, 0 }, { "kneel", -.3, .35, .1 },
+	{ "shoulder", .35, -.4, .15 }, { "slide", -.2, .3, -.1 }, { "victory", .2, -.3, .15 }, { "sky", -.25, -.3, .05 }, { "staff", -.3, .3, 0 },
+	{ "lean", -.2, .35, .1 }, { "samurai", .25, -.3, .1 }, { "kneel", .3, -.3, .2 }, { "crossed", -.3, .4, -.15 }, { "behind", 0, 0, 0 },
+	{ "bow", -.3, .3, .1 }, { "fencer", .2, -.3, .1 }, { "behind", .3, -.45, .15 }, { "sky", .1, .45, .2 }, { "samurai", -.3, .45, -.05 },
+	{ "slide", .25, -.35, .1 },
+}
+-- the finish of move m at t seconds after the hit: (pose, lift)
+function S.Finish(m, t, base)
+	local f = FINISH[table.find(M, m) or 1] or FINISH[1]
+	local P = FIN[f[1]]((base or S.BaseR15).rf.Y)
+	P.waist = (P.waist or V3(0, 0, 0)) + V3(.025 * math.sin(t * 5), f[2], 0) -- a breath while it holds
+	P.neck = (P.neck or V3(0, 0, 0)) + V3(f[4], f[3], 0)
+	P.up, P.rfree = 1, 1
+	P.two, P.free = P.two or 0, P.free or 0
+	return P, P.lift or 0
+end
+-- After the hit: back, blend, release (the cue's energy), finish weight (overshoots, then settles), lift.
+local function backOut(x) x = math.clamp(x, 0, 1); local c = 1.9; return 1 + (c + 1) * (x - 1) ^ 3 + c * (x - 1) ^ 2 end
+function S.After(el, m, base)
+	local back, _, release = S.FollowThrough(math.min(el, S.Recovery))
+	local fin = backOut(el / .32)
+	local blend = 1 - smooth((el - S.Hold) / S.Recovery)
+	local _, lift = S.Finish(m, el, base)
+	return back, blend, release, fin, lift * math.min(fin, 1) * blend
+end
+
+function S.Body(m, u, J, lift, tuck, base, fin, ft)
 	base = base or S.BaseR15
 	local B = { root = V3(0, 0, 0), waist = V3(0, 0, 0), neck = V3(0, 0, 0), rf = base.rf, lf = base.lf, hand = V3(-.9, -1.4, 1.6), free = 0,
+		rhand = V3(1.4, .4, -.4), cue = V3(0, 1, 0), rfree = 0, mid = 0, two = 0, up = 0,
 		air = bump(u, .14, .22, .84, .93) } -- air: toes pointed
 	local function to(w, P)
 		if w <= 0 then return end
-		for _, k in { "root", "waist", "neck", "rf", "lf", "hand" } do
+		for _, k in { "root", "waist", "neck", "rf", "lf", "hand", "rhand", "cue" } do
 			if P[k] then B[k] = B[k]:Lerp(P[k], w) end
 		end
-		if P.free then B.free += (P.free - B.free) * w end
+		for _, k in { "free", "rfree", "mid", "two", "up" } do
+			if P[k] then B[k] += (P[k] - B[k]) * w end
+		end
 	end
 	-- 1 anticipation: arms swing back, the chest folds over the knees
 	to(bump(u, .02, .08, .11, .15), { root = V3(-.25, 0, 0), waist = V3(-.45, .2, 0), neck = V3(.35, 0, 0), hand = V3(-.9, -1.4, 1.6), free = 1 })
@@ -597,12 +704,22 @@ function S.Body(m, u, J, lift, tuck, base)
 	end
 	local sig = SIG[table.find(M, m) or 0]
 	if sig then local P, w = sig(u); to(w, P) end
+	-- the cue is a staff in the air: twirled in the right hand at the side (in the body's plane), caught in both
+	-- hands for the wind-up
+	local tw = bump(u, .17, .25, .64, .72)
+	if tw > 0 then
+		local dirn = (m.turns or 1) < 0 and -1 or 1
+		local ang = dirn * TAU * (3 + math.abs(m.turns or 0)) * seg(u, .17, .72)
+		to(tw, { rhand = V3(1.6, .55 + .2 * math.sin(ang * .5), -.3), cue = V3(0, math.cos(ang), -math.sin(ang)), rfree = 1, mid = 1 })
+	end
 	-- 4 wind-up: the back arches, the cue loads overhead, legs split front/back for the drive
 	to(bump(u, .58, .68, .84, .9), { root = V3(.1, -.3, 0), waist = V3(.5, -.25, 0), neck = V3(-.35, 0, 0),
 		rf = V3(.45, -2.6, -1.2), lf = V3(-.45, -2.3, 1.3), free = 0 })
 	-- 5 strike: a lunge, the torso whips forward through the ball
 	to(smooth(seg(u, .85, .97)), { root = V3(-.3, .3, 0), waist = V3(-.55, .25, 0), neck = V3(.45, 0, 0),
 		rf = base.rf + V3(.15, 0, .9), lf = base.lf + V3(-.35, 0, -.8), free = 0 })
+	-- the finish pose (after the hit): overshoots into it, then holds
+	if fin and fin > 0 then to(math.min(fin, 1.12), (S.Finish(m, ft or 0, base))) end
 	-- the feet stay on the floor before the take-off and reach for it in the fall
 	local plant = (1 - smooth(seg(u, .12, .17))) + smooth(seg(u, .9, 1))
 	if plant > 0 and lift then
@@ -620,6 +737,8 @@ function S.Timeline(elapsed, windup, power, style)
 	local approach = S.ApproachTime(windup)
 	local blend = smooth(elapsed / approach)
 	local u = S.Progress(elapsed, windup)
+	-- anime timing through the air: a burst, then a hang in the pose, twice (same start and end, never backwards)
+	if u > .17 and u < .64 then u += .6 * .47 / (TAU * 2) * (1 - math.cos(TAU * 2 * (u - .17) / .47)) end
 	local P = m.fn(math.min(u, .84), J)
 	local lift = P.lift or 0
 	local flip, spin = P.flip or 0, P.spin or 0
