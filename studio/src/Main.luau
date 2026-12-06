@@ -340,6 +340,27 @@ local function refreshBase(plr)
 			bySlot[slot or 0] = nil
 		end
 	end
+	-- the free spots glow softly (a round disc on the felt; only the owner's client shows them)
+	local holder = base.chars.Parent
+	local free = holder:FindFirstChild("FreeSpots")
+	if not free then
+		free = Instance.new("Folder")
+		free.Name, free.Parent = "FreeSpots", holder
+	end
+	free:ClearAllChildren()
+	for i = #items + 1, math.min(C.Spots(s.d), #base.slots) do
+		local d = C.BallSize * 1.25
+		local disc = Instance.new("Part")
+		disc.Name, disc.Shape, disc.Material, disc.Color = "FreeSpot", Enum.PartType.Cylinder, Enum.Material.Neon, Color3.fromRGB(120, 255, 170)
+		disc.Size = Vector3.new(0.06, d, d)
+		disc.CFrame = base.slots[i] * CFrame.new(0, 0.05, 0) * CFrame.Angles(0, 0, math.pi / 2)
+		disc.Anchored, disc.CanCollide, disc.CanQuery, disc.CanTouch, disc.CastShadow = true, false, false, false, false
+		disc.Transparency = 1
+		disc:SetAttribute("Owner", plr.UserId)
+		disc:SetAttribute("Slot", i)
+		CollectionService:AddTag(disc, "FreeSpot")
+		disc.Parent = free
+	end
 	for i, it in items do
 		if not bySlot[i] then
 			local npc = makeBall(it, base.slots[i])
@@ -438,7 +459,7 @@ end
 
 -- ===== Player actions (Request:InvokeServer(action, arg)) =====
 local actions = {}
-local COOLDOWN = { GodMode=.5, GodGear=.2, GodCatalog=.2, OwnerBoost = .4, AssetsReady = .4, Settings = 0.2, Sync = 0.5, TrainStart = 0.5, TrainStop = 0.2, Equip = 0.15, Sell = 0.15, EquipBest = 0.5, SellRarity = 0.5, Cue = 0.3, UpDumb = 0.3, UpTable = 0.5, Daily = 1, Playtime = 0.5, Pass = 1, Product = 1, Tutorial = 0.2 }
+local COOLDOWN = { GodMode=.5, GodGear=.2, GodCatalog=.2, OwnerBoost = .4, AssetsReady = .4, Settings = 0.2, Sync = 0.5, TrainStart = 0.5, TrainStop = 0.2, Equip = 0.15, PlaceKind = 0.15, Sell = 0.15, EquipBest = 0.5, SellRarity = 0.5, Cue = 0.3, UpDumb = 0.3, UpTable = 0.5, Daily = 1, Playtime = 0.5, Pass = 1, Product = 1, Tutorial = 0.2 }
 
 function actions.OwnerBoost(plr,s,enabled)
  if not isOwner(plr) or type(enabled) ~= "boolean" then return false end
@@ -749,7 +770,7 @@ end
 function actions.Equip(plr, s, i)
 	local it = type(i) == "number" and s.d.inv[i]
 	if not it then return false end
-	if not it.eq and equippedCount(s.d) >= C.Spots(s.d) then return false, "All " .. C.Spots(s.d) .. " spots are taken" end
+	if not it.eq and equippedCount(s.d) >= C.Spots(s.d) then return false, "Your table is full!" end
 	it.eq = not it.eq
 	refreshBase(plr)
 	return true
@@ -764,6 +785,19 @@ function actions.Sell(plr, s, i)
 	hotPrune(s.d)
 	if it.eq then refreshBase(plr) end
 	return true, "Sold for $" .. C.Short(price)
+end
+
+function actions.PlaceKind(plr, s, key)
+	if type(key) ~= "string" then return false end
+	local onTable = 0
+	for i, it in s.d.inv do
+		if kindKey(it) == key then
+			if not it.eq then return actions.Equip(plr, s, i) end
+			onTable += 1
+		end
+	end
+	if onTable == 0 then return false end
+	return false, "All your balls of this kind are on the table"
 end
 
 -- fill the base with the highest-income characters
@@ -993,6 +1027,8 @@ Players.PlayerRemoving:Connect(function(plr)
 	stopTraining(plr, s)
 	sessions[plr] = nil
 	Map.Bases[s.slot].chars:ClearAllChildren()
+	local free = Map.Bases[s.slot].chars.Parent:FindFirstChild("FreeSpots")
+	if free then free:ClearAllChildren() end
 	clearDumbbell(s.slot)
 	Map.SetOwner(s.slot, nil)
 	Map.SetTable(s.slot, 0)

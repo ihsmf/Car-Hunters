@@ -742,6 +742,19 @@ renderers.Inventory = function()
 	end
 end
 
+-- --- Free spots on the own table: a round disc on the felt breathes softly (others' discs stay invisible) ---
+do
+	local CollectionService = game:GetService("CollectionService")
+	local function show(disc)
+		if not disc:IsA("BasePart") then return end
+		if disc:GetAttribute("Owner") ~= plr.UserId then disc.Transparency = 1; return end
+		disc.Transparency = 0.8
+		TweenService:Create(disc, TweenInfo.new(1.1, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Transparency = 0.45 }):Play()
+	end
+	CollectionService:GetInstanceAddedSignal("FreeSpot"):Connect(show)
+	for _, d in CollectionService:GetTagged("FreeSpot") do show(d) end
+end
+
 -- --- Inventory bar: 8 pinned kinds (server keeps d.hotbar), the rest live in the backpack ---
 local HOT_SLOTS, HOT_W = 8, 96
 local hotList = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = hotbar }, {
@@ -795,8 +808,28 @@ local function renderHotbar()
 			new("Frame", { Size = UDim2.fromOffset(14, 14), Position = UDim2.fromOffset(8, 8), BackgroundColor3 = GREEN[2], ZIndex = 3, Parent = slot }, { corner(7), stroke(2) })
 		end
 		text("$" .. C.Short(g.inc) .. "/s", 20, MONEY, { Size = UDim2.new(1, -10, 0, 22), Position = UDim2.fromOffset(5, 76), Parent = slot, TextScaled = true, NoStroke = true, ZIndex = 3 })
+		-- tap: one ball of this kind goes onto the table (or the table is full)
+		local key = pinned[k]
 		local hit = new("TextButton", { Text = "", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 6, Parent = slot })
-		hit.Activated:Connect(function() open("Inventory") end)
+		hit.Activated:Connect(function()
+			local sc = slot:FindFirstChildOfClass("UIScale") or new("UIScale", { Parent = slot })
+			sc.Scale = 0.88
+			tween(sc, 0.25, { Scale = 1 }, Enum.EasingStyle.Back)
+			local on = 0
+			for _, x in state.d.inv do if x.eq then on += 1 end end
+			if on >= C.Spots(state.d) and g.n > 0 then
+				local allOn = true
+				for _, x in state.d.inv do
+					if not x.eq and (x.id .. "_" .. tostring(x.design or 0) .. "_" .. (x.v or 1)) == key then allOn = false; break end
+				end
+				if not allOn then
+					toast("Your table is full!", U.Bad)
+					_G.PlaySfx("Click")
+					return
+				end
+			end
+			if call("PlaceKind", key) then _G.PlaySfx("Reward") end
+		end)
 	end
 	-- the backpack: every ball, including kinds that are not pinned
 	local bag = card({ Size = UDim2.fromOffset(HOT_W, 110), LayoutOrder = HOT_SLOTS + 1, Parent = hotList }, 18, rgb(255, 214, 120))
