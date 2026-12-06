@@ -1,10 +1,12 @@
 -- CUE HUNTERS "Void Strike" aura (client, every client). It dresses the shooter, not the scene, so it reads on the
 -- black void and never hides the stroke:
---   u (ShotPose.Progress)  0.00-0.30  the player lights up: highlight in the cue colour, rune ring, element particles
---                          0.12-0.44  the jump + spin: the element and the cue's signature effects follow the body
---                          0.40-0.86  the draw: the aura burns brighter, a core of light grows on the cue tip
---   Release()              the core explodes: burst, light waves, the cue's signature finale
--- Every cue has its own style (A.Style): jump height, turns in the air, an element (wood chips, leaves, embers,
+--   u (ShotPose.Progress)  0.00-0.16  the player lights up: highlight in the cue colour, rune ring, element particles
+--                          0.12-0.60  the jump: flips + corkscrew twists inside a Blender double helix and tornado
+--                          0.55-0.95  the wind-up and the aerial strike: the aura burns, a crystal core grows on the tip
+--   Release()              the core explodes: a Blender starburst, light waves, the cue's signature finale
+-- The tubes, blades, helices, tornado, crystal core, shock rings and speed-line tunnel are Blender meshes
+-- (blender/shot_props.py, "Shot*") recoloured with the cue colour; A.Fx / A.Animate drive them.
+-- Every cue has its own style (A.Style): jump height, flips and twists in the air, an element (wood chips, leaves, embers,
 -- sparks, shards, coins, bubbles, rainbow rays, lava, ice, fire, lightning, snow, stars, sun rays, shadow, nebula,
 -- wings, vortex, planets, crown) and signatures that pile up with the tier. Legend runs all of them at once.
 -- Phones and other players' shots use half the particles. Everything is local and removed by Stop().
@@ -50,6 +52,57 @@ local function emitter(parent, props)
 end
 
 local function rainbow(t, off) return Color3.fromHSV((t * 0.35 + (off or 0)) % 1, 0.75, 1) end
+
+-- A Blender FX mesh (blender/shot_props.py) in the cue colour. fx.set(cf, scale) places the model ORIGIN at cf
+-- (MeshBuilder puts the largest piece there with its own offset, so the offset is kept and scaled here).
+function A.Fx(name, color, scale, parent)
+	local s0 = scale or 1
+	local p = MeshBuilder.Create(name, CFrame.identity, { Glow = color or WHITE }, s0)
+	if not p then return nil end
+	p.CastShadow = false
+	for _, d in p:GetDescendants() do if d:IsA("BasePart") then d.CastShadow = false end end
+	p.Transparency = 1
+	p.Parent = parent or workspace
+	local fx = { p = p, off = p.CFrame.Position / s0, base = p.Size / s0, s = s0 }
+	function fx.set(cf, sc)
+		sc = math.max(sc or fx.s, 0.01)
+		if math.abs(sc - fx.s) > 1e-3 then fx.s = sc; p.Size = fx.base * sc end
+		p.CFrame = cf * CFrame.new(fx.off * fx.s)
+	end
+	function fx.alpha(a) p.Transparency = math.clamp(a, 0, 1) end
+	function fx.color(c) -- recolours the Glow slot (uploaded meshes keep one MeshPart per palette slot)
+		if p:GetAttribute("Slot") == "Glow" then p.Color = c end
+		for _, d in p:GetChildren() do
+			if d:IsA("BasePart") and d:GetAttribute("Slot") == "Glow" then d.Color = c end
+		end
+	end
+	return fx
+end
+
+-- runs step(a 0..1, fx) every frame for dur seconds, then destroys the mesh
+function A.Animate(fx, dur, step)
+	if not fx then return end
+	local t0 = os.clock()
+	local conn
+	conn = RunService.RenderStepped:Connect(function()
+		local a = math.clamp((os.clock() - t0) / dur, 0, 1)
+		if fx.p.Parent then pcall(step, a, fx) end
+		if a >= 1 or not fx.p.Parent then conn:Disconnect(); fx.p:Destroy() end
+	end)
+end
+
+-- one-shot helpers used by the shot: a mesh appears at cf, scales s0 -> s1 and fades out
+function A.Pop(name, color, cf, s0, s1, dur, spin)
+	local fx = A.Fx(name, color, s0)
+	if not fx then return nil end
+	fx.set(cf, s0)
+	A.Animate(fx, dur, function(a)
+		local e = 1 - (1 - a) ^ 3
+		fx.set(cf * CFrame.Angles(0, (spin or 0) * a, 0), s0 + (s1 - s0) * e)
+		fx.alpha(a ^ 1.6)
+	end)
+	return fx
+end
 local RAINBOW = ColorSequence.new({
 	ColorSequenceKeypoint.new(0, rgb(255, 80, 80)), ColorSequenceKeypoint.new(0.2, rgb(255, 200, 60)),
 	ColorSequenceKeypoint.new(0.4, rgb(90, 255, 120)), ColorSequenceKeypoint.new(0.6, rgb(70, 200, 255)),
@@ -135,7 +188,10 @@ function A.Style(cue, dragon)
 	local k = dragon and 0.62 or (i - 1) / 29
 	local s = { index = i, k = k, el = dragon and "dragon" or CUE_EL[i] }
 	s.jump = i == 30 and 10 or 2.4 + 6.4 * k
-	s.turns = i == 30 and 4 or (i <= 4 and 1 or i <= 14 and 2 or 3)
+	-- forward somersaults + corkscrew twists in the air (whole turns, so the player always lands facing the ball)
+	s.flips = i == 30 and 3 or (dragon and 2 or (i <= 9 and 1 or 2))
+	s.twists = (i == 30 or (i >= 25 and not dragon)) and 2 or 1
+	s.turns = s.flips
 	s.legend = i == 30
 	s.waves = i == 30 and 3 or (k >= 0.6 and 2 or 1) -- light waves at the release
 	return s
@@ -264,6 +320,23 @@ function SIG.rays(o, s, folder)
 end
 
 local function bolt(folder, from, to, color, width)
+	local len = (to - from).Magnitude
+	local fx = len > 0.5 and A.Fx("ShotBolt", color, 1, folder)
+	if fx then -- Blender lightning: origin at its base, 10 studs tall along +Y
+		local sc = len / 10
+		local cf = CFrame.lookAt(to, from) * CFrame.Angles(-math.pi / 2, math.random() * 6.28, 0)
+		fx.set(cf, sc)
+		local w = math.clamp(width / 0.3, 0.4, 1.4)
+		fx.p.Size = fx.base * sc * V(w, 1, w)
+		fx.p.CFrame = cf * CFrame.new(fx.off * sc)
+		fx.alpha(0)
+		A.Animate(fx, 0.22, function(a) fx.alpha(a ^ 0.7) end)
+		local flash = part(folder, V(2, 2, 2), color:Lerp(WHITE, 0.5), Enum.PartType.Ball, Enum.Material.Neon)
+		flash.CFrame = CFrame.new(to)
+		tween(flash, 0.25, { Size = V(6, 6, 6), Transparency = 1 })
+		task.delay(0.3, flash.Destroy, flash)
+		return
+	end
 	local pts, n = { from }, 7
 	for i = 1, n - 1 do
 		local p = from:Lerp(to, i / n)
@@ -736,19 +809,18 @@ function A.Start(o)
 	shell.Transparency = 1
 	local key = Instance.new("PointLight")
 	key.Color, key.Range, key.Brightness, key.Shadows, key.Parent = accent, 18, 0, false, body
-	-- the spin tornado: two counter-rotating rune rings around the waist + a force-field funnel (from tier 5 on)
-	local rings = {}
-	if k >= 0.12 then
-		for i = 1, 2 do
-			local rr = MeshBuilder.Create("AuraRing", CFrame.new(feet), { Glow = i == 1 and accent or hot }, 0.7)
-			if rr then rr.Parent = folder; rr.Transparency = 1; rings[i] = rr end
-		end
+	-- the flight: a Blender double helix wraps the flipping body (two, counter-spinning, from tier 2 on) and a
+	-- Blender tornado funnel spins under it (all pre-built here, so nothing is created mid-flip)
+	local helices = {}
+	for i = 1, (k >= 0.05 and 2 or 1) do
+		local h = A.Fx("ShotHelix", i == 1 and accent or hot, 0.62, folder)
+		if h then helices[i] = h end
 	end
-	local funnel = part(folder, V(1, 1, 1), accent, Enum.PartType.Cylinder, Enum.Material.ForceField)
-	funnel.Transparency = 1
-	-- the core on the cue tip
+	local funnel = A.Fx("ShotFunnel", accent, 1, folder)
+	-- the core on the cue tip: a white heart inside a spinning Blender crystal star
 	local core = part(folder, V(0.2, 0.2, 0.2), WHITE, Enum.PartType.Ball)
 	core.Transparency, core.CFrame = 1, CFrame.new(tip)
+	local crystal = A.Fx("ShotCore", accent, 0.5, folder)
 	local coreLight = Instance.new("PointLight")
 	coreLight.Color, coreLight.Range, coreLight.Brightness, coreLight.Shadows, coreLight.Parent = hot, 12, 0, false, core
 	local coreHalo = part(folder, V(1, 1, 1), accent, Enum.PartType.Ball, Enum.Material.ForceField)
@@ -764,23 +836,22 @@ function A.Start(o)
 		Shape = Enum.ParticleEmitterShape.Sphere, ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface,
 		ShapeInOut = Enum.ParticleEmitterShapeInOut.Inward,
 	})
-	-- anime speed lines on the shooter's screen: radial streaks that flicker in the spin and close in for the hit
-	local lines, lineGui = {}, nil
-	if o.mine then
-		local pg = game:GetService("Players").LocalPlayer:FindFirstChildOfClass("PlayerGui")
-		if pg then
-			lineGui = Instance.new("ScreenGui")
-			lineGui.Name, lineGui.IgnoreGuiInset, lineGui.DisplayOrder, lineGui.ResetOnSpawn = "ShotSpeedLines", true, 9, false
-			lineGui.Parent = pg
-			for i = 1, (lite and 22 or 36) do
-				local f = Instance.new("Frame")
-				f.AnchorPoint, f.BorderSizePixel, f.BackgroundColor3 = Vector2.new(0.5, 0.5), 0, i % 3 == 0 and accent:Lerp(WHITE, 0.5) or WHITE
-				f.BackgroundTransparency = 1
-				f.Parent = lineGui
-				lines[i] = { f = f, a = (i / (lite and 22 or 36)) * math.pi * 2 + math.random() * 0.15, w = 2 + math.random() * 3, j = math.random() }
-			end
-			folder.Destroying:Connect(function() if lineGui then lineGui:Destroy() end end)
-		end
+	-- anime speed lines for the shooter: a Blender tunnel of streaks pinned in front of the camera, spinning in the
+	-- flips and closing in for the strike (bound after the camera so it never lags a frame)
+	local streaks = o.mine and A.Fx("ShotStreaks", hot, 0.5, folder)
+	local streakOn, streakClose = 0, 0
+	local bindName = "ShotStreaks" .. tostring(folder):sub(-6)
+	if streaks then
+		RunService:BindToRenderStep(bindName, Enum.RenderPriority.Camera.Value + 2, function()
+			if not streaks.p.Parent then return end
+			local t = os.clock()
+			local cam = workspace.CurrentCamera
+			local flick = math.sin(t * 31) > -0.3 and 1 or 0.55
+			streaks.set(cam.CFrame * CFrame.new(0, 0, -4) * CFrame.Angles(0, 0, t * (2 + 6 * streakOn)), 0.5 - 0.12 * streakClose)
+			streaks.alpha(streakOn > 0.02 and 1 - 0.5 * streakOn * flick or 1)
+			if style.legend then streaks.color(rainbow(t)) end
+		end)
+		folder.Destroying:Connect(function() pcall(RunService.UnbindFromRenderStep, RunService, bindName) end)
 	end
 
 	-- the signature effects of this cue
@@ -799,13 +870,16 @@ function A.Start(o)
 		lift = lift or 0
 		local t = os.clock()
 		local light = smooth(seg(u, 0, 0.25))
-		local air = smooth(seg(u, 0.12, 0.2)) * (1 - smooth(seg(u, 0.38, 0.44)))
-		local burn = smooth(seg(u, 0.4, 0.86))
+		local air = smooth(seg(u, 0.12, 0.2)) * (1 - smooth(seg(u, 0.55, 0.62)))
+		local burn = smooth(seg(u, 0.55, 0.95))
 		local col = accent
 		if style.legend then -- Legend: the whole aura cycles through the rainbow
 			col = rainbow(t)
 			hot = col:Lerp(WHITE, 0.5)
-			ring.Color, shell.Color, funnel.Color, coreHalo.Color, key.Color = col, col, col, col, col
+			ring.Color, shell.Color, coreHalo.Color, key.Color = col, col, col, col
+			if funnel then funnel.color(col) end
+			if crystal then crystal.color(col) end
+			for i, h in helices do h.color(i == 1 and col or hot) end
 		end
 		if hl then
 			hl.FillColor, hl.OutlineColor = col, hot
@@ -815,16 +889,19 @@ function A.Start(o)
 		ring.Size = ringBase * (0.05 + 0.95 * light + 0.3 * burn) * (1 + 0.05 * math.sin(t * 14))
 		ring.CFrame = CFrame.new(feet + V(0, 0.06, 0)) * CFrame.Angles(0, t * (1.5 + 5 * burn) + (S.ringSpin or 0), 0) * (ringIsMesh and CFrame.identity or CFrame.Angles(0, 0, math.pi / 2))
 		local cf = o.root and o.root.CFrame or CFrame.new(feet + V(0, 3 + lift, 0)) -- the root itself jumps now
-		local whirl = smooth(seg(u, 0.13, 0.18)) * (1 - smooth(seg(u, 0.38, 0.44)))
+		local whirl = smooth(seg(u, 0.16, 0.22)) * (1 - smooth(seg(u, 0.54, 0.62)))
 		S.ringSpin = (S.ringSpin or 0) + whirl * 0.35 -- the floor rune spins up with the player
-		for i, rr in rings do
-			local tilt = i == 1 and 0.35 or -0.35
-			rr.CFrame = CFrame.new(cf.Position + V(0, (i == 1 and -0.6 or 0.9), 0)) * CFrame.Angles(tilt, (i == 1 and 1 or -1) * t * 14, 0)
-			rr.Transparency = 1 - whirl
+		for i, h in helices do -- the double helix screws round the body, the second one the other way and wider
+			local dirn = i == 1 and 1 or -1
+			h.set(CFrame.new(cf.Position) * CFrame.Angles(0, dirn * t * 11, 0), (0.5 + 0.12 * i) * (0.75 + 0.25 * whirl))
+			h.alpha(1 - whirl * (i == 1 and 0.9 or 0.6))
 		end
-		funnel.Size = V(9, 5 + 3 * whirl, 5 + 3 * whirl) * (0.7 + 0.3 * amp)
-		funnel.CFrame = CFrame.new(cf.Position) * CFrame.Angles(0, t * 9, math.pi / 2)
-		funnel.Transparency = 1 - 0.55 * whirl * amp
+		if funnel then -- the tornado stands on the floor and reaches up to the flipping body
+			local h = math.max(2, cf.Position.Y - feet.Y + 1.5)
+			local sc = math.clamp(h / 8, 0.45, 1.3) * (0.8 + 0.2 * amp)
+			funnel.set(CFrame.new(cf.Position.X, feet.Y + 4 * sc, cf.Position.Z) * CFrame.Angles(0, -t * 9, 0), sc)
+			funnel.alpha(1 - 0.42 * whirl * (0.5 + 0.5 * amp))
+		end
 		body.CFrame = cf
 		trail.Enabled = air > 0.05
 		flames.Rate = (8 + 30 * air + 60 * burn) * amp * (1 + k) * pk
@@ -834,7 +911,7 @@ function A.Start(o)
 		shell.Size = V(1, 1, 1) * (5.6 + 1.2 * burn + 0.25 * math.sin(t * 8))
 		shell.CFrame = cf * CFrame.Angles(0, t * 2, 0)
 		shell.Transparency = 1 - (0.25 * light + 0.35 * burn) * amp
-		local grow = smooth(seg(u, 0.72, 0.97))
+		local grow = smooth(seg(u, 0.80, 0.99))
 		core.Size = V(1, 1, 1) * (0.2 + (1.1 + 0.6 * k) * grow) * (1 + 0.12 * math.sin(t * 40) * grow)
 		core.CFrame = CFrame.new(tip)
 		core.Color = col:Lerp(WHITE, 0.4 + 0.6 * grow)
@@ -843,28 +920,16 @@ function A.Start(o)
 		coreHalo.Size = core.Size * (2.2 + 0.3 * math.sin(t * 25))
 		coreHalo.CFrame = CFrame.new(tip) * CFrame.Angles(t * 3, t * 2, 0)
 		coreHalo.Transparency = 1 - 0.8 * grow
+		if crystal then
+			crystal.set(CFrame.new(tip) * CFrame.Angles(t * 4, t * 6, t * 3), (0.15 + (0.55 + 0.3 * k) * grow) * (1 + 0.1 * math.sin(t * 40) * grow))
+			crystal.alpha(grow > 0.01 and 0.05 or 1)
+		end
 		for _, fx in sigs do pcall(fx.update, u, t, cf, air, burn, whirl) end
 		-- implosion while the core grows
-		local pull = smooth(seg(u, 0.74, 0.8)) * (1 - smooth(seg(u, 0.97, 1)))
+		local pull = smooth(seg(u, 0.80, 0.86)) * (1 - smooth(seg(u, 0.98, 1)))
 		implode.Rate = (40 + 120 * k) * pull * pk
-		if lineGui then
-			local charge = smooth(seg(u, 0.72, 0.97))
-			local spinOn = whirl * (0.6 + 0.4 * k)
-			local on = math.max(spinOn, charge)
-			local vp = workspace.CurrentCamera.ViewportSize
-			local R = math.max(vp.X, vp.Y) * 0.5
-			for i, L in lines do
-				local flick = math.sin(t * 37 + i * 2.3) > -0.2
-				local inner = R * (0.62 - 0.32 * charge) + R * 0.08 * math.sin(t * 23 + i)
-				local len = R * (0.45 + 0.4 * L.j)
-				local d = inner + len / 2
-				L.f.Size = UDim2.fromOffset(len, L.w * (1 + charge))
-				L.f.Position = UDim2.new(0.5, math.cos(L.a) * d, 0.5, math.sin(L.a) * d)
-				L.f.Rotation = math.deg(L.a)
-				L.f.BackgroundTransparency = (on > 0.02 and flick) and (1 - 0.55 * on) or 1
-				if style.legend then L.f.BackgroundColor3 = rainbow(t, i / #lines) end
-			end
-		end
+		streakOn = math.max(whirl * (0.5 + 0.5 * k), smooth(seg(u, 0.84, 0.97)))
+		streakClose = smooth(seg(u, 0.84, 0.99))
 		S.shake = math.max(S.shake * 0.85, ((air > 0.5 and 0.03 or 0) + 0.07 * burn * (u > 0.9 and 0.4 or 1)) * (0.5 + 0.5 * amp) + (style.legend and 0.05 * burn or 0))
 	end
 
@@ -872,7 +937,7 @@ function A.Start(o)
 		if S.released then return end
 		S.released = true
 		flames.Rate, sparks.Rate, element.Rate, implode.Rate = 0, 0, 0, 0
-		if lineGui then lineGui:Destroy(); lineGui = nil end
+		if streaks then streaks.p:Destroy(); streaks = nil end
 		trail.Enabled = false
 		sparks.Speed = NumberRange.new(20, 40)
 		sparks.Parent = core
@@ -887,6 +952,9 @@ function A.Start(o)
 		local blast = part(folder, V(1, 1, 1), col, Enum.PartType.Ball)
 		blast.CFrame = CFrame.new(tip)
 		tween(blast, 0.35, { Size = V(1, 1, 1) * (10 + 10 * k), Transparency = 1 }, Enum.EasingStyle.Quart)
+		-- the Blender starburst: long spikes shoot out of the tip and a second, white one spins inside it
+		A.Pop("ShotBurst", col, CFrame.new(tip) * CFrame.Angles(math.random() * 6, math.random() * 6, 0), 0.3, 2.6 + 2.4 * k, 0.45, 1.2)
+		A.Pop("ShotBurst", WHITE, CFrame.new(tip) * CFrame.Angles(math.random() * 6, 0, math.random() * 6), 0.2, 1.4 + 1.2 * k, 0.3, -2)
 		for w = 1, style.waves do
 			task.delay((w - 1) * 0.12, function()
 				if not folder.Parent then return end
@@ -901,8 +969,12 @@ function A.Start(o)
 		tween(coreLight, 0.5, { Brightness = 0 })
 		tween(ring, 0.5, { Size = ringBase * 2.2, Transparency = 1 })
 		tween(shell, 0.4, { Size = V(12, 12, 12), Transparency = 1 })
-		for _, rr in rings do rr.Transparency = 1 end
-		funnel.Transparency = 1
+		for _, h in helices do -- the helices fly apart
+			local h0 = h
+			tween(h0.p, 0.35, { Size = h0.p.Size * 1.8, Transparency = 1 })
+		end
+		if funnel then tween(funnel.p, 0.3, { Transparency = 1 }) end
+		if crystal then crystal.alpha(1) end
 		tween(key, 0.6, { Brightness = 0 })
 		if hl then tween(hl, 0.7, { FillTransparency = 1, OutlineTransparency = 1 }) end
 		local t0 = os.clock()

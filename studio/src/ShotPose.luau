@@ -78,11 +78,14 @@ end
 -- The whole body jumps and spins: the (server-anchored) HumanoidRootPart is moved locally on every client by
 -- S.Delta(stance, lift, spin), so R6 and R15 avatars, heads and accessories all go up and turn. The R15 pose is
 -- solved as in the stance and carried by the same Delta; the cue too (Throw).
-function S.Delta(stance, lift, spin)
-	lift, spin = lift or 0, spin or 0
-	if lift == 0 and spin == 0 then return CFrame.identity end
+-- flip = forward somersault (radians, about the stance's right axis), spin = twist about the body's long axis: together
+-- the corkscrew of the aerial strike
+function S.Delta(stance, lift, spin, flip)
+	lift, spin, flip = lift or 0, spin or 0, flip or 0
+	if lift == 0 and spin == 0 and flip == 0 then return CFrame.identity end
 	local p = stance.Position
-	return CFrame.new(p + Vector3.new(0, lift, 0)) * CFrame.Angles(0, spin, 0) * CFrame.new(-p)
+	return CFrame.new(p + Vector3.new(0, lift, 0)) * CFrame.fromAxisAngle(stance.RightVector, -flip)
+		* CFrame.Angles(0, spin, 0) * CFrame.new(-p)
 end
 
 function S.Animator(char, slot, origin)
@@ -114,8 +117,8 @@ function S.Animator(char, slot, origin)
 			local arm = CFrame.fromMatrix(joint.Position + down * motor.Part1.Size.Y / 2, sideways.Unit, up)
 			motor.Transform = CFrame.identity:Lerp(joint:ToObjectSpace(arm * motor.C1), blend)
 		end
-		return function(back, blend, lift, swing, spin)
-			local d = S.Delta(stance, lift, spin)
+		return function(back, blend, lift, swing, spin, flip)
+			local d = S.Delta(stance, lift, spin, flip)
 			carry(d)
 			local ball = S.Ball(slot)
 			local cueCf, grip = S.CuePose(ball, back, 0, swing)
@@ -129,19 +132,21 @@ function S.Animator(char, slot, origin)
 		end
 	end
 	local ball = S.Ball(slot)
-	return function(back, blend, lift, swing, spin)
-		lift, swing, spin = lift or 0, swing or 0, spin or 0
-		local d = S.Delta(stance, lift, spin)
+	return function(back, blend, lift, swing, spin, flip, tuck)
+		lift, swing, spin, tuck = lift or 0, swing or 0, spin or 0, tuck or 0
+		local d = S.Delta(stance, lift, spin, flip)
 		carry(d)
 		local cueCf, grip = S.CuePose(ball, back, 0, swing)
 		local both = S.Both(swing)
 		-- airborne: knees pulled up; two-handed grip (the left hand just above the right on the butt of the cue)
-		local tuck = Vector3.new(0, math.clamp(lift / 6.5, 0, 1) * 1.6, 0)
+		-- the somersault: knees pulled hard to the chest (feet up and in toward the hips); legs stretch for the strike
+		local hips = stance.Position - Vector3.new(0, 0.6, 0)
+		local function foot(f) return (f + Vector3.new(0, 2.4 * tuck, 0)):Lerp(hips, 0.3 * tuck) end
 		local leftHand = bridge:Lerp(grip + cueCf.UpVector * 0.55, both)
 		local pose = Rig.Solve(joints, d * stance, {
 			root = rootAngle:Lerp(CFrame.Angles(0.15, 0, 0), both), waist = waist:Lerp(CFrame.Angles(-0.25, 0, 0), both),
 			neck = neck:Lerp(CFrame.Angles(0.2, 0, 0), both), rightHand = d * grip, leftHand = d * leftHand,
-			rightFoot = d * (right + tuck), leftFoot = d * (left + tuck),
+			rightFoot = d * foot(right), leftFoot = d * foot(left),
 			rightPole = d:VectorToWorldSpace(Vector3.new(-.4,.2,-1).Unit), leftPole = d:VectorToWorldSpace(Vector3.new(1,.6,0).Unit),
 		})
 		for name, transform in pose do pose[name] = CFrame.identity:Lerp(transform, blend) end
@@ -161,7 +166,7 @@ local function smooth(t)
 	return t*t*(3-2*t)
 end
 
--- the mid-air spin ("вертушка"): two full turns while airborne, eased in and out, done before the landing
+-- legacy helper (yaw turns over the old air window)
 function S.Spin(u, turns)
 	return math.pi * 2 * (turns or 2) * smooth((u - .15) / .25)
 end
@@ -176,29 +181,53 @@ function S.Progress(elapsed, windup)
 	return math.clamp((elapsed-approach)/(windup-approach),0,1)
 end
 
--- Void Strike timeline (u = Progress): crouch .08-.16, jump .14-.40 (up to 2.6 studs) with the cue swung high
--- overhead .14-.32, slammed down into the stance .32-.42, the draw .42-.72, the held breath .72-.86, the stroke .86-1.
--- Returns back, blend, charge, lift, swing.
--- style (ShotAura.Style): jump = apex height in studs, turns = full turns in the air (each cue has its own)
+-- Aerial strike timeline (u = Progress), style = ShotAura.Style (jump, flips, twists):
+--   .00-.10 gather (crouch, cue across the body in both hands)   .10-.16 take-off
+--   .16-.60 air: corkscrew = forward somersault(s) + twist(s), knees tucked, cue overhead in both hands
+--   .60-.84 wind-up hang: upright, legs out, the cue rises behind the head, slow descent
+--   .84-1.0 the strike: the player falls into the stance whipping the cue down; the tip meets the ball at u = 1
+-- Returns back, blend, charge, lift, swing, spin (twist), flip, tuck, flipProgress.
+function S.FlipProgress(u) return smooth((u - .17) / .41) end
 function S.Timeline(elapsed, windup, power, style)
-	local jump, turns = style and style.jump or 6.5, style and style.turns or 2
+	local jump = style and style.jump or 6.5
+	local flips, twists = style and style.flips or 1, style and style.twists or 1
 	local approach = S.ApproachTime(windup)
 	local blend = smooth(elapsed / approach)
 	local u = S.Progress(elapsed, windup)
-	local draw = .9 + math.clamp(power or 0,0,1)*.75
 	local lift = 0
-	if u >= .06 and u < .14 then lift = -.6*math.sin((u-.06)/.08*math.pi) end -- crouch
-	local air = (u-.12)/.32
-	if air > 0 and air < 1 then lift += jump*math.sin(air*math.pi)^.7 end -- high jump with hang time at the apex
-	if u >= .44 and u < .52 then lift = -.55*math.sin((u-.44)/.08*math.pi) end -- landing knee bend
-	-- two-handed overhead swing: up .12-.26, hang to .34, whip forward into the stance by .44
-	local swing = 2.4*smooth((u-.12)/.14)*(1-math.clamp((u-.34)/.1,0,1)^2)
-	local charge = smooth((u-.38)/.48)
-	if u<.46 then return 0,blend,charge*.3,lift,swing,S.Spin(u, turns) % (math.pi * 2) end
-	if u<.72 then return draw*smooth((u-.46)/.26),blend,charge,lift,swing end
-	if u<.86 then return draw,blend,1,lift,swing end
-	local stroke=(u-.86)/.14
-	return draw+(-.30-draw)*stroke^2,blend,1-stroke*.42,0,0
+	if u >= .05 and u < .13 then lift = -.65 * math.sin((u - .05) / .08 * math.pi) end -- crouch
+	if u >= .12 then
+		local rise = 1 - (1 - math.clamp((u - .12) / .22, 0, 1)) ^ 2.2 -- explosive take-off, soft apex
+		if u < .60 then
+			lift = jump * rise + jump * .04 * math.sin(math.clamp((u - .34) / .26, 0, 1) * math.pi)
+		elseif u < .84 then
+			lift = jump * (1 - .45 * smooth((u - .60) / .24))
+		else
+			local f = (u - .84) / .16
+			lift = jump * .55 * (1 - f * f) -- the fall accelerates into the strike
+		end
+	end
+	local fp = S.FlipProgress(u)
+	local flip = (math.pi * 2 * flips * fp) % (math.pi * 2)
+	local spin = (math.pi * 2 * twists * smooth((u - .19) / .37)) % (math.pi * 2)
+	local tuck = smooth((u - .13) / .08) * (1 - smooth((u - .55) / .08))
+	-- the cue: overhead in both hands through the air, raised far behind the head in the hang, whipped down at the end
+	local strike = math.clamp((u - .86) / .14, 0, 1)
+	local whip = strike ^ 2.2
+	local swing, back
+	if u < .60 then
+		swing = 1.3 * smooth((u - .08) / .1)
+		back = 0
+	elseif u < .86 then
+		local w = smooth((u - .60) / .2)
+		swing = 1.3 + 1.5 * w
+		back = 1.6 * w
+	else
+		swing = 2.8 * (1 - whip)
+		back = 1.6 + (-.30 - 1.6) * whip
+	end
+	local charge = smooth((u - .40) / .46) * (1 - strike * .42)
+	return back, blend, charge, lift, swing, spin, flip, tuck, fp
 end
 
 function S.FollowThrough(elapsed)

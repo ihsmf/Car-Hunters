@@ -86,6 +86,18 @@ end
 
 -- flat expanding ring on the ground / table
 local function shockwave(pos, color, size, t)
+	local fx = ShotAura.Fx("ShotShock", color, 0.2)
+	if fx then -- Blender saw-tooth shock ring (outer radius ~1.18 at scale 1)
+		local s1 = size / 2.36
+		fx.set(CFrame.new(pos), 0.2)
+		fx.alpha(0)
+		ShotAura.Animate(fx, t or 0.6, function(a)
+			local e = 1 - (1 - a) ^ 4
+			fx.set(CFrame.new(pos) * CFrame.Angles(0, a * 1.5, 0), 0.2 + (s1 - 0.2) * e)
+			fx.alpha(a ^ 1.5)
+		end)
+		return
+	end
 	local ring = Instance.new("Part")
 	ring.Shape, ring.Anchored, ring.CanCollide, ring.CanQuery, ring.CastShadow = Enum.PartType.Cylinder, true, false, false, false
 	ring.Material, ring.Color, ring.Transparency = Enum.Material.ForceField, color, 0
@@ -644,7 +656,18 @@ local function groundCracks(at, color, k)
 	folder.Name = "ShotCracks"
 	folder.Parent = workspace
 	local rnd = Random.new()
-	local arms = 6 + math.floor(6 * k)
+	local crack = ShotAura.Fx("ShotCrack", color, 0.2, folder)
+	local arms = crack and 0 or 6 + math.floor(6 * k)
+	if crack then
+		local cf = CFrame.new(at) * CFrame.Angles(0, rnd:NextNumber(0, 6.28), 0)
+		local s1 = (2.5 + 3.5 * k) / 3
+		crack.set(cf, 0.2)
+		crack.alpha(0)
+		ShotAura.Animate(crack, 1.8, function(a)
+			crack.set(cf, 0.2 + (s1 - 0.2) * (1 - (1 - math.min(1, a / 0.12)) ^ 3))
+			crack.alpha(math.clamp((a - 0.4) / 0.6, 0, 1))
+		end)
+	end
 	for i = 1, arms do
 		local a = (i / arms) * math.pi * 2 + rnd:NextNumber(-0.2, 0.2)
 		local p = at
@@ -700,13 +723,20 @@ local function windup(start, mine, payload, shot)
 	local power = math.clamp(payload.power or .4,0,1)
 	local accent = C.CueAuraColors[payload.dragon and 31 or payload.cue] or def.inlay
 	local drawEnergy = StrikeFX.Draw(prop,accent,C.CueScale,power,payload.cue)
-	local style = ShotAura.Style(payload.cue, payload.dragon) -- each cue: its own jump, turns, element and signatures
+	local style = ShotAura.Style(payload.cue, payload.dragon) -- each cue: its own jump, flips, twists, element and signatures
+	do -- pre-warm the Blender FX meshes far below the hall, so the first slash / burst never hitches mid-flip
+		for _, n in { "ShotSlash", "ShotShock", "ShotCrown", "ShotBurst", "ShotCrack", "ShotBolt" } do
+			local fx = ShotAura.Fx(n, accent, 0.1)
+			if fx then fx.set(CFrame.new(0, -500, 0)); fx.alpha(0.98); task.delay(1, fx.p.Destroy, fx.p) end
+		end
+	end
 	local auraFx = ShotAura.Start({ start = start, dir = ShotPose.Dir, root = root, char = char, accent = accent, mine = mine, style = style })
 	local cueBall = shot.ball
 	if cueBall then cueBall.LocalTransparencyModifier = 1 end -- it is assembled from pieces first
 	local build = assembly(start, payload.gold, accent)
 	local built = false
 	local back, blend, charge, lift, swing, spin = 0, 0, 0, 0, 0, 0
+	local flip, tuck, fp = 0, 0, 0
 	local hidden = false
 	local started = false
 	local conn
@@ -763,41 +793,41 @@ local function windup(start, mine, payload, shot)
 	shot.cleanPose = cleanup
 	if animate then
 		conn = RunService.PreSimulation:Connect(function()
-			if char.Parent and hum.Health > 0 and started then animate(back, blend, lift, swing, spin) end
+			if char.Parent and hum.Health > 0 and started then animate(back, blend, lift, swing, spin, flip, tuck) end
 		end)
 	end
 	if mine then
-		-- four shots, blended: low hero angle -> side tracking shot of the jump -> over the shoulder for the draw and
-		-- the ball assembly -> close-up on the ball for the stroke
+		-- four calm framings, blended (no FOV below 50, no punch-ins): a 3/4 opening shot -> a wide side tracking shot
+		-- of the flips (it backs off with the jump height and rises with the body) -> a low 3/4 from behind that holds
+		-- the player and the ball for the wind-up -> a smooth dolly down to the cue tip and the ball for the strike
 		local function sm(x) x=math.clamp(x,0,1) return x*x*(3-2*x) end
 		local fromView = cam.CFrame -- the gameplay view: the cinema eases out of it, no cut
+		local jump = style.jump
 		camFn = function()
 			local el = workspace:GetServerTimeNow() - payload.started
 			local u = ShotPose.Progress(el, W)
-			local heroEye = start + Vector3.new(side * 2.3, 0.8, 1.7)
-			local heroAt = mid + Vector3.new(0, 2.3, 0)
-			-- the jump: pulled back and raised with the body so the player is in frame head to feet
-			local sideEye = mid + Vector3.new(side * (12 + lift * 0.6), 3.2 + lift * 0.8, 1.6)
-			local sideAt = mid + Vector3.new(0, 1.6 + lift * 0.85, 0)
-			local push = sm((u - .45) / .37)
-			local overEye = (mid + Vector3.new(side * 2.8, 3.8, -4.4)):Lerp(mid + Vector3.new(side * 2.0, 3.1, -2.8), push)
-			local overAt = start + Vector3.new(0, .4, 0)
-			local closeEye = start + Vector3.new(side * 1.5, 0.6, -2.3)
-			local w1, w2, w3 = sm((u - .1) / .08), sm((u - .41) / .09), sm((u - .82) / .06)
-			local eye = heroEye:Lerp(sideEye, w1):Lerp(overEye, w2):Lerp(closeEye, w3)
-			local at = heroAt:Lerp(sideAt, w1):Lerp(overAt, w2):Lerp(start, w3)
-			local apex = math.exp(-((u - .28) / .035) ^ 2) -- a quick punch-in at the top of the jump
-			cam.FieldOfView = 52 + 8 * w1 - 14 * w2 - 10 * w3 - 7 * apex * (0.5 + 0.5 * style.k)
-			local roll = math.sin(spin or 0) * 0.14 * sm((u - .14) / .04) * (1 - sm((u - .38) / .05)) * (0.4 + 0.6 * style.k)
+			local body = mid + Vector3.new(0, 1.2 + lift, 0)
+			local openEye, openAt = mid + Vector3.new(side * 7, 3.4, 6.4), mid + Vector3.new(0, 1.6, 1.6)
+			local airEye = mid + Vector3.new(side * (14 + 0.5 * jump), 2.6 + lift * 0.75, 1.8)
+			local airAt = mid + Vector3.new(0, 1.2 + lift * 0.9, 1.2)
+			local windEye = mid + Vector3.new(side * 6.2, 3.6 + lift * 0.5, -8.4)
+			local windAt = (body + start) / 2
+			local strikeEye = start + Vector3.new(side * 3.3, 2.3, -4.6)
+			local strikeAt = start + Vector3.new(0, 0.35, -0.7)
+			local w1, w2, w3 = sm((u - .10) / .10), sm((u - .58) / .10), sm((u - .82) / .15)
+			local eye = openEye:Lerp(airEye, w1):Lerp(windEye, w2):Lerp(strikeEye, w3)
+			local at = openAt:Lerp(airAt, w1):Lerp(windAt, w2):Lerp(strikeAt, w3)
+			cam.FieldOfView = 55 - 1 * w2 - 4 * w3
+			local roll = math.sin(spin or 0) * 0.04 * w1 * (1 - w2)
 			local shotView = CFrame.lookAt(eye, at) * CFrame.Angles(0, 0, roll)
-			local ease = sm(el / 0.6)
+			local ease = sm(el / 0.7)
 			return ease >= 1 and shotView or fromView:Lerp(shotView, ease)
 		end
 	end
 	local function place(release)
 		if not appearance then return end
 		-- the cue rides with the body (the same jump + spin Delta as the avatar)
-		local cf = ShotPose.Delta(stanceCf, lift, spin) * ShotPose.CuePose(start, back, 0, swing)
+		local cf = ShotPose.Delta(stanceCf, lift, spin, flip) * ShotPose.CuePose(start, back, 0, swing)
 		prop.CFrame=cf
 		drawEnergy(cf,workspace:GetServerTimeNow(),charge,release or 0)
 		if native then
@@ -811,51 +841,63 @@ local function windup(start, mine, payload, shot)
 	if appearance then appearance.Parent = nil end
 	while not shot.cancelled and workspace:GetServerTimeNow() < payload.impactAt do
 		local t = workspace:GetServerTimeNow() - payload.started
-		back, blend, charge, lift, swing, spin = ShotPose.Timeline(t,W,power,style)
-		lift, swing, spin = lift or 0, swing or 0, spin or 0
+		back, blend, charge, lift, swing, spin, flip, tuck, fp = ShotPose.Timeline(t,W,power,style)
+		lift, swing, spin, flip, tuck, fp = lift or 0, swing or 0, spin or 0, flip or 0, tuck or 0, fp or 0
 		local u = ShotPose.Progress(t, W)
 		auraFx.Update(u, lift)
-		-- sound beats + the landing
-		if u >= .12 and not beats.jump then beats.jump = true; sfx("Jump") end
-		-- the spin: the cue sweeps a light disc; every half turn a ring of light and sparks bursts off the body
-		local spinning = u > .14 and u < .42
-		cueTrail.Enabled = spinning
-		if spinning and style.k >= .1 then -- afterimages every 1/8 turn
-			local eighths = math.floor(math.clamp((u - .15) / .25, 0, 1) * 8 * style.turns)
-			if eighths > (beats.ghost or 0) then
-				beats.ghost = eighths
-				afterimage(char, style.legend and Color3.fromHSV((eighths / 12) % 1, .7, 1) or accent, not mine)
+		if u >= .12 and not beats.jump then
+			beats.jump = true
+			sfx("Jump")
+			local feet = mid - Vector3.new(0, 2.8, 0)
+			shockwave(feet + Vector3.new(0, .1, 0), accent, 12 + 10 * style.k, .45) -- the take-off kicks a ring off the floor
+			if mine then hardShake(.1 + .15 * style.k) end
+		end
+		-- the corkscrew: the cue sweeps a light disc; every half flip a Blender blade of light cuts the flip plane
+		local airborne = fp > 0.001 and fp < 0.999
+		cueTrail.Enabled = (u > .16 and u < .60) or u > .86
+		local body = root and root.Position or (mid + Vector3.new(0, lift, 0))
+		if airborne and style.k >= .1 then -- afterimages every 1/6 flip
+			local n = math.floor(fp * 6 * style.flips)
+			if n > (beats.ghost or 0) then
+				beats.ghost = n
+				afterimage(char, style.legend and Color3.fromHSV((n / 12) % 1, .7, 1) or accent, not mine)
 			end
 		end
-		local turns = math.floor(math.clamp((u - .15) / .25, 0, 1) * 2 * style.turns + 0.001)
-		if spinning and turns > (beats.half or 0) then
-			beats.half = turns
-			local body = root and root.Position or mid
-			local ring = Instance.new("Part")
-			ring.Shape, ring.Anchored, ring.CanCollide, ring.CanQuery, ring.CanTouch, ring.CastShadow = Enum.PartType.Cylinder, true, false, false, false, false
-			ring.Material, ring.Size = Enum.Material.Neon, Vector3.new(0.15, 2, 2)
-			ring.Color = style.legend and Color3.fromHSV((turns / 8) % 1, .7, 1) or accent:Lerp(WHITE, .35)
-			ring.CFrame = CFrame.new(body) * CFrame.Angles(0, 0, math.pi / 2)
-			ring.Parent = workspace
-			tween(ring, .4, { Size = Vector3.new(0.15, 8 + 10 * style.k, 8 + 10 * style.k), Transparency = 1 }, Enum.EasingStyle.Quart)
-			task.delay(.45, ring.Destroy, ring)
-			burst(body, accent:Lerp(WHITE, .3), 8 + math.floor(16 * style.k), 14)
-			if turns % 2 == 1 then sfx("Spin") end -- one whoosh per full turn
-			if mine then hardShake(.06 + .1 * style.k) end
+		local halves = math.floor(fp * 2 * style.flips + 0.001)
+		if airborne and halves > (beats.half or 0) then
+			beats.half = halves
+			local col = style.legend and Color3.fromHSV((halves / 8) % 1, .7, 1) or accent:Lerp(WHITE, .25)
+			local plane = CFrame.fromMatrix(body, stanceCf.RightVector, Vector3.yAxis) * CFrame.Angles(-flip, 0, 0)
+			local blade = ShotAura.Fx("ShotSlash", col, 0.6)
+			if blade then
+				local s1 = 1.1 + 0.9 * style.k
+				ShotAura.Animate(blade, .42, function(a2, fx)
+					local e = 1 - (1 - a2) ^ 3
+					fx.set(plane * CFrame.Angles(-e * 2.2, 0, 0), 0.6 + (s1 - 0.6) * e)
+					fx.alpha(a2 ^ 1.4)
+				end)
+			end
+			burst(body, accent:Lerp(WHITE, .3), 6 + math.floor(14 * style.k), 14)
+			if halves % 2 == 1 then sfx("Spin") end -- one whoosh per full flip
+			if mine then hardShake(.05 + .08 * style.k) end
 		end
-		if u >= .44 and not beats.land then
-			beats.land = true
-			sfx("Land")
-			local feet = (root and root.Position or mid) - Vector3.new(0, 2.9, 0)
-			local sz = 0.55 + 0.45 * style.k
-			shockwave(feet + Vector3.new(0, .1, 0), accent, 20 * sz, .5)
-			if style.k >= .3 then task.delay(.08, function() shockwave(feet + Vector3.new(0, .15, 0), WHITE, 30 * sz, .6) end) end
-			if style.legend then task.delay(.16, function() shockwave(feet + Vector3.new(0, .2, 0), Color3.fromRGB(255, 80, 200), 46, .7) end) end
-			burst(feet + Vector3.new(0, .4, 0), accent:Lerp(WHITE, .4), 12 + math.floor(30 * style.k), 12)
-			if mine then hardShake(.2 + .4 * style.k + (style.legend and .3 or 0)) end
+		-- the strike: one big blade of light along the cue's whip down to the ball
+		if u >= .87 and not beats.slash then
+			beats.slash = true
+			local blade = ShotAura.Fx("ShotSlash", style.legend and Color3.fromHSV(os.clock() % 1, .7, 1) or accent, 1)
+			if blade then
+				local plane = CFrame.fromMatrix(body + ShotPose.Dir * 0.6, stanceCf.RightVector, Vector3.yAxis)
+				local s1 = 1.3 + 0.9 * style.k
+				ShotAura.Animate(blade, .34, function(a2, fx)
+					local e = 1 - (1 - a2) ^ 2
+					fx.set(plane * CFrame.Angles(-0.6 - e * 1.4, 0, 0), s1 * (0.8 + 0.2 * e))
+					fx.alpha(math.clamp((a2 - .35) / .65, 0, 1) ^ 1.2)
+				end)
+			end
+			sfx("Spin")
 		end
-		if u >= .46 and not beats.assemble then beats.assemble = true; sfx("Assemble") end
-		local a = math.clamp((u - .45) / .35, 0, 1)
+		if u >= .31 and not beats.assemble then beats.assemble = true; sfx("Assemble") end
+		local a = math.clamp((u - .30) / .48, 0, 1)
 		if not built then
 			build.Update(a)
 			if a >= 1 then
@@ -889,6 +931,7 @@ local function windup(start, mine, payload, shot)
 		if cueBall and cueBall.Parent then cueBall.LocalTransparencyModifier = 0 end
 	end
 	back, blend, charge, lift, swing, spin = -.30, 1, .16, 0, 0, 0
+	flip, tuck = 0, 0
 	if not hidden and appearance then
 		if real and real.Parent then real:SetAttribute("LocalCueHidden", true) end
 		appearance.Parent = prop
@@ -932,6 +975,17 @@ local function windup(start, mine, payload, shot)
 		end
 	end
 	groundCracks(start - Vector3.new(0, R - 0.02, 0), accent, style.k)
+	do -- the landing happens on the contact frame: the feet hit the floor as the tip hits the ball
+		sfx("Land")
+		local feet = mid - Vector3.new(0, 2.8, 0)
+		local sz = 0.55 + 0.45 * style.k
+		shockwave(feet + Vector3.new(0, .1, 0), accent, 18 * sz, .5)
+		if style.k >= .3 then task.delay(.08, function() shockwave(feet + Vector3.new(0, .15, 0), WHITE, 26 * sz, .6) end) end
+		burst(feet + Vector3.new(0, .4, 0), accent:Lerp(WHITE, .4), 10 + math.floor(24 * style.k), 12)
+		local floorY = start.Y - R + 0.02
+		ShotAura.Pop("ShotCrown", accent, CFrame.new(start.X, floorY, start.Z), 0.4, 1.8 + 1.6 * style.k, .55, .6)
+		ShotAura.Pop("ShotCrown", accent:Lerp(WHITE, .4), CFrame.new(feet.X, feet.Y, feet.Z), 0.5, 1.4 + 1.2 * style.k, .5, -.6)
+	end
 	StrikeFX.Contact(tip,ShotPose.Dir,accent,power,payload.cue)
 	burst(tip,WHITE,16,6)
 	burst(start,accent:Lerp(WHITE,.22),18+math.floor(power*18),12+power*6)
@@ -1062,8 +1116,8 @@ local function playThrow(p, context)
             local mix=math.clamp((elapsed-.38)/.74,0,1)
             local offset=Vector3.new(0,13,-14):Lerp(Vector3.new(0,6,-13),mix)
             local pursuit=CFrame.lookAt(bp+offset,bp+Vector3.new(0,0,11))
-            if elapsed<.46 and context.contactView then
-                local f=math.clamp(elapsed/.46,0,1)
+            if elapsed<.6 and context.contactView then -- a soft pull back from the strike to the chase
+                local f=math.clamp(elapsed/.6,0,1)
                 local ease=f*f*(3-2*f)
                 cam.FieldOfView=(context.contactFov or 40)+(76-(context.contactFov or 40))*ease
                 return context.contactView:Lerp(pursuit,ease)
