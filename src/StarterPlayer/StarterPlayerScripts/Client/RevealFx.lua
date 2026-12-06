@@ -1,9 +1,22 @@
 -- Reveal effects used by the car showcase (UI.ShowReveal): shockwave rings, contracting
--- energy rings, confetti + star bursts with gravity, flashes and shine sweeps.
+-- energy rings, confetti + star bursts with gravity, flashes and shine sweeps, white smoke puffs, and the
+-- headlight finder (each car's own lamps: HeadlightData, else a scored search of its parts).
 -- Every effect lives inside a parent frame the caller owns: destroying that frame ends it (rings destroy themselves
 -- when their tween ends, a burst disconnects its RenderStepped as soon as its layer is gone or every piece is dead).
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+-- optional shared data (a missing module must not break the reveal)
+local function shared(name)
+	local ok, mod = pcall(function()
+		local folder = ReplicatedStorage:WaitForChild("Shared", 5)
+		return require(folder:WaitForChild(name, 5))
+	end)
+	return ok and mod or nil
+end
+local HeadlightData = shared("HeadlightData") -- car id -> { R, L } lamp positions (fractions of the body box)
+local Icons = shared("Icons")
 
 local RevealFx = {}
 local WHITE = Color3.new(1, 1, 1)
@@ -232,22 +245,406 @@ function RevealFx.Burst(parent, o)
 	return stop
 end
 
--- Choose the actual optical meshes by name and location in car-local coordinates.
--- A combined light strip can supply the two camera targets even if the lens is a single mesh.
-local function isFrontLens(name)
-	name = string.lower(name):gsub("[^%w]", "")
-	if name:find("rear") or name:find("tail") or name:find("brake") or name:find("socket")
-		or name:find("carbon") or name:find("casing") or name:find("chrome") or name:find("paint") then
-		return false
+-- White smoke puffs around a screen point (the lit headlight: the close-up camera looks straight at it).
+-- o = { at = UDim2, count, from (px), to (px), dur, z, alpha }. The puffs grow, drift up and out, turn and fade;
+-- each one destroys itself when its tween ends, and all of them go with the parent frame.
+local SMOKE_FALLBACK = "rbxasset://textures/particles/smoke_main.dds"
+function RevealFx.SmokeImage()
+	return (Icons and Icons.Get("fx_smoke")) or SMOKE_FALLBACK
+end
+
+function RevealFx.Smoke(parent, at, o)
+	o = o or {}
+	local level = RevealFx.Level()
+	local n = o.count or (level == "LOW" and 6 or level == "MED" and 8 or 10)
+	local image = RevealFx.SmokeImage()
+	local from, to = o.from or 40, o.to or 220
+	for i = 1, n do
+		local delay = (i - 1) * (o.stagger or 0.06)
+		later(parent, delay, function()
+			local s0 = from * (0.7 + math.random() * 0.6)
+			local s1 = to * (0.65 + math.random() * 0.55)
+			local dx = (math.random() - 0.5) * 2 * (o.spread or 150)
+			local dy = -(50 + math.random() * (o.rise or 150))
+			local puff = make("ImageLabel", { Name = "FxSmoke", BackgroundTransparency = 1, Image = image, ImageColor3 = WHITE,
+				ImageTransparency = o.alpha or (0.15 + math.random() * 0.2), AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.new(at.X.Scale, at.X.Offset + dx * 0.12, at.Y.Scale, at.Y.Offset + dy * 0.1),
+				Size = UDim2.fromOffset(s0, s0), Rotation = math.random(0, 359), ZIndex = o.z or 63 }, parent)
+			local dur = (o.dur or 1.5) * (0.8 + math.random() * 0.4)
+			local spin = (math.random() < 0.5 and -1 or 1) * (40 + math.random() * 80)
+			TweenService:Create(puff, TweenInfo.new(dur, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+				Size = UDim2.fromOffset(s1, s1), Rotation = puff.Rotation + spin,
+				Position = UDim2.new(at.X.Scale, at.X.Offset + dx, at.Y.Scale, at.Y.Offset + dy),
+			}):Play()
+			local fade = TweenService:Create(puff, TweenInfo.new(dur, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { ImageTransparency = 1 })
+			fade.Completed:Connect(function()
+				puff:Destroy()
+			end)
+			fade:Play()
+		end)
 	end
-	return name == "head" or name == "headson" or name:find("headlight") or name:find("frontlight")
-		or name:find("daylight") or name:find("runninglight") or name:find("lightcluster")
-		or name:find("^lights?%d*$") or name:find("^lightglass") or name:find("vehiclelights128")
+end
+
+-- Real white smoke at the lamps of a car in the world (the hero shot on the player's own garage car).
+-- `points` are car-local (relative to `pivot`), `scale` = studs per "unit" (sizes 1 -> 5 at a 14-stud car).
+-- Returns the created instances; the caller destroys them (UI.HideReveal).
+function RevealFx.WorldSmoke(holder, pivot, points, forward, scale)
+	local made = {}
+	if not (holder and holder:IsA("BasePart")) then
+		return made
+	end
+	scale = scale or 1
+	for _, p in ipairs(points) do
+		local att = Instance.new("Attachment")
+		att.Name = "RevealSmoke"
+		-- the attachment's +X looks out of the lamp (along the car's nose), +Y stays up
+		att.WorldCFrame = CFrame.fromMatrix((pivot * CFrame.new(p)).Position, pivot:VectorToWorldSpace(forward), pivot.UpVector)
+		local pe = Instance.new("ParticleEmitter")
+		pe.Name = "RevealSmoke"
+		pe.Texture = SMOKE_FALLBACK
+		pe.Color = ColorSequence.new(WHITE)
+		pe.LightEmission = 0.2
+		pe.LightInfluence = 0.6
+		pe.Size = NumberSequence.new(1 * scale, 5 * scale)
+		pe.Transparency = NumberSequence.new(0.4, 1)
+		pe.Lifetime = NumberRange.new(1.2, 2)
+		pe.Rate = RevealFx.Level() == "LOW" and 8 or 16
+		pe.Speed = NumberRange.new(1.5 * scale, 3 * scale)
+		pe.SpreadAngle = Vector2.new(25, 25)
+		pe.EmissionDirection = Enum.NormalId.Right
+		pe.Acceleration = Vector3.new(0, 1.2 * scale, 0)
+		pe.Drag = 1.5
+		pe.Rotation = NumberRange.new(0, 360)
+		pe.RotSpeed = NumberRange.new(-40, 40)
+		pe.Parent = att
+		att.Parent = holder
+		table.insert(made, att)
+	end
+	return made
+end
+
+---------------------------------------------------------------- headlight finder
+-- Every car has its own headlights. Order of trust:
+--   1. HeadlightData[id] (hand-placed from front-view renders, fractions of the body box)
+--   2. a scored finder: name + material + colour + transparency + position + size, best cluster per side,
+--      focus = the cluster's FRONT FACE
+--   3. a guess on the body's front face (the caller raycasts it back onto the body)
+-- Coordinates are car-local (relative to the model's pivot = VehicleFactory's Root, nose on +X).
+-- frontSign flips the nose to -X when the names say so (head-named parts at -X / tail-named at +X).
+local function lname(n)
+	return (string.gsub(string.lower(n), "[^%w]", ""))
+end
+local function tokens(n)
+	local t = {}
+	for w in string.gmatch(string.lower(n), "%a+") do
+		t[w] = true
+	end
+	return t
+end
+local function anyIn(n, list)
+	for _, k in ipairs(list) do
+		if string.find(n, k, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+local STRONG = { "headl", "headlamp", "drl", "projector", "lowbeam", "highbeam", "frontlamp", "frontlight", "lightf", "flight",
+	"daylight", "runninglight", "headson" }
+local WEAK = { "lamp", "light", "lens", "glass", "beam" }
+local REJECT = { "tail", "brake", "rear", "reverse", "indicator", "blinker", "signal", "interior", "dash", "headrest", "headliner",
+	"seat", "window", "windshield", "windscreen", "socket", "casing", "carbon", "paint", "plate", "mirror", "wheel", "tire", "tyre",
+	"redglass", "turn", "side", "roof", "cabin", "inside", "taillight", "stop" }
+local BODY_SKIP = { "wheel", "tire", "tyre", "rim", "mirror", "spoiler", "wing", "hubcap", "caliper", "rotor", "underglow" }
+local HEADISH = { "headl", "headlamp", "drl", "frontlamp", "frontlight", "lowbeam", "highbeam" }
+local TAILISH = { "tail", "brake", "rearlight", "rearlamp", "reverse" }
+
+function RevealFx.NameScore(name)
+	local n, tk = lname(name), tokens(name)
+	if anyIn(n, REJECT) then
+		return nil
+	end
+	if anyIn(n, STRONG) or tk.hl or tk.hll or tk.hlr or tk.head or tk.drl then
+		return 3
+	end
+	if anyIn(n, WEAK) then
+		return 1
+	end
+	return 0
+end
+
+-- the part's rendered box in car-local space: centre + half extents along the car axes
+local function localBox(part, inv)
+	local cf, size = part.CFrame, part.Size
+	local mesh = part:FindFirstChildWhichIsA("SpecialMesh")
+	if mesh then
+		if mesh.MeshType ~= Enum.MeshType.FileMesh then
+			size = size * mesh.Scale
+		end
+		cf = cf * CFrame.new(mesh.Offset)
+	end
+	local l = inv * cf
+	local h = size / 2
+	local r, u, k = l.RightVector, l.UpVector, l.LookVector
+	local e = Vector3.new(
+		math.abs(r.X) * h.X + math.abs(u.X) * h.Y + math.abs(k.X) * h.Z,
+		math.abs(r.Y) * h.X + math.abs(u.Y) * h.Y + math.abs(k.Y) * h.Z,
+		math.abs(r.Z) * h.X + math.abs(u.Z) * h.Y + math.abs(k.Z) * h.Z
+	)
+	return l.Position, e
+end
+
+local function vmin(a, b)
+	return Vector3.new(math.min(a.X, b.X), math.min(a.Y, b.Y), math.min(a.Z, b.Z))
+end
+local function vmax(a, b)
+	return Vector3.new(math.max(a.X, b.X), math.max(a.Y, b.Y), math.max(a.Z, b.Z))
+end
+-- wheels, mirrors, spoilers (or a part inside a "Wheels" / "Mirror" group) do not count for the body box
+local function skipped(part, model)
+	local o = part
+	for _ = 1, 8 do
+		if not o or o == model then
+			return false
+		end
+		if anyIn(lname(o.Name), BODY_SKIP) then
+			return true
+		end
+		o = o.Parent
+	end
+	return false
+end
+
+local function visible(part)
+	return part:IsA("BasePart") and part.Transparency < 0.98 and part.Name ~= "Root"
+end
+
+local function colourScore(c)
+	local r, g, b = c.R, c.G, c.B
+	if r > 0.45 and g < 0.33 and b < 0.33 then
+		return nil -- red: a tail light
+	end
+	local lo = math.min(r, g, b)
+	if lo > 0.68 then
+		return 2 -- white / near white
+	end
+	if r > 0.75 and g > 0.7 and b > 0.4 and b < g then
+		return 2 -- pale yellow
+	end
+	if b > 0.75 and r > 0.55 and g > 0.6 then
+		return 2 -- pale blue
+	end
+	if r > 0.7 and g > 0.3 and g < 0.7 and b < 0.3 then
+		return -1 -- amber (indicator)
+	end
+	return 0
+end
+
+-- body box (car-local) without wheels / mirrors / spoilers, and the nose direction
+function RevealFx.BodyBox(model, pivot)
+	local inv = pivot:Inverse()
+	local mn, mx = Vector3.new(math.huge, math.huge, math.huge), Vector3.new(-math.huge, -math.huge, -math.huge)
+	local all = {}
+	for _, part in ipairs(model:GetDescendants()) do
+		if visible(part) then
+			local pos, e = localBox(part, inv)
+			local skip = skipped(part, model)
+			table.insert(all, { part = part, pos = pos, e = e, skip = skip })
+			if not skip then
+				mn, mx = vmin(mn, pos - e), vmax(mx, pos + e)
+			end
+		end
+	end
+	if mn.X == math.huge then
+		return Vector3.zero, Vector3.one, 1, all
+	end
+	-- the nose vote uses positions relative to the body centre
+	local center, size = (mn + mx) / 2, mx - mn
+	local vote = 0
+	for _, it in ipairs(all) do
+		local n = lname(it.part.Name)
+		local dx = it.pos.X - center.X
+		if math.abs(dx) > size.X * 0.15 then
+			if anyIn(n, HEADISH) and not anyIn(n, { "headrest", "headliner" }) then
+				vote += dx > 0 and 1 or -1
+			elseif anyIn(n, TAILISH) then
+				vote -= dx > 0 and 1 or -1
+			end
+		end
+	end
+	return center, size, vote < 0 and -1 or 1, all
+end
+
+-- fractions of the body box (front-relative: f forward, u up, r = car's right) <-> car-local point
+function RevealFx.FromFraction(frac, center, size, frontSign)
+	return center + Vector3.new(frontSign * frac.X * size.X, frac.Y * size.Y, frontSign * frac.Z * size.Z)
+end
+function RevealFx.ToFraction(p, center, size, frontSign)
+	local d = p - center
+	return Vector3.new(frontSign * d.X / size.X, d.Y / size.Y, frontSign * d.Z / size.Z)
+end
+
+local function gapBetween(a, b)
+	local d = (a.pos - b.pos)
+	local g = Vector3.new(math.abs(d.X) - a.e.X - b.e.X, math.abs(d.Y) - a.e.Y - b.e.Y, math.abs(d.Z) - a.e.Z - b.e.Z)
+	return math.max(g.X, g.Y, g.Z, 0)
+end
+
+-- Pure analysis (no rendering): used by HeadlightRig and by tools/headlight_audit.luau.
+-- Returns { frontSign, center, size (body box), lamps = { [1] = right, [2] = left }, common = { parts } }
+-- lamp = { focus (car-local), parts = { BasePart }, score, source = "data" | "finder" | "mirror" | "bar" | "guess" }
+-- [1] is the car's RIGHT lamp = the one on the viewer's LEFT in the front close-up (lit first).
+function RevealFx.FindHeadlights(model, pivot, id)
+	local center, size, frontSign, all = RevealFx.BodyBox(model, pivot)
+	local L, H, W = size.X, size.Y, size.Z
+	local sides = { {}, {} }
+	local common = {}
+	for _, it in ipairs(all) do
+		local part = it.part
+		local ns = not it.skip and RevealFx.NameScore(part.Name)
+		local cs = ns and colourScore(part.Color)
+		if ns and cs then
+			local score = ns + cs
+			local optic = part.Material == Enum.Material.Neon or part.Material == Enum.Material.Glass
+			local clear = part.Transparency >= 0.05 and part.Transparency <= 0.9
+			if optic then
+				score += 2
+			end
+			if part.Reflectance > 0.3 then
+				score += 1
+			end
+			if clear then
+				score += 1
+			end
+			-- colour alone is not a lamp (white body panels, chrome): a lamp-like name, material or glass is needed
+			if ns == 0 and not optic and not clear then
+				score = 0
+			end
+			if string.find(lname(part.Name), "fog", 1, true) then
+				score -= 2
+			end
+			local f = frontSign * (it.pos.X - center.X)
+			local h = (it.pos.Y - (center.Y - H / 2)) / H
+			local r = frontSign * (it.pos.Z - center.Z)
+			local e = it.e
+			if score >= 3 and f > 0.25 * L and h >= 0.22 and h <= 0.78 and e.X * 2 < 0.32 * L and e.Y * 2 < 0.4 * H then
+				local entry = { part = part, pos = it.pos, e = e, score = score, f = f }
+				if math.abs(r) > 0.12 * W and math.abs(r) < 0.55 * W and e.Z * 2 < 0.45 * W then
+					table.insert(sides[r > 0 and 1 or 2], entry)
+				elseif math.abs(r) <= 0.12 * W and e.Z * 2 > 0.35 * W and e.Z * 2 <= 1.04 * W then
+					table.insert(common, entry)
+				end
+			end
+		end
+	end
+
+	local gap = math.max(0.25, L * 0.07)
+	local function bestCluster(list)
+		table.sort(list, function(a, b)
+			if a.score ~= b.score then
+				return a.score > b.score
+			end
+			return a.f > b.f
+		end)
+		local used, best = {}, nil
+		for i, seed in ipairs(list) do
+			if not used[i] then
+				used[i] = true
+				local members = { seed }
+				local grew = true
+				while grew do
+					grew = false
+					for j, o in ipairs(list) do
+						if not used[j] then
+							for _, m in ipairs(members) do
+								if gapBetween(m, o) < gap then
+									used[j] = true
+									table.insert(members, o)
+									grew = true
+									break
+								end
+							end
+						end
+					end
+				end
+				local cs = seed.score + math.min(2, 0.5 * (#members - 1))
+				if not best or cs > best.score then
+					best = { members = members, score = cs }
+				end
+			end
+		end
+		return best
+	end
+	-- the front face of a cluster: the furthest point along the nose, centred on the cluster
+	local function frontFace(members)
+		local mn, mx = Vector3.new(math.huge, math.huge, math.huge), Vector3.new(-math.huge, -math.huge, -math.huge)
+		for _, m in ipairs(members) do
+			mn, mx = vmin(mn, m.pos - m.e), vmax(mx, m.pos + m.e)
+		end
+		local c = (mn + mx) / 2
+		return Vector3.new(frontSign > 0 and mx.X or mn.X, c.Y, c.Z)
+	end
+
+	local lamps = {}
+	local data = HeadlightData and id and HeadlightData[id]
+	for i = 1, 2 do
+		local cl = bestCluster(sides[i])
+		local lamp = { parts = {}, score = 0 }
+		if cl then
+			lamp.focus, lamp.score, lamp.source = frontFace(cl.members), cl.score, "finder"
+			for _, m in ipairs(cl.members) do
+				table.insert(lamp.parts, m.part)
+			end
+		end
+		local frac = data and (i == 1 and data.R or data.L)
+		if frac then
+			local p = RevealFx.FromFraction(frac, center, size, frontSign)
+			-- keep the finder's meshes only when they sit on the hand-placed lamp
+			if not (lamp.focus and (lamp.focus - p).Magnitude < L * 0.12) then
+				lamp.parts = {}
+			end
+			lamp.focus, lamp.source = p, "data"
+		end
+		lamps[i] = lamp
+	end
+	local commonParts = {}
+	for _, c in ipairs(common) do
+		table.insert(commonParts, c.part)
+	end
+	for i = 1, 2 do
+		local lamp, other = lamps[i], lamps[3 - i]
+		if not lamp.focus then
+			local side = i == 1 and 1 or -1
+			if #common > 0 then
+				local face = frontFace(common)
+				local half = 0
+				for _, c in ipairs(common) do
+					half = math.max(half, math.abs(c.pos.Z - center.Z) + c.e.Z)
+				end
+				-- a bar curves back towards its ends: the lamps sit a little behind its front-most point
+				local depth = 0
+				for _, c in ipairs(common) do
+					depth = math.max(depth, c.e.X)
+				end
+				lamp.focus = Vector3.new(face.X - frontSign * depth * 0.6, face.Y, center.Z + frontSign * side * half * 0.8)
+				lamp.source, lamp.shared = "bar", true
+			elseif other.focus and other.source ~= "guess" then
+				lamp.focus = Vector3.new(other.focus.X, other.focus.Y, 2 * center.Z - other.focus.Z)
+				lamp.source = "mirror"
+			else
+				lamp.focus = center + Vector3.new(frontSign * L * 0.5, H * 0.05, frontSign * side * W * 0.31)
+				lamp.source = "guess"
+			end
+		end
+	end
+	return { frontSign = frontSign, center = center, size = size, lamps = lamps, common = commonParts }
 end
 
 local function copyLens(part, parent)
 	local lens = part:Clone()
-	if not lens then return end
+	if not lens then
+		return
+	end
 	for _, child in ipairs(lens:GetChildren()) do
 		if child:IsA("SpecialMesh") then
 			child.TextureId = ""
@@ -255,76 +652,53 @@ local function copyLens(part, parent)
 			child:Destroy()
 		end
 	end
-	if lens:IsA("MeshPart") then lens.TextureID = "" end
+	if lens:IsA("MeshPart") then
+		lens.TextureID = ""
+	end
 	lens.Anchored, lens.CanCollide, lens.CanTouch, lens.CanQuery = true, false, false, false
 	lens.Material, lens.Color, lens.Transparency = Enum.Material.Neon, Color3.fromRGB(225, 241, 255), 1
 	lens.Parent = parent
 	return { part = lens, alpha = 0.08 }
 end
 
-function RevealFx.HeadlightRig(model, parent, scene, center, size)
-	local groups = { {}, {} }
-	local common = {}
-	for _, part in ipairs(model:GetDescendants()) do
-		if part:IsA("BasePart") and part.Transparency < 1 and isFrontLens(part.Name) then
-			local offset = part.Position - center
-			local cf, half = part.CFrame, part.Size / 2
-			local width = 2 * (math.abs(cf.RightVector.Z) * half.X + math.abs(cf.UpVector.Z) * half.Y
-				+ math.abs(cf.LookVector.Z) * half.Z)
-			local length = 2 * (math.abs(cf.RightVector.X) * half.X + math.abs(cf.UpVector.X) * half.Y
-				+ math.abs(cf.LookVector.X) * half.Z)
-			if offset.X > size.X * 0.22 and length < size.X * 0.34 then
-				if math.abs(offset.Z) > size.Z * 0.115 and width < size.Z * 0.48 then
-					table.insert(groups[offset.Z > 0 and 1 or 2], part)
-				elseif math.abs(offset.Z) < size.Z * 0.115 and width > size.Z * 0.35 and width <= size.Z * 1.04 then
-					table.insert(common, part)
-				end
-			end
-		end
-	end
-
-	-- A wide, single piece (a light bar or both lenses welded in one mesh) is retained intact.
-	-- The camera isolates each end for the individual shots.
+-- Builds the lit lens copies (Neon, hidden until lit) in `parent` (the "Headlights" viewport).
+-- The model sits at its pivot = identity (UI.ShowReveal), so car-local = viewport world.
+-- Returns lamps ({ focus, surfaces, shared, source }), the shared light-bar surfaces, and the analysis.
+function RevealFx.HeadlightRig(model, parent, scene, id)
+	local pivot = model:GetPivot()
+	local found = RevealFx.FindHeadlights(model, pivot, id)
 	local commonSurfaces = {}
-	if #groups[1] == 0 or #groups[2] == 0 then
-		for _, part in ipairs(common) do
+	local anyShared = found.lamps[1].shared or found.lamps[2].shared
+	if anyShared then
+		for _, part in ipairs(found.common) do
 			local surface = copyLens(part, parent)
-			if surface then table.insert(commonSurfaces, surface) end
+			if surface then
+				table.insert(commonSurfaces, surface)
+			end
 		end
 	end
 	local lamps = {}
-	for i, meshes in ipairs(groups) do
-		local side = i == 1 and 1 or -1
+	for i, lamp in ipairs(found.lamps) do
 		local surfaces = {}
-		local weighted, weight = Vector3.zero, 0
-		for _, part in ipairs(meshes) do
+		for _, part in ipairs(lamp.parts) do
 			local surface = copyLens(part, parent)
 			if surface then
 				table.insert(surfaces, surface)
-				local support = math.max(0.02, part.Size.Magnitude)
-				weighted += part.Position * support
-				weight += support
 			end
 		end
-		local support = common[1]
-		local opposite = groups[3 - i][1]
-		local focus
-		if weight > 0 then
-			focus = weighted / weight
-		elseif support then
-			focus = Vector3.new(support.Position.X, support.Position.Y, center.Z + side * size.Z * 0.31)
-		elseif opposite then
-			focus = Vector3.new(opposite.Position.X, opposite.Position.Y, 2 * center.Z - opposite.Position.Z)
-		else
-			focus = center + Vector3.new(size.X * 0.46, -size.Y * 0.12, side * size.Z * 0.31)
+		local focus = pivot * lamp.focus
+		if lamp.source == "guess" and scene then
+			-- no lens anywhere: put the target on the body's real front surface
+			local out = pivot:VectorToWorldSpace(Vector3.new(found.frontSign * found.size.X * 0.25, 0, 0))
+			local hit = scene:Raycast(focus + out, -out * 2.5)
+			if hit then
+				focus = hit.Position
+			end
 		end
-		if #surfaces == 0 and #commonSurfaces == 0 then
-			local hit = scene:Raycast(focus + Vector3.new(size.X * 0.18, 0, 0), Vector3.new(-size.X * 0.38, 0, 0))
-			if hit then focus = hit.Position end
-		end
-		lamps[i] = { focus = focus, surfaces = surfaces, shared = #surfaces == 0 and #commonSurfaces > 0 }
+		lamps[i] = { focus = focus, local_ = lamp.focus, surfaces = surfaces, shared = lamp.shared and #commonSurfaces > 0,
+			source = lamp.source, score = lamp.score }
 	end
-	return lamps, commonSurfaces
+	return lamps, commonSurfaces, found
 end
 
 return RevealFx

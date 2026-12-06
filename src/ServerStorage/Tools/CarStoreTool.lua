@@ -546,24 +546,304 @@ local function flat(v)
 	return f.Magnitude > 0.01 and f.Unit or Vector3.new(0, 0, -1)
 end
 
--- rotate so the nose points to -Z (VehicleFactory then maps the long axis to +X)
+-- rotate so the nose points to -Z (VehicleFactory then maps the long axis to +X).
+-- Returns the new size and the rigid move that was applied (old world -> new world).
 local function normalize(car, forward)
 	car.PrimaryPart = nil
 	local bb = car:GetBoundingBox()
-	car.WorldPivot = CFrame.lookAt(bb.Position, bb.Position + forward)
-	car:PivotTo(CFrame.new(0, 20, 0))
+	local from = CFrame.lookAt(bb.Position, bb.Position + forward)
+	car.WorldPivot = from
+	local to = CFrame.new(0, 20, 0)
+	car:PivotTo(to)
 	local _, size = car:GetBoundingBox()
-	return size
+	return size, to * from:Inverse()
 end
 
--- Verified against front and rear meshes of these specific Store assets. Other
--- candidates for the same car can have a different orientation.
+---------------------------------------------------------------- front / back vote (v29)
+-- A VehicleSeat says where the driver looks, but seatless assets (and a few with a seat put in backwards) need the
+-- model itself to say where its nose is. Evidence is collected on the RAW asset (before sanitize removes hidden lamp
+-- parts and lights) as pairs of world points: "a is further forward than b". FrontScore then projects every pair on a
+-- candidate forward axis. Per cue the votes (+1 / -1) are averaged and weighted, so 40 parts called "Headlight" count
+-- as much as one. Score > 0: the axis is the front; |score| >= Tool.StrongVote: a strong signal.
+-- Shared with tools/orient_audit.luau (the offline check of every store car).
+Tool.StrongVote = 3
+local CUE_WEIGHT = { wheels = 2, name = 1.5, redlamp = 1.5, whitelamp = 1, steer = 1, submesh = 1 }
+local FRONT_WORDS = { "front", "headl", "headlamp", "grille", "grill", "bonnet", "hood", "windshield", "windscreen",
+	"frontbumper", "fbumper", "splitter" }
+local REAR_WORDS = { "tail", "brakel", "brakelight", "rear", "reverse", "exhaust", "trunk", "boot", "diffuser",
+	"spoiler", "wing", "rearbumper", "rbumper", "muffler", "backlight", "backbumper", "backglass", "backwindow" }
+-- these words contain a front / rear word but say nothing about the end of the car
+local NAME_SKIP = { "mirror", "rearview", "headrest", "header", "headliner", "seat", "door", "swing", "booth",
+	"steer", "dash", "detail", "cocktail" }
+local WHEEL_FRONT = { fl = true, fr = true, lf = true, rf = true, frontleft = true, frontright = true,
+	leftfront = true, rightfront = true, front = true, f = true }
+local WHEEL_REAR = { rl = true, rr = true, lr = true, rearleft = true, rearright = true, leftrear = true,
+	rightrear = true, rear = true, bl = true, br = true, backleft = true, backright = true, back = true }
+
+local function squash(n)
+	return (string.gsub(string.lower(n), "[%s_%-%.%(%)%d]", ""))
+end
+
+local function hasWord(n, list)
+	for _, w in ipairs(list) do
+		if string.find(n, w, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+-- +1 front word, -1 rear word, 0 none / both / a word that only looks like one. "front" / "rear" themselves win
+-- over the implicit words ("FrontSpoiler" is at the front).
+local function nameSide(raw)
+	local n = squash(raw)
+	if n == "" or hasWord(n, NAME_SKIP) then
+		return 0
+	end
+	local f, r = hasWord(n, FRONT_WORDS), hasWord(n, REAR_WORDS)
+	if f and r then
+		local ef, er = string.find(n, "front", 1, true) ~= nil, string.find(n, "rear", 1, true) ~= nil
+		if ef ~= er then
+			return ef and 1 or -1
+		end
+		return 0
+	end
+	return f and 1 or r and -1 or 0
+end
+Tool.NameSide = nameSide
+
+-- A-Chassis hubs (Wheels/FL), "WheelFR", "RL_Tire": +1 front wheel, -1 rear wheel
+local function wheelSide(raw)
+	local n = squash(raw)
+	local isWheel = string.find(n, "wheel", 1, true) or string.find(n, "tire", 1, true) or string.find(n, "tyre", 1, true)
+	n = string.gsub(n, "wheels?", "")
+	n = string.gsub(n, "tyres?", "")
+	n = string.gsub(n, "tires?", "")
+	if n == "f" or n == "front" or n == "rear" or n == "back" then
+		if not isWheel then
+			return 0 -- a bare "F" / "Front" part is not a wheel
+		end
+	end
+	return WHEEL_FRONT[n] and 1 or WHEEL_REAR[n] and -1 or 0
+end
+
+local function isRed(c)
+	return c.R >= 0.45 and c.G <= 0.45 * c.R and c.B <= 0.45 * c.R
+end
+local function isPale(c)
+	return math.min(c.R, c.G, c.B) >= 0.7
+end
+
+local function visibleBox(car)
+	local mn, mx = nil, nil
+	for _, d in ipairs(car:GetDescendants()) do
+		if d:IsA("BasePart") and d.Transparency < 0.99 then
+			local a, b = worldBox(d)
+			mn = mn and Vector3.new(math.min(mn.X, a.X), math.min(mn.Y, a.Y), math.min(mn.Z, a.Z)) or a
+			mx = mx and Vector3.new(math.max(mx.X, b.X), math.max(mx.Y, b.Y), math.max(mx.Z, b.Z)) or b
+		end
+	end
+	return mn, mx
+end
+
+-- the axis a seatless car gets as its first guess: its long horizontal side (-Z, or +X when X is longer; the same
+-- frame the pre-v29 installer used, so FRONT_YAW entries keep their meaning)
+function Tool.FrontAxis(car, seat)
+	if seat then
+		return flat(seat.CFrame.LookVector)
+	end
+	local mn, mx = visibleBox(car)
+	if mn and (mx.X - mn.X) > (mx.Z - mn.Z) then
+		return Vector3.new(1, 0, 0)
+	end
+	return Vector3.new(0, 0, -1)
+end
+
+function Tool.FrontEvidence(car)
+	local mn, mx = visibleBox(car)
+	if not mn then
+		return { items = {}, center = Vector3.new(), half = 1, length = 2 }
+	end
+	local center = (mn + mx) / 2
+	local length = math.max(mx.X - mn.X, mx.Z - mn.Z, 1)
+	local all = {}
+	for _, d in ipairs(car:GetDescendants()) do
+		if d:IsA("BasePart") then
+			table.insert(all, d)
+		end
+	end
+	-- a folder that holds most of the car ("Body", the car's own model name) says nothing about one end
+	local bigCache = {}
+	local function big(inst)
+		if bigCache[inst] == nil then
+			local n = 0
+			for _, x in ipairs(inst:GetDescendants()) do
+				if x:IsA("BasePart") then
+					n = n + 1
+				end
+			end
+			bigCache[inst] = n >= math.max(6, #all * 0.4)
+		end
+		return bigCache[inst]
+	end
+	local items = {}
+	local function add(cue, a, b, cut, why)
+		table.insert(items, { cue = cue, a = a, b = b or center, cut = cut, why = why })
+	end
+	local seats = {}
+	for _, d in ipairs(all) do
+		if d:IsA("Seat") or d:IsA("VehicleSeat") then
+			table.insert(seats, d)
+		end
+	end
+	for _, d in ipairs(all) do
+		local cf = d.CFrame
+		local pos = cf.Position
+		-- name chain up to the car (big holders skipped): own name first
+		local name, wheel, inWheel = 0, 0, false
+		local x = d
+		while x and x ~= car do
+			local ws = wheelSide(x.Name)
+			if ws ~= 0 and wheel == 0 then
+				wheel = ws
+			end
+			if ws ~= 0 or wheelName(x.Name) then
+				inWheel = true
+			end
+			if name == 0 and (x == d or not big(x)) then
+				name = nameSide(x.Name)
+			end
+			x = x.Parent
+		end
+		local s = d.Size
+		-- extent along the car's long side (axis-free: the larger horizontal extent of the part's world box)
+		local lo, hi = worldBox(d)
+		local along = math.max(hi.X - lo.X, hi.Z - lo.Z)
+		local whole = d.Transparency < 0.99 and along >= length * 0.5
+		if wheel ~= 0 then
+			if wheel > 0 then
+				add("wheels", pos, nil, 0.2, "front wheel " .. d.Name)
+			else
+				add("wheels", center, pos, 0.2, "rear wheel " .. d.Name)
+			end
+		elseif whole then
+			-- a whole-car sub-mesh (Meshes/Grill., LED (6), Headlights): its centre sits just off the middle
+			local n = squash(d.Name)
+			local lamp = string.find(n, "led", 1, true) or string.find(n, "light", 1, true) or string.find(n, "lamp", 1, true)
+			local side = 0
+			if lamp and isRed(d.Color) then
+				side = -1
+			elseif nameSide(d.Name) ~= 0 then
+				side = nameSide(d.Name)
+			elseif lamp then
+				side = 1
+			end
+			if side > 0 then
+				add("submesh", pos, nil, 0.02, "sub-mesh " .. d.Name)
+			elseif side < 0 then
+				add("submesh", center, pos, 0.02, "sub-mesh " .. d.Name)
+			end
+		else
+			if name > 0 then
+				add("name", pos, nil, 0.25, d.Name)
+			elseif name < 0 then
+				add("name", center, pos, 0.25, d.Name)
+			end
+			if not inWheel and math.max(s.X, s.Y, s.Z) < length * 0.4 then
+				local n = string.lower(d.Name)
+				local mat = d.Material.Name
+				local lampish = mat == "Neon" or mat == "Glass" or string.find(n, "light", 1, true) or string.find(n, "lamp", 1, true)
+				if lampish and isRed(d.Color) then
+					add("redlamp", center, pos, 0.3, "red " .. d.Name)
+				elseif mat == "Neon" and isPale(d.Color) then
+					add("whitelamp", pos, nil, 0.3, "white neon " .. d.Name)
+				end
+			end
+		end
+		-- steering wheel ahead of the nearest seat (the driver's)
+		if string.find(string.lower(d.Name), "steer", 1, true) and #seats > 0 then
+			local best, bd = nil, math.huge
+			for _, st in ipairs(seats) do
+				local sc = st.CFrame
+				local dist = (sc.Position - pos).Magnitude
+				if dist < bd then
+					best, bd = sc.Position, dist
+				end
+			end
+			if bd < length * 0.4 then
+				add("steer", pos, best, 0.02, "steering " .. d.Name)
+			end
+		end
+	end
+	for _, l in ipairs(car:GetDescendants()) do
+		if (l:IsA("SpotLight") or l:IsA("SurfaceLight") or l:IsA("PointLight")) and l.Parent and l.Parent:IsA("BasePart") then
+			local inWheel = false
+			local x = l.Parent
+			while x and x ~= car do
+				if wheelSide(x.Name) ~= 0 or wheelName(x.Name) then
+					inWheel = true
+				end
+				x = x.Parent
+			end
+			local pcf = l.Parent.CFrame
+			if not inWheel and isRed(l.Color) then
+				add("redlamp", center, pcf.Position, 0.3, "red " .. l.ClassName)
+			elseif not inWheel and not l:IsA("PointLight") then
+				add("whitelamp", pcf.Position, nil, 0.3, l.ClassName)
+			end
+		end
+	end
+	return { items = items, center = center, half = length / 2, length = length }
+end
+
+-- score of `axis` being the front. xf: an optional rigid move applied to the evidence points (after normalize).
+-- Returns the score and a short "cue:+1.0x3 ..." text.
+function Tool.FrontScore(ev, axis, xf)
+	local sums, counts = {}, {}
+	for _, it in ipairs(ev.items) do
+		local a, b = it.a, it.b
+		if xf then
+			a, b = xf * a, xf * b
+		end
+		local off = (a - b):Dot(axis) / ev.half
+		if math.abs(off) > it.cut then
+			sums[it.cue] = (sums[it.cue] or 0) + (off > 0 and 1 or -1)
+			counts[it.cue] = (counts[it.cue] or 0) + 1
+		end
+	end
+	local score, txt = 0, {}
+	for _, cue in ipairs({ "wheels", "name", "redlamp", "whitelamp", "steer", "submesh" }) do
+		if counts[cue] then
+			local v = CUE_WEIGHT[cue] * sums[cue] / counts[cue]
+			score = score + v
+			table.insert(txt, string.format("%s:%+.1fx%d", cue, v, counts[cue]))
+		end
+	end
+	return score, table.concat(txt, " ")
+end
+
+function Tool.FrontVote(car, axis)
+	return Tool.FrontScore(Tool.FrontEvidence(car), axis)
+end
+
+-- the car = top-level model with the VehicleSeat (see pickCar); exported for tools/orient_audit.luau
+Tool.PickCar = function(objs)
+	return pickCar(objs)
+end
+
+-- Verified against front and rear meshes of these specific Store assets (relative to the seat's look direction).
+-- An explicit override: wins over the vote. Other candidates for the same car can have a different orientation.
 local FRONT_YAW = {
 	[8730246035] = 180, -- SLS
 	[119003203375239] = 180, -- Continental
 	[12243147019] = 180, -- LFA
 	[14141792426] = 180, -- Revuelto
 }
+-- Keyed by CAR id, applied on top of the automatic front (seat / vote), so whichever candidate installs keeps the
+-- fix. Checked by eye with tools/orient_audit.luau + tools/orient_view.py (build/orient/<carId>.png).
+-- Tool.Flip prints the line to paste here.
+local FRONT_YAW_BY_CAR = {}
+Tool.FrontYaw, Tool.FrontYawByCar = FRONT_YAW, FRONT_YAW_BY_CAR
 function Tool.Install(carId, assetId, yaw)
 	local def = CarConfig.ById[carId]
 	if not def then
@@ -576,7 +856,6 @@ function Tool.Install(carId, assetId, yaw)
 		return false
 	end
 	local car, seat, holder = pickCar(objs)
-	local forward = seat and flat(seat.CFrame.LookVector) or Vector3.new(0, 0, -1)
 	-- wheels kept in a sibling model (outside the seat's model) belong to the car too
 	if holder ~= car then
 		for _, o in ipairs(holder:GetChildren()) do
@@ -585,16 +864,48 @@ function Tool.Install(carId, assetId, yaw)
 			end
 		end
 	end
+	-- the front (v29): the seat's look direction, unless the model's own parts strongly say the other end; seatless
+	-- cars take the vote along their long side. FRONT_YAW (by asset) is measured in the seat / long-side frame and
+	-- wins; FRONT_YAW_BY_CAR turns the automatic result. The evidence is read before sanitize drops the lamp parts.
+	local axis = Tool.FrontAxis(car, seat)
+	local ev = Tool.FrontEvidence(car)
+	local score = Tool.FrontScore(ev, axis)
+	local assetYaw = FRONT_YAW[tonumber(assetId)]
+	local forward, source = axis, seat and "seat" or "unknown"
+	if assetYaw then
+		source = "table"
+	elseif seat then
+		if score <= -Tool.StrongVote then
+			forward, source = -axis, "vote"
+		end
+	elseif score ~= 0 then
+		forward, source = score < 0 and -axis or axis, "vote"
+	end
+	local finalYaw = yaw or assetYaw or FRONT_YAW_BY_CAR[carId] or 0
+	if yaw or FRONT_YAW_BY_CAR[carId] then
+		source = "table"
+	end
 	local parts, strip = sanitize(car)
 	if parts == 0 then
 		holder:Destroy()
 		warn(string.format("[CarStore] %s: asset %s has no visible parts", carId, tostring(assetId)))
 		return false
 	end
-	local size = normalize(car, forward)
-	if not seat and size.X > size.Z then -- no seat to tell the direction: at least align the long axis
-		normalize(car, Vector3.new(1, 0, 0))
-		_, size = car:GetBoundingBox()
+	local size, xf = normalize(car, forward)
+	-- no seat and the long side came out across (hidden holders / strays moved the box): align the long side and,
+	-- when the vote decided the front, ask it again along the new axis
+	local function realign()
+		local fwd = Vector3.new(1, 0, 0)
+		if source == "vote" and Tool.FrontScore(ev, fwd, xf) < 0 then
+			fwd = -fwd
+		end
+		local _, step = normalize(car, fwd)
+		xf = step * xf
+		local _, s = car:GetBoundingBox()
+		return s
+	end
+	if not seat and size.X > size.Z then
+		size = realign()
 	end
 	-- only the model's own wheels: nothing is guessed or added (that made duplicates and wrong sizes)
 	local wheelSource, wheelCount = Tool.DetectWheels(car)
@@ -614,8 +925,7 @@ function Tool.Install(carId, assetId, yaw)
 			parts = parts - dropped
 			_, size = car:GetBoundingBox()
 			if not seat and size.X > size.Z then
-				normalize(car, Vector3.new(1, 0, 0))
-				_, size = car:GetBoundingBox()
+				size = realign()
 			end
 			print(string.format("[CarStore] %s: asset %s - dropped %d stray part(s)", carId, tostring(assetId), dropped))
 		end
@@ -636,7 +946,13 @@ function Tool.Install(carId, assetId, yaw)
 		old:Destroy()
 	end
 	car.Name = carId
-	car:SetAttribute("Yaw", yaw or FRONT_YAW[tonumber(assetId)] or 0)
+	car:SetAttribute("Yaw", finalYaw)
+	-- the vote measured along the nose the game will show (-Z turned by Yaw, see VehicleFactory.prepareTemplate)
+	local r = math.rad(finalYaw)
+	local noseScore, cues = Tool.FrontScore(ev, Vector3.new(-math.sin(r), 0, -math.cos(r)), xf)
+	car:SetAttribute("FrontSource", source)
+	car:SetAttribute("FrontScore", math.floor(noseScore * 10 + 0.5) / 10)
+	car:SetAttribute("FrontCues", cues)
 	car:SetAttribute("Recolor", false)
 	car:SetAttribute("CarName", def.name)
 	car:SetAttribute("Rarity", def.rarity)
@@ -778,8 +1094,25 @@ function Tool.Flip(carId)
 	local root = ReplicatedStorage:FindFirstChild("CarModels")
 	local m = root and root:FindFirstChild(carId)
 	if m then
-		m:SetAttribute("Yaw", ((m:GetAttribute("Yaw") or 0) + 180) % 360)
-		print("[CarStore] " .. carId .. " Yaw = " .. m:GetAttribute("Yaw"))
+		local yaw = ((m:GetAttribute("Yaw") or 0) + 180) % 360
+		m:SetAttribute("Yaw", yaw)
+		print("[CarStore] " .. carId .. " Yaw = " .. yaw .. "  (lost at the next server start - paste the line below)")
+		-- the store cars are reinstalled from the embedded assets at every start: the fix belongs in the source
+		local asset = tonumber(m:GetAttribute("StoreAssetId"))
+		if asset and FRONT_YAW[asset] then
+			-- an asset entry wins over the car table: change that entry instead
+			print(string.format("[CarStore] CarStoreTool.lua FRONT_YAW:  [%d] = %d, -- %s", asset, yaw, carId))
+		else
+			-- without an asset entry Yaw IS the car-table value (the automatic front has Yaw 0)
+			local entry = yaw
+			if entry == 0 then
+				print(string.format("[CarStore] CarStoreTool.lua FRONT_YAW_BY_CAR: delete the line for %s", carId))
+			else
+				print(string.format("[CarStore] CarStoreTool.lua FRONT_YAW_BY_CAR:  %s = %d, -- asset %s", carId, entry, tostring(asset)))
+			end
+		end
+	else
+		warn("[CarStore] Flip: no installed model " .. tostring(carId))
 	end
 end
 

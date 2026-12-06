@@ -270,7 +270,7 @@ local function sceneThrow(st, actor)
 	end
 	Cine.Flash(Color3.new(1, 1, 1), 0.4, 0.4)
 	Cine.Shake(0.8, 0.3)
-	say("More parts = more rarity points = a rarer car!", 4)
+	say("Rarer parts = rarer car. Expensive cars need more parts!", 4)
 	-- a car drives in from the street to bay 1, the camera follows behind it
 	local car = showCar("Rare")
 	if car then

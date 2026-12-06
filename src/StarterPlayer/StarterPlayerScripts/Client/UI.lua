@@ -875,13 +875,17 @@ end
 -- Banked parts available at the player's platform.
 local function buildTrapCard()
 	local body, holder = card(playLayer, { Name = "TrapCard", AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -140), Size = UDim2.fromOffset(480, 112), Radius = 18, Visible = false,
+		Position = UDim2.new(0.5, 0, 1, -140), Size = UDim2.fromOffset(480, 142), Radius = 18, Visible = false,
 		Color = C(42, 46, 51), StrokeColor = C(21, 24, 28), ShadowColor = C(17, 19, 22) })
 	hud.trapCard = holder
 	text(body, { Text = "Parts You Have:", TextSize = 28, Outline = 2.5, Position = UDim2.fromOffset(0, 5),
 		Size = UDim2.new(1, 0, 0, 32), TextXAlignment = Enum.TextXAlignment.Center })
 	local grid = new("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(8, 40),
-		Size = UDim2.new(1, -16, 1, -46) }, body)
+		Size = UDim2.new(1, -16, 1, -76) }, body)
+	-- v28: one line under the grid: the most likely car of this throw (+ how many parts the next rarity needs)
+	hud.trapOdds = text(body, { Text = "", RichText = true, Font = HEAD, TextSize = 21, Outline = 2,
+		AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 8, 1, -4), Size = UDim2.new(1, -16, 0, 26),
+		TextXAlignment = Enum.TextXAlignment.Center })
 	local cellHeight = 64
 	new("UIGridLayout", { CellSize = UDim2.fromOffset(54, cellHeight), CellPadding = UDim2.fromOffset(4, 4),
 		FillDirectionMaxCells = 8, HorizontalAlignment = Enum.HorizontalAlignment.Center,
@@ -926,7 +930,30 @@ local function refreshThrowHud()
 		end
 	end
 	hud.trapEmpty.Visible = kinds == 0
-	hud.trapCard.Size = UDim2.fromOffset(480, 116 + (math.max(1, math.ceil(kinds / 8)) - 1) * 68)
+	-- the parts THROW takes (rarest first, up to MaxBatch) -> CarConfig.ChancesForParts with the player's luck + pity
+	local st, counts, left = store.State, {}, EconomyConfig.MaxBatch
+	for i = #PartConfig.Order, 1, -1 do
+		local id = PartConfig.Order[i]
+		local take = math.min(store.Banked(id), left)
+		if take > 0 then
+			counts[id] = take
+			left -= take
+		end
+	end
+	hud.trapOdds.Visible = kinds > 0
+	if kinds > 0 then
+		local luck, pity = st and st.luckMult, st and st.pity
+		local likely = CarConfig.MostLikely(CarConfig.ChancesForParts(counts, luck, pity))
+		local line = string.format('Likely: <font color="#%s">%s</font>', rarityColor(likely):ToHex(),
+			string.upper(T("rarity_" .. likely)))
+		local nextR, need = CarConfig.NextTierNeed(counts, luck)
+		if nextR then
+			line ..= string.format('   <font color="#B8C0CA">Need %d parts for</font> <font color="#%s">%s</font>', need,
+				rarityColor(nextR):ToHex(), string.upper(T("rarity_" .. nextR)))
+		end
+		hud.trapOdds.Text = line
+	end
+	hud.trapCard.Size = UDim2.fromOffset(480, 146 + (math.max(1, math.ceil(kinds / 8)) - 1) * 68)
 end
 
 -- TELEPORT (also unlocks districts)

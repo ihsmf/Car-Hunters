@@ -16,16 +16,19 @@ function Capture.Init(hub)
 	S = hub
 end
 
-function Capture.Roll(points, r1, r2, pity, luck)
-	return CarConfig.RollPoints(points, pity or 0, r1, r2, luck)
+-- v28: counts = { partId = n }; rarity = average part rarity, capped by the part count (CarConfig.RollParts)
+function Capture.Roll(counts, r1, r2, pity, luck, r3)
+	return CarConfig.RollParts(counts, pity or 0, r1, r2, luck, r3)
 end
 
--- one car from a throw worth `points`, with pity + luck; records discovery. Returns rarity, def, isNew, bonus, pityUsed
-local function rollOne(s, points)
+-- one car from a throw of `counts` parts, with pity + luck; records discovery. Returns rarity, def, isNew, bonus, pityUsed
+-- (pityUsed = the pity floor lifted this car)
+local function rollOne(s, counts)
 	local d = s.data
-	local pityUsed = d.pity >= EconomyConfig.PityThreshold - 1
-	-- luck multiplies the Rare/Epic/Legendary odds (perks, tokens, Lucky Hour, platform, gears; capped x3)
-	local rarity, def = Capture.Roll(points, rng:NextNumber(), rng:NextNumber(), d.pity, S.Shop.LuckMult(s))
+	-- luck widens the +1 tier step (perks, tokens, Lucky Hour, platform, gears; capped x3)
+	local rarity, def, pityUsed =
+		Capture.Roll(counts, rng:NextNumber(), rng:NextNumber(), d.pity, S.Shop.LuckMult(s), rng:NextNumber())
+	-- pity resets only when an Epic+ actually drops: a throw too small for Epic keeps it for the next one
 	if CarConfig.IsHighTier(rarity) then
 		d.pity = 0
 	else
@@ -80,9 +83,9 @@ local function bestCopy(d, typeId)
 	return best
 end
 
--- v27 one-button throw: every banked part goes in (rarest first, up to MaxBatch), their rarity points add up and ONE
--- car comes out. A duplicate merges into the best copy (+1 level up to MergeMaxLevel), else it is stored; a full
--- storage sells it. Always answered with ThrowResult (the void cinematic + reveal card)
+-- v27 one-button throw: every banked part goes in (rarest first, up to MaxBatch) and ONE car comes out; v28: its rarity
+-- is the average rarity of those parts (expensive cars need enough parts, EconomyConfig.TierMinParts).
+-- A duplicate merges into the best copy (+1 level up to MergeMaxLevel), else it is stored; a full storage sells it. Always answered with ThrowResult (the void cinematic + reveal card)
 function Capture.Throw(player)
 	if not S.Data.RateLimit(player, "throw", EconomyConfig.ThrowCooldown) then
 		S.Data.Notify(player, "trapBusy", nil, "warn") -- the client holds a black screen until it hears back
@@ -93,14 +96,13 @@ function Capture.Throw(player)
 		return
 	end
 	local d = s.data
-	local plan, total, points, bestPart = {}, 0, 0, nil
+	local plan, total, bestPart = {}, 0, nil
 	for i = #PartConfig.Order, 1, -1 do
 		local id = PartConfig.Order[i]
 		local n = math.min(d.parts[id] or 0, EconomyConfig.MaxBatch - total)
 		if n > 0 then
 			plan[id] = n
 			total = total + n
-			points = points + n * PartConfig.Parts[id].points
 			bestPart = bestPart or id
 		end
 	end
@@ -112,7 +114,7 @@ function Capture.Throw(player)
 	for id, n in pairs(plan) do
 		S.Inventory.SpendBanked(player, id, n)
 	end
-	local rarity, def, isNew, bonus, pityUsed = rollOne(s, points)
+	local rarity, def, isNew, bonus, pityUsed = rollOne(s, plan)
 	local r = { partId = bestPart, typeId = def.id, rarity = rarity, isNew = isNew, bonus = bonus }
 	local copy = not isNew and bestCopy(d, def.id)
 	local showcaseCar
@@ -149,7 +151,7 @@ function Capture.Throw(player)
 	S.Base.RefreshAll(player)
 	Net.Get("ThrowResult"):FireClient(player, {
 		partId = r.partId, typeId = r.typeId, uid = r.uid, rarity = r.rarity, slot = r.slot, isNew = r.isNew, bonus = r.bonus,
-		merged = r.merged, sold = r.sold, pityUsed = pityUsed, points = points, parts = total, plan = plan, -- plan: the void throw shows these parts
+		merged = r.merged, sold = r.sold, pityUsed = pityUsed, parts = total, plan = plan, -- plan: the void throw shows these parts
 		showcaseUid = showcaseCar and showcaseCar.uid, showcaseSlot = showcaseCar and showcaseCar.parkedSlot,
 		showcaseIncome = showcaseCar and CarConfig.CarIncome(showcaseCar),
 		animTime = animTime, speed = EconomyConfig.ThrowAnimTime / animTime,

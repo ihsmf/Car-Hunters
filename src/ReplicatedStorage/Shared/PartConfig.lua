@@ -3,7 +3,7 @@ local C = Color3.fromRGB
 local PartConfig = {}
 
 -- 16 parts (v27: +brake kit, radiator, nitro tank, V12 block and two Mythic parts), sorted by points.
--- points = how much a part adds to a throw (CarConfig.ChancesForPoints).
+-- v28: a throw's car rarity is the average `rarity` of its parts (CarConfig.RollParts); `points` is only a value rank now.
 PartConfig.Order = { "bolts", "plugs", "tire", "brake_kit", "filter", "engine", "gearbox", "radiator", "turbo", "nitro_tank",
 	"intercooler", "core", "v12_block", "chip", "quantum_core", "plasma_turbine" }
 

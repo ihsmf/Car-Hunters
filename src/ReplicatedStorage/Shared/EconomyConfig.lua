@@ -47,6 +47,10 @@ EconomyConfig.IndexTierBonus = 0.05
 EconomyConfig.IndexFullBonus = 0.10
 EconomyConfig.PityThreshold = 25 -- counted per throw (v27: one car per throw)
 EconomyConfig.MaxLuckShift = 0.15 -- all luck sources together
+-- v28 roll (CarConfig.RollParts): car rarity = the average rarity of the thrown parts, capped by how many parts went in
+EconomyConfig.TierMinParts = { Common = 1, Uncommon = 1, Rare = 3, Epic = 5, Legendary = 8, Mythic = 12 }
+-- +-1 tier noise after the average: down with `down`, up with min(upMax, up * luck) (luck = Shop.LuckMult, >= 1)
+EconomyConfig.RollNoise = { down = 0.08, up = 0.65, upMax = 0.9 } -- v28 tuned (econ_sim): the owner draft was 0.08 / 0.08 / 0.25
 
 EconomyConfig.ThrowCooldown = 0.8
 EconomyConfig.MaxBatch = 500 -- parts per throw: THROW puts in every banked part (rarest first) up to this; one car comes out

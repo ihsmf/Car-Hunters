@@ -17,7 +17,7 @@ local en = {
 	btn_place = "PARK", btn_remove = "REMOVE", btn_upgrade = "UPGRADE", btn_unlock = "UNLOCK", btn_max = "MAX",
 	btn_buyslot = "+ SLOT", btn_sell = "SELL", btn_sure = "SURE?", btn_autopark = "PARK BEST",
 	throw_none = "No parts yet",
-	throw_pity = "Epic+ guaranteed in %d throws", throw_pity_now = "Next throw: Epic+ guaranteed!",
+	throw_pity = "Epic+ guaranteed in %d throws (5+ parts)", throw_pity_now = "Next throw (5+ parts): Epic+ guaranteed!",
 	garage_title = "MY GARAGE", garage_slots = "Parking", garage_cars = "My Cars",
 	garage_empty = "No cars yet. Grab parts in the city and throw them on your trap!",
 	car_level = "Lv %d", car_income = "+%s/s", car_parked = "Slot %d", car_stored = "Storage",

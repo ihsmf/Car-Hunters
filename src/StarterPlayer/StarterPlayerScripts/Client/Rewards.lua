@@ -114,7 +114,7 @@ local function refresh(st, open)
 	for i, e in ipairs(R.Daily) do
 		local done = (claimedToday and i <= st.daily.day) or (not claimedToday and i < nextDay)
 		local isNext = i == nextDay and not claimedToday
-		local body = "$" .. Util.FormatNumber(R.Money(e, K.store.Income)) .. "\n" .. partsText(e.parts) .. (e.pity and "\n+ Epic guarantee" or "")
+		local body = "$" .. Util.FormatNumber(R.Money(e, K.store.Income)) .. "\n" .. partsText(e.parts) .. (e.pity and "\n+ Epic guarantee (5+ parts)" or "")
 		card(w.days, i, i == 7 and P.orange or P.blue, "DAY " .. i, body, done and "DONE" or (isNext and "CLAIM" or "LOCKED"), done and P.grey or (isNext and P.green or P.grey),
 			function()
 				if isNext then

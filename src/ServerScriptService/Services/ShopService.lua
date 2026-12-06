@@ -76,7 +76,7 @@ function Shop.LuckShift(s)
 end
 
 Shop.MaxLuck = 3
--- luck multiplier on the Rare/Epic/Legendary odds (CarConfig.ApplyLuck):
+-- luck multiplier (CarConfig.RollParts: the +1 tier step is RollNoise.up x luck):
 -- old sources (x(1 + 2 * shift)) x platform level (TrapService) x the best luck gear on a parked car; capped at x3
 function Shop.LuckMult(s)
 	local m = 1 + 2 * luckShiftRaw(s)

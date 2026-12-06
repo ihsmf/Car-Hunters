@@ -199,44 +199,6 @@ for _, def in ipairs(CarConfig.Exclusive) do
 	CarConfig.ById[def.id] = def
 end
 
--- v13 catch by RARITY POINTS: a throw adds up the points of every part thrown (PartConfig.Parts[id].points);
--- the car rarity odds come from this curve (log-interpolated between the rows). Top cars stay rare on purpose.
-CarConfig.PointRows = {
-	{ 1, { Common = 72, Uncommon = 22, Rare = 5.5, Epic = 0.48, Legendary = 0.02, Mythic = 0 } },
-	{ 4, { Common = 58, Uncommon = 30, Rare = 10, Epic = 1.9, Legendary = 0.1, Mythic = 0 } },
-	{ 10, { Common = 42, Uncommon = 34, Rare = 19.75, Epic = 4, Legendary = 0.25, Mythic = 0 } },
-	{ 22, { Common = 28, Uncommon = 36, Rare = 27.4, Epic = 8, Legendary = 0.6, Mythic = 0 } },
-	{ 50, { Common = 15, Uncommon = 32, Rare = 37.5, Epic = 14, Legendary = 1.5, Mythic = 0 } },
-	-- v27 Mythic: only big throws (Mythic parts, boss districts); its share is taken from Common / Uncommon
-	{ 200, { Common = 3.9, Uncommon = 17.8, Rare = 42, Epic = 30, Legendary = 6, Mythic = 0.3 } },
-	{ 500, { Common = 1.5, Uncommon = 11.5, Rare = 38, Epic = 38, Legendary = 10, Mythic = 1 } }, -- deep districts keep paying off
-	{ 1000, { Common = 0, Uncommon = 4, Rare = 33, Epic = 45, Legendary = 15, Mythic = 3 } },
-}
-function CarConfig.ChancesForPoints(points)
-	local rows = CarConfig.PointRows
-	points = math.max(points or 1, rows[1][1])
-	if points >= rows[#rows][1] then
-		return table.clone(rows[#rows][2])
-	end
-	for i = 1, #rows - 1 do
-		local a, b = rows[i], rows[i + 1]
-		if points <= b[1] then
-			local t = (math.log(points) - math.log(a[1])) / (math.log(b[1]) - math.log(a[1]))
-			local out = {}
-			for _, r in ipairs(CarConfig.RarityOrder) do
-				out[r] = a[2][r] + (b[2][r] - a[2][r]) * t
-			end
-			return out
-		end
-	end
-	return table.clone(rows[#rows][2])
-end
--- odds of a single part (throw menu, simulator)
-CarConfig.DropChances = {}
-for id, part in pairs(PartConfig.Parts) do
-	CarConfig.DropChances[id] = CarConfig.ChancesForPoints(part.points)
-end
-
 function CarConfig.IncomeAt(def, level)
 	return math.floor(def.income * CarConfig.IncomeMult * (1 + CarConfig.IncomeGrowth * (level - 1)) + 0.5)
 end
@@ -272,69 +234,164 @@ function CarConfig.IsHighTier(rarity)
 	return r ~= nil and r.index >= CarConfig.Rarities.Epic.index -- Epic, Legendary, Mythic
 end
 
-function CarConfig.PityRow(row)
-	-- pity guarantees an Epic; a Legendary / Mythic keep their own (small) chance on top
-	local l = math.min((row.Legendary or 0) * 3, 20)
-	local m = math.min((row.Mythic or 0) * 3, 5)
-	return { Common = 0, Uncommon = 0, Rare = 0, Epic = 100 - l - m, Legendary = l, Mythic = m }
+-- v28 catch by AVERAGE PART RARITY: the car's rarity is the average rarity of the parts thrown (Common 1 .. Mythic 6),
+-- but a throw of N parts can't go above the tier N allows (EconomyConfig.TierMinParts): expensive cars need many parts.
+--   avg  = sum(n_i * tier_i) / N
+--   tier = floor(avg), +1 with chance frac(avg) (r1); capped at TierCap(N)
+--   noise (r3): -1 with RollNoise.down, +1 with min(RollNoise.upMax, RollNoise.up * luck); clamped to [1, cap]
+--   pity (pity >= PityThreshold - 1): at least min(Epic, cap) - the caller resets pity only when an Epic+ drops
+--   model inside the rarity: r2
+local function partTier(id)
+	local p = PartConfig.Parts[id]
+	local r = p and CarConfig.Rarities[p.rarity]
+	return r and r.index
 end
 
--- luck as a multiplier: Rare/Epic/Legendary/Mythic weights x mult, renormalised to 100 (mult <= 1: an unchanged copy)
-local LUCKY = { Rare = true, Epic = true, Legendary = true, Mythic = true }
-function CarConfig.ApplyLuck(chances, mult)
-	local out = table.clone(chances)
-	mult = tonumber(mult) or 1
-	if mult <= 1 or mult ~= mult then
-		return out
-	end
-	local total = 0
-	for _, r in ipairs(CarConfig.RarityOrder) do
-		local v = (out[r] or 0) * (LUCKY[r] and mult or 1)
-		out[r] = v
-		total = total + v
-	end
-	if total > 0 then
-		for _, r in ipairs(CarConfig.RarityOrder) do
-			out[r] = out[r] * 100 / total
+-- highest tier index (1..6) a throw of n parts may reach
+function CarConfig.TierCap(n)
+	local cap = 1
+	for i, r in ipairs(CarConfig.RarityOrder) do
+		if (n or 0) >= (EconomyConfig.TierMinParts[r] or 1) then
+			cap = i
 		end
 	end
+	return cap
+end
+
+-- N, average tier and cap of a throw (counts = { partId = n }); nil when it holds no known part
+function CarConfig.ThrowStats(counts)
+	local n, sum = 0, 0
+	for id, k in pairs(counts or {}) do
+		local t = partTier(id)
+		k = tonumber(k) or 0
+		if t and k > 0 then
+			n = n + k
+			sum = sum + k * t
+		end
+	end
+	if n <= 0 then
+		return nil
+	end
+	return n, sum / n, CarConfig.TierCap(n)
+end
+
+-- chance of the -1 / +1 noise step (luck >= 1 widens the +1 step)
+local function noiseOdds(luck)
+	luck = tonumber(luck) or 1
+	if luck ~= luck or luck < 1 then
+		luck = 1
+	end
+	local nz = EconomyConfig.RollNoise
+	return nz.down, math.min(nz.upMax, nz.up * luck)
+end
+
+-- the rarity a few more parts would unlock: (rarity, parts needed) when the part-count cap holds this mix back
+-- (its average, plus the +1 noise step, could reach above the cap), else nil
+function CarConfig.NextTierNeed(counts, luck)
+	local n, avg, cap = CarConfig.ThrowStats(counts)
+	if not n or cap >= #CarConfig.RarityOrder then
+		return nil
+	end
+	local _, up = noiseOdds(luck)
+	local top = math.ceil(avg - 1e-9) + (up > 0 and 1 or 0)
+	if top <= cap then
+		return nil
+	end
+	local r = CarConfig.RarityOrder[cap + 1]
+	return r, EconomyConfig.TierMinParts[r]
+end
+
+local function pityFloor(pity, cap)
+	if pity and pity >= EconomyConfig.PityThreshold - 1 then
+		return math.min(CarConfig.Rarities.Epic.index, cap)
+	end
+	return 1
+end
+
+-- exact odds (percent per rarity, sums to 100) of RollParts for these counts
+function CarConfig.ChancesForParts(counts, luck, pity)
+	local out = {}
+	for _, r in ipairs(CarConfig.RarityOrder) do
+		out[r] = 0
+	end
+	local n, avg, cap = CarConfig.ThrowStats(counts)
+	if not n then
+		out.Common = 100
+		return out
+	end
+	local base = math.floor(avg)
+	local frac = avg - base
+	local down, up = noiseOdds(luck)
+	local floorTier = pityFloor(pity, cap)
+	local steps = { { -1, down }, { 0, 1 - down - up }, { 1, up } }
+	local function add(t, w)
+		if w <= 0 then
+			return
+		end
+		t = math.min(t, cap)
+		for _, s in ipairs(steps) do
+			local x = math.max(math.max(1, math.min(cap, t + s[1])), floorTier)
+			local r = CarConfig.RarityOrder[x]
+			out[r] = out[r] + w * s[2] * 100
+		end
+	end
+	add(base, 1 - frac)
+	add(base + 1, frac)
 	return out
 end
 
--- one car from a throw worth `points` rarity points (luck = optional multiplier, see ApplyLuck)
-function CarConfig.RollPoints(points, pity, r1, r2, luck)
-	local row = CarConfig.ChancesForPoints(points)
-	if pity and pity >= EconomyConfig.PityThreshold - 1 then
-		row = CarConfig.PityRow(row)
-	end
-	row = CarConfig.ApplyLuck(row, luck)
-	local total = 0
-	for _, r in ipairs(CarConfig.RarityOrder) do
-		total = total + (row[r] or 0)
-	end
-	local target = r1 * total
-	local acc = 0
-	local rarity = nil
-	for _, r in ipairs(CarConfig.RarityOrder) do
-		acc = acc + (row[r] or 0)
-		if (row[r] or 0) > 0 and target < acc then
-			rarity = r
-			break
+-- one car from a throw of `counts` (r1, r2, r3 in [0, 1); luck = multiplier >= 1, see noiseOdds).
+-- Returns rarity, def, pityHit (true when the pity floor lifted the result)
+function CarConfig.RollParts(counts, pity, r1, r2, luck, r3)
+	local n, avg, cap = CarConfig.ThrowStats(counts)
+	local tier = 1
+	if n then
+		tier = math.floor(avg)
+		if (r1 or 0) < avg - tier then
+			tier = tier + 1
 		end
-	end
-	if not rarity then -- r1 ~ 1 or float rounding: the highest rarity with a non-zero weight
-		for i = #CarConfig.RarityOrder, 1, -1 do
-			local r = CarConfig.RarityOrder[i]
-			if (row[r] or 0) > 0 then
-				rarity = r
-				break
-			end
+		tier = math.min(tier, cap)
+		local down, up = noiseOdds(luck)
+		local x = r3 or 0.5
+		if x < down then
+			tier = tier - 1
+		elseif x >= 1 - up then
+			tier = tier + 1
 		end
-		rarity = rarity or "Common"
+		tier = math.max(1, math.min(cap, tier))
+	else
+		cap = 1
 	end
+	local pityHit = false
+	local floorTier = pityFloor(pity, cap)
+	if tier < floorTier then
+		tier = floorTier
+		pityHit = true
+	end
+	local rarity = CarConfig.RarityOrder[tier]
 	local pool = CarConfig.ByRarity[rarity]
-	local def = pool[math.floor(r2 * #pool) + 1] or pool[#pool]
-	return rarity, def
+	local def = pool[math.floor((r2 or 0) * #pool) + 1] or pool[#pool]
+	return rarity, def, pityHit
+end
+
+-- the most likely rarity of a ChancesForParts row (ties go to the rarer one)
+function CarConfig.MostLikely(chances)
+	local best, bestP = "Common", -1
+	for _, r in ipairs(CarConfig.RarityOrder) do
+		if (chances[r] or 0) >= bestP - 1e-9 then
+			best, bestP = r, chances[r] or 0
+		end
+	end
+	return best, bestP
+end
+
+-- expected tier index of a ChancesForParts row (Validate, simulator)
+function CarConfig.ExpectedTier(chances)
+	local e = 0
+	for i, r in ipairs(CarConfig.RarityOrder) do
+		e = e + i * (chances[r] or 0) / 100
+	end
+	return e
 end
 
 function CarConfig.IndexStats(discovered)
@@ -371,13 +428,68 @@ function CarConfig.Validate()
 	if count ~= #list then
 		table.insert(errors, "car count mismatch " .. count)
 	end
-	for partId, row in pairs(CarConfig.DropChances) do
+	-- v28 average-rarity roll: tier requirements climb, every part maps to a tier, every odds row sums to 100,
+	-- and adding one part at least as rare as the throw's average never lowers the expected car tier
+	local need = 0
+	for _, r in ipairs(CarConfig.RarityOrder) do
+		local m = EconomyConfig.TierMinParts[r]
+		if type(m) ~= "number" or m < need or m < 1 then
+			table.insert(errors, "TierMinParts." .. r .. " must be a number >= 1 and >= the tier below")
+		else
+			need = m
+		end
+	end
+	local nz = EconomyConfig.RollNoise
+	if nz.down < 0 or nz.up < 0 or nz.down + nz.upMax > 1 then
+		table.insert(errors, "RollNoise out of range")
+	end
+	for id in pairs(PartConfig.Parts) do
+		if not partTier(id) then
+			table.insert(errors, id .. ": part rarity has no tier")
+		end
+	end
+	local tierPart = PartConfig.PartForRarity
+	local function rowError(row, what)
 		local sum = 0
 		for _, r in ipairs(CarConfig.RarityOrder) do
 			sum = sum + (row[r] or 0)
 		end
-		if math.abs(sum - 100) > 1e-9 then
-			table.insert(errors, partId .. ": drop chances sum to " .. sum)
+		if math.abs(sum - 100) > 1e-6 then
+			table.insert(errors, what .. ": chances sum to " .. sum)
+			return true
+		end
+		return false
+	end
+	local bad = 0
+	for a = 1, #CarConfig.RarityOrder do
+		for b = 1, #CarConfig.RarityOrder do
+			for j = 0, 3 do
+				for k = 1, 14 do
+					local counts = { [tierPart[CarConfig.RarityOrder[a]]] = k }
+					if j > 0 and b ~= a then
+						counts[tierPart[CarConfig.RarityOrder[b]]] = j
+					end
+					local _, avg = CarConfig.ThrowStats(counts)
+					for _, luck in ipairs({ 1, 3 }) do
+						local row = CarConfig.ChancesForParts(counts, luck, 0)
+						if bad < 5 and rowError(row, string.format("%s x%d + %s x%d", tierPart[CarConfig.RarityOrder[a]], k, tierPart[CarConfig.RarityOrder[b]], j)) then
+							bad = bad + 1
+						end
+						local e = CarConfig.ExpectedTier(row)
+						for t = 1, #CarConfig.RarityOrder do
+							if t >= avg - 1e-9 and bad < 5 then
+								local more = table.clone(counts)
+								local id = tierPart[CarConfig.RarityOrder[t]]
+								more[id] = (more[id] or 0) + 1
+								if CarConfig.ExpectedTier(CarConfig.ChancesForParts(more, luck, 0)) < e - 1e-9 then
+									bad = bad + 1
+									table.insert(errors, string.format("adding a %s part lowers the expected tier (a=%d k=%d b=%d j=%d)", id, a, k, b, j))
+								end
+							end
+						end
+					end
+				end
+			end
 		end
 	end
 	return errors

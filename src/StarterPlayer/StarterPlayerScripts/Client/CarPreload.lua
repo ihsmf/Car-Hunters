@@ -227,27 +227,18 @@ local function plan()
 	for _, def in ipairs(owned) do
 		add(def)
 	end
-	-- points of the best throw the banked parts allow (rarest parts first, up to the batch limit)
-	local stock = {}
-	for id, n in pairs(st and st.parts or {}) do
-		local p = PartConfig.Parts[id]
-		if p and type(n) == "number" and n > 0 then
-			table.insert(stock, { pts = p.points, n = n })
+	-- v28: the parts the next throw takes (rarest first, up to the batch limit) -> its odds (average part rarity)
+	local counts, left = {}, EconomyConfig.MaxBatch or 50
+	for i = #PartConfig.Order, 1, -1 do
+		local id = PartConfig.Order[i]
+		local n = st and st.parts and st.parts[id]
+		if type(n) == "number" and n > 0 and left > 0 then
+			local take = math.min(n, left)
+			counts[id] = take
+			left = left - take
 		end
 	end
-	table.sort(stock, function(a, b)
-		return a.pts > b.pts
-	end)
-	local points, left = 0, EconomyConfig.MaxBatch or 50
-	for _, s in ipairs(stock) do
-		local take = math.min(s.n, left)
-		points = points + take * s.pts
-		left = left - take
-		if left <= 0 then
-			break
-		end
-	end
-	local chances = CarConfig.ChancesForPoints(math.max(points, 1))
+	local chances = CarConfig.ChancesForParts(counts, st and st.luckMult, st and st.pity)
 	for i = #CarConfig.RarityOrder, 1, -1 do
 		local r = CarConfig.RarityOrder[i]
 		if (chances[r] or 0) >= 4 then

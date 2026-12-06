@@ -248,44 +248,6 @@ for _, def in ipairs(CarConfig.Exclusive) do
 	CarConfig.ById[def.id] = def
 end
 
--- v13 catch by RARITY POINTS: a throw adds up the points of every part thrown (PartConfig.Parts[id].points);
--- the car rarity odds come from this curve (log-interpolated between the rows). Top cars stay rare on purpose.
-CarConfig.PointRows = {
-	{ 1, { Common = 72, Uncommon = 22, Rare = 5.5, Epic = 0.48, Legendary = 0.02, Mythic = 0 } },
-	{ 4, { Common = 58, Uncommon = 30, Rare = 10, Epic = 1.9, Legendary = 0.1, Mythic = 0 } },
-	{ 10, { Common = 42, Uncommon = 34, Rare = 19.75, Epic = 4, Legendary = 0.25, Mythic = 0 } },
-	{ 22, { Common = 28, Uncommon = 36, Rare = 27.4, Epic = 8, Legendary = 0.6, Mythic = 0 } },
-	{ 50, { Common = 15, Uncommon = 32, Rare = 37.5, Epic = 14, Legendary = 1.5, Mythic = 0 } },
-	-- v27 Mythic: only big throws (Mythic parts, boss districts); its share is taken from Common / Uncommon
-	{ 200, { Common = 3.9, Uncommon = 17.8, Rare = 42, Epic = 30, Legendary = 6, Mythic = 0.3 } },
-	{ 500, { Common = 1.5, Uncommon = 11.5, Rare = 38, Epic = 38, Legendary = 10, Mythic = 1 } }, -- deep districts keep paying off
-	{ 1000, { Common = 0, Uncommon = 4, Rare = 33, Epic = 45, Legendary = 15, Mythic = 3 } },
-}
-function CarConfig.ChancesForPoints(points)
-	local rows = CarConfig.PointRows
-	points = math.max(points or 1, rows[1][1])
-	if points &gt;= rows[#rows][1] then
-		return table.clone(rows[#rows][2])
-	end
-	for i = 1, #rows - 1 do
-		local a, b = rows[i], rows[i + 1]
-		if points &lt;= b[1] then
-			local t = (math.log(points) - math.log(a[1])) / (math.log(b[1]) - math.log(a[1]))
-			local out = {}
-			for _, r in ipairs(CarConfig.RarityOrder) do
-				out[r] = a[2][r] + (b[2][r] - a[2][r]) * t
-			end
-			return out
-		end
-	end
-	return table.clone(rows[#rows][2])
-end
--- odds of a single part (throw menu, simulator)
-CarConfig.DropChances = {}
-for id, part in pairs(PartConfig.Parts) do
-	CarConfig.DropChances[id] = CarConfig.ChancesForPoints(part.points)
-end
-
 function CarConfig.IncomeAt(def, level)
 	return math.floor(def.income * CarConfig.IncomeMult * (1 + CarConfig.IncomeGrowth * (level - 1)) + 0.5)
 end
@@ -321,69 +283,164 @@ function CarConfig.IsHighTier(rarity)
 	return r ~= nil and r.index &gt;= CarConfig.Rarities.Epic.index -- Epic, Legendary, Mythic
 end
 
-function CarConfig.PityRow(row)
-	-- pity guarantees an Epic; a Legendary / Mythic keep their own (small) chance on top
-	local l = math.min((row.Legendary or 0) * 3, 20)
-	local m = math.min((row.Mythic or 0) * 3, 5)
-	return { Common = 0, Uncommon = 0, Rare = 0, Epic = 100 - l - m, Legendary = l, Mythic = m }
+-- v28 catch by AVERAGE PART RARITY: the car's rarity is the average rarity of the parts thrown (Common 1 .. Mythic 6),
+-- but a throw of N parts can't go above the tier N allows (EconomyConfig.TierMinParts): expensive cars need many parts.
+--   avg  = sum(n_i * tier_i) / N
+--   tier = floor(avg), +1 with chance frac(avg) (r1); capped at TierCap(N)
+--   noise (r3): -1 with RollNoise.down, +1 with min(RollNoise.upMax, RollNoise.up * luck); clamped to [1, cap]
+--   pity (pity &gt;= PityThreshold - 1): at least min(Epic, cap) - the caller resets pity only when an Epic+ drops
+--   model inside the rarity: r2
+local function partTier(id)
+	local p = PartConfig.Parts[id]
+	local r = p and CarConfig.Rarities[p.rarity]
+	return r and r.index
 end
 
--- luck as a multiplier: Rare/Epic/Legendary/Mythic weights x mult, renormalised to 100 (mult &lt;= 1: an unchanged copy)
-local LUCKY = { Rare = true, Epic = true, Legendary = true, Mythic = true }
-function CarConfig.ApplyLuck(chances, mult)
-	local out = table.clone(chances)
-	mult = tonumber(mult) or 1
-	if mult &lt;= 1 or mult ~= mult then
-		return out
-	end
-	local total = 0
-	for _, r in ipairs(CarConfig.RarityOrder) do
-		local v = (out[r] or 0) * (LUCKY[r] and mult or 1)
-		out[r] = v
-		total = total + v
-	end
-	if total &gt; 0 then
-		for _, r in ipairs(CarConfig.RarityOrder) do
-			out[r] = out[r] * 100 / total
+-- highest tier index (1..6) a throw of n parts may reach
+function CarConfig.TierCap(n)
+	local cap = 1
+	for i, r in ipairs(CarConfig.RarityOrder) do
+		if (n or 0) &gt;= (EconomyConfig.TierMinParts[r] or 1) then
+			cap = i
 		end
 	end
+	return cap
+end
+
+-- N, average tier and cap of a throw (counts = { partId = n }); nil when it holds no known part
+function CarConfig.ThrowStats(counts)
+	local n, sum = 0, 0
+	for id, k in pairs(counts or {}) do
+		local t = partTier(id)
+		k = tonumber(k) or 0
+		if t and k &gt; 0 then
+			n = n + k
+			sum = sum + k * t
+		end
+	end
+	if n &lt;= 0 then
+		return nil
+	end
+	return n, sum / n, CarConfig.TierCap(n)
+end
+
+-- chance of the -1 / +1 noise step (luck &gt;= 1 widens the +1 step)
+local function noiseOdds(luck)
+	luck = tonumber(luck) or 1
+	if luck ~= luck or luck &lt; 1 then
+		luck = 1
+	end
+	local nz = EconomyConfig.RollNoise
+	return nz.down, math.min(nz.upMax, nz.up * luck)
+end
+
+-- the rarity a few more parts would unlock: (rarity, parts needed) when the part-count cap holds this mix back
+-- (its average, plus the +1 noise step, could reach above the cap), else nil
+function CarConfig.NextTierNeed(counts, luck)
+	local n, avg, cap = CarConfig.ThrowStats(counts)
+	if not n or cap &gt;= #CarConfig.RarityOrder then
+		return nil
+	end
+	local _, up = noiseOdds(luck)
+	local top = math.ceil(avg - 1e-9) + (up &gt; 0 and 1 or 0)
+	if top &lt;= cap then
+		return nil
+	end
+	local r = CarConfig.RarityOrder[cap + 1]
+	return r, EconomyConfig.TierMinParts[r]
+end
+
+local function pityFloor(pity, cap)
+	if pity and pity &gt;= EconomyConfig.PityThreshold - 1 then
+		return math.min(CarConfig.Rarities.Epic.index, cap)
+	end
+	return 1
+end
+
+-- exact odds (percent per rarity, sums to 100) of RollParts for these counts
+function CarConfig.ChancesForParts(counts, luck, pity)
+	local out = {}
+	for _, r in ipairs(CarConfig.RarityOrder) do
+		out[r] = 0
+	end
+	local n, avg, cap = CarConfig.ThrowStats(counts)
+	if not n then
+		out.Common = 100
+		return out
+	end
+	local base = math.floor(avg)
+	local frac = avg - base
+	local down, up = noiseOdds(luck)
+	local floorTier = pityFloor(pity, cap)
+	local steps = { { -1, down }, { 0, 1 - down - up }, { 1, up } }
+	local function add(t, w)
+		if w &lt;= 0 then
+			return
+		end
+		t = math.min(t, cap)
+		for _, s in ipairs(steps) do
+			local x = math.max(math.max(1, math.min(cap, t + s[1])), floorTier)
+			local r = CarConfig.RarityOrder[x]
+			out[r] = out[r] + w * s[2] * 100
+		end
+	end
+	add(base, 1 - frac)
+	add(base + 1, frac)
 	return out
 end
 
--- one car from a throw worth `points` rarity points (luck = optional multiplier, see ApplyLuck)
-function CarConfig.RollPoints(points, pity, r1, r2, luck)
-	local row = CarConfig.ChancesForPoints(points)
-	if pity and pity &gt;= EconomyConfig.PityThreshold - 1 then
-		row = CarConfig.PityRow(row)
-	end
-	row = CarConfig.ApplyLuck(row, luck)
-	local total = 0
-	for _, r in ipairs(CarConfig.RarityOrder) do
-		total = total + (row[r] or 0)
-	end
-	local target = r1 * total
-	local acc = 0
-	local rarity = nil
-	for _, r in ipairs(CarConfig.RarityOrder) do
-		acc = acc + (row[r] or 0)
-		if (row[r] or 0) &gt; 0 and target &lt; acc then
-			rarity = r
-			break
+-- one car from a throw of `counts` (r1, r2, r3 in [0, 1); luck = multiplier &gt;= 1, see noiseOdds).
+-- Returns rarity, def, pityHit (true when the pity floor lifted the result)
+function CarConfig.RollParts(counts, pity, r1, r2, luck, r3)
+	local n, avg, cap = CarConfig.ThrowStats(counts)
+	local tier = 1
+	if n then
+		tier = math.floor(avg)
+		if (r1 or 0) &lt; avg - tier then
+			tier = tier + 1
 		end
-	end
-	if not rarity then -- r1 ~ 1 or float rounding: the highest rarity with a non-zero weight
-		for i = #CarConfig.RarityOrder, 1, -1 do
-			local r = CarConfig.RarityOrder[i]
-			if (row[r] or 0) &gt; 0 then
-				rarity = r
-				break
-			end
+		tier = math.min(tier, cap)
+		local down, up = noiseOdds(luck)
+		local x = r3 or 0.5
+		if x &lt; down then
+			tier = tier - 1
+		elseif x &gt;= 1 - up then
+			tier = tier + 1
 		end
-		rarity = rarity or "Common"
+		tier = math.max(1, math.min(cap, tier))
+	else
+		cap = 1
 	end
+	local pityHit = false
+	local floorTier = pityFloor(pity, cap)
+	if tier &lt; floorTier then
+		tier = floorTier
+		pityHit = true
+	end
+	local rarity = CarConfig.RarityOrder[tier]
 	local pool = CarConfig.ByRarity[rarity]
-	local def = pool[math.floor(r2 * #pool) + 1] or pool[#pool]
-	return rarity, def
+	local def = pool[math.floor((r2 or 0) * #pool) + 1] or pool[#pool]
+	return rarity, def, pityHit
+end
+
+-- the most likely rarity of a ChancesForParts row (ties go to the rarer one)
+function CarConfig.MostLikely(chances)
+	local best, bestP = "Common", -1
+	for _, r in ipairs(CarConfig.RarityOrder) do
+		if (chances[r] or 0) &gt;= bestP - 1e-9 then
+			best, bestP = r, chances[r] or 0
+		end
+	end
+	return best, bestP
+end
+
+-- expected tier index of a ChancesForParts row (Validate, simulator)
+function CarConfig.ExpectedTier(chances)
+	local e = 0
+	for i, r in ipairs(CarConfig.RarityOrder) do
+		e = e + i * (chances[r] or 0) / 100
+	end
+	return e
 end
 
 function CarConfig.IndexStats(discovered)
@@ -420,13 +477,68 @@ function CarConfig.Validate()
 	if count ~= #list then
 		table.insert(errors, "car count mismatch " .. count)
 	end
-	for partId, row in pairs(CarConfig.DropChances) do
+	-- v28 average-rarity roll: tier requirements climb, every part maps to a tier, every odds row sums to 100,
+	-- and adding one part at least as rare as the throw's average never lowers the expected car tier
+	local need = 0
+	for _, r in ipairs(CarConfig.RarityOrder) do
+		local m = EconomyConfig.TierMinParts[r]
+		if type(m) ~= "number" or m &lt; need or m &lt; 1 then
+			table.insert(errors, "TierMinParts." .. r .. " must be a number &gt;= 1 and &gt;= the tier below")
+		else
+			need = m
+		end
+	end
+	local nz = EconomyConfig.RollNoise
+	if nz.down &lt; 0 or nz.up &lt; 0 or nz.down + nz.upMax &gt; 1 then
+		table.insert(errors, "RollNoise out of range")
+	end
+	for id in pairs(PartConfig.Parts) do
+		if not partTier(id) then
+			table.insert(errors, id .. ": part rarity has no tier")
+		end
+	end
+	local tierPart = PartConfig.PartForRarity
+	local function rowError(row, what)
 		local sum = 0
 		for _, r in ipairs(CarConfig.RarityOrder) do
 			sum = sum + (row[r] or 0)
 		end
-		if math.abs(sum - 100) &gt; 1e-9 then
-			table.insert(errors, partId .. ": drop chances sum to " .. sum)
+		if math.abs(sum - 100) &gt; 1e-6 then
+			table.insert(errors, what .. ": chances sum to " .. sum)
+			return true
+		end
+		return false
+	end
+	local bad = 0
+	for a = 1, #CarConfig.RarityOrder do
+		for b = 1, #CarConfig.RarityOrder do
+			for j = 0, 3 do
+				for k = 1, 14 do
+					local counts = { [tierPart[CarConfig.RarityOrder[a]]] = k }
+					if j &gt; 0 and b ~= a then
+						counts[tierPart[CarConfig.RarityOrder[b]]] = j
+					end
+					local _, avg = CarConfig.ThrowStats(counts)
+					for _, luck in ipairs({ 1, 3 }) do
+						local row = CarConfig.ChancesForParts(counts, luck, 0)
+						if bad &lt; 5 and rowError(row, string.format("%s x%d + %s x%d", tierPart[CarConfig.RarityOrder[a]], k, tierPart[CarConfig.RarityOrder[b]], j)) then
+							bad = bad + 1
+						end
+						local e = CarConfig.ExpectedTier(row)
+						for t = 1, #CarConfig.RarityOrder do
+							if t &gt;= avg - 1e-9 and bad &lt; 5 then
+								local more = table.clone(counts)
+								local id = tierPart[CarConfig.RarityOrder[t]]
+								more[id] = (more[id] or 0) + 1
+								if CarConfig.ExpectedTier(CarConfig.ChancesForParts(more, luck, 0)) &lt; e - 1e-9 then
+									bad = bad + 1
+									table.insert(errors, string.format("adding a %s part lowers the expected tier (a=%d k=%d b=%d j=%d)", id, a, k, b, j))
+								end
+							end
+						end
+					end
+				end
+			end
 		end
 	end
 	return errors
@@ -482,6 +594,10 @@ EconomyConfig.IndexTierBonus = 0.05
 EconomyConfig.IndexFullBonus = 0.10
 EconomyConfig.PityThreshold = 25 -- counted per throw (v27: one car per throw)
 EconomyConfig.MaxLuckShift = 0.15 -- all luck sources together
+-- v28 roll (CarConfig.RollParts): car rarity = the average rarity of the thrown parts, capped by how many parts went in
+EconomyConfig.TierMinParts = { Common = 1, Uncommon = 1, Rare = 3, Epic = 5, Legendary = 8, Mythic = 12 }
+-- +-1 tier noise after the average: down with `down`, up with min(upMax, up * luck) (luck = Shop.LuckMult, &gt;= 1)
+EconomyConfig.RollNoise = { down = 0.08, up = 0.65, upMax = 0.9 } -- v28 tuned (econ_sim): the owner draft was 0.08 / 0.08 / 0.25
 
 EconomyConfig.ThrowCooldown = 0.8
 EconomyConfig.MaxBatch = 500 -- parts per throw: THROW puts in every banked part (rarest first) up to this; one car comes out
@@ -962,7 +1078,7 @@ return Net
 local PartConfig = {}
 
 -- 16 parts (v27: +brake kit, radiator, nitro tank, V12 block and two Mythic parts), sorted by points.
--- points = how much a part adds to a throw (CarConfig.ChancesForPoints).
+-- v28: a throw's car rarity is the average `rarity` of its parts (CarConfig.RollParts); `points` is only a value rank now.
 PartConfig.Order = { "bolts", "plugs", "tire", "brake_kit", "filter", "engine", "gearbox", "radiator", "turbo", "nitro_tank",
 	"intercooler", "core", "v12_block", "chip", "quantum_core", "plasma_turbine" }
 
@@ -2020,7 +2136,7 @@ local Kinds = {
 }
 
 return Kinds
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX984D94621901469A92F2A97AA94D5F79"><Properties><string name="Name">DonateConfig</string><ProtectedString name="Source">-- Golden Magnate stall. Prices in Robux. Grants are performed on the server (DonateService).
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXA186380B60D5419893CCC70AE183259D"><Properties><string name="Name">DonateConfig</string><ProtectedString name="Source">-- Golden Magnate stall. Prices in Robux. Grants are performed on the server (DonateService).
 local DonateConfig = {}
 
 DonateConfig.Products = {
@@ -2070,7 +2186,7 @@ function DonateConfig.Available(it, productIds, isStudio, randomRestricted)
 end
 
 return DonateConfig
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0AA5F9C596064B87975097A15358AE71"><Properties><string name="Name">ExhaustFx</string><ProtectedString name="Source">-- Rarity-based exhaust for cars parked in a garage. Rarer = denser, brighter, flashier.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX6B8B4986F9E543F59D98216C584B30B6"><Properties><string name="Name">ExhaustFx</string><ProtectedString name="Source">-- Rarity-based exhaust for cars parked in a garage. Rarer = denser, brighter, flashier.
 -- Everything is created switched off and tagged: the client (Client/Perf.lua) only runs the ones near the camera.
 local CollectionService = game:GetService("CollectionService")
 local Kinds = require(script.Parent:WaitForChild("VehicleKinds"))
@@ -2178,7 +2294,7 @@ function ExhaustFx.Attach(model, def, rarityIndex)
 end
 
 return ExhaustFx
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXC1986E8366C848BE9FADE54F890A445C"><Properties><string name="Name">GarageKit</string><ProtectedString name="Source">-- Shared garage pieces: colour style, parking bay, upper floors. Used by BuildCityMap (ground floor)
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX3771D4376D744AEBAFBB879F7BC915A0"><Properties><string name="Name">GarageKit</string><ProtectedString name="Source">-- Shared garage pieces: colour style, parking bay, upper floors. Used by BuildCityMap (ground floor)
 -- and BaseService (floors 2-4 are built per owner). No two visible faces share a plane.
 local BaseLayout = require(script.Parent:WaitForChild("BaseLayout"))
 local MapConfig = require(script.Parent:WaitForChild("MapConfig"))
@@ -2449,7 +2565,7 @@ function GarageKit.ApplyStyle(root, style)
 end
 
 return GarageKit
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX05F780A58F3E45D9BD53F4A2E0CDFD35"><Properties><string name="Name">GearConfig</string><ProtectedString name="Source">-- Gears (v24; v25: cheaper, x2/x3 income, all money x10): timed boosts bought for money at Big Tony. A gear is applied to one car (car.gear = { id, exp }):
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX5D4EC5AB45F04AC48A987646DEC5F6F6"><Properties><string name="Name">GearConfig</string><ProtectedString name="Source">-- Gears (v24; v25: cheaper, x2/x3 income, all money x10): timed boosts bought for money at Big Tony. A gear is applied to one car (car.gear = { id, exp }):
 -- income gears boost that car, speed/luck gears boost the player while the geared car is parked (best one counts).
 -- Tony's stock changes every Window seconds; every player has their own stock, seeded by userId + window + gear.
 local GearConfig = {}
@@ -2564,7 +2680,15 @@ function GearConfig.CarMult(car, now)
 end
 
 return GearConfig
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXDB1CFD742B1343E297E98AE1F568B8A3"><Properties><string name="Name">IconIds</string><ProtectedString name="Source">-- HUD icons rendered in Blender (blender/make_icons.py), uploaded as Decals (tools/roblox_open_cloud.py icons).
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXF1D1B3A705C94CE6B3CA0CD28110A13B"><Properties><string name="Name">HeadlightData</string><ProtectedString name="Source">-- Hand-placed headlight positions for the car reveal (UI.ShowReveal -&gt; RevealFx.FindHeadlights).
+-- car id -&gt; { R = right lamp, L = left lamp }, each a Vector3 of FRACTIONS of the car's body box
+-- (the box without wheels / mirrors / spoilers), so it survives ScaleTo and a 180 degree nose fix:
+--   X = forward (0.5 = the nose face), Y = up (0 = middle, -0.5 = bottom), Z = the car's right (+) / left (-)
+-- Read from front-view renders (tools/headlight_audit.luau --dump + tools/headlight_views.py). An entry wins over
+-- the automatic finder; cars without one use the finder (and its guesses are listed by the audit).
+return {
+}
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXE1EABC12E3C4409D906F10200B2D0EC5"><Properties><string name="Name">IconIds</string><ProtectedString name="Source">-- HUD icons rendered in Blender (blender/make_icons.py), uploaded as Decals (tools/roblox_open_cloud.py icons).
 return {
 	backpack = 116978042268087,
 	bolts = 99278537617756,
@@ -2595,6 +2719,7 @@ return {
 	donate_vip = 131159454835270,
 	engine = 91921068660256,
 	filter = 132484300394397,
+	fx_smoke = 114836702853696,
 	garage = 104842001829645,
 	gear_cashturbo = 120366872648771,
 	gear_clover = 93875721333129,
@@ -2661,7 +2786,7 @@ return {
 	ui_wand = 75596770785180,
 	v12_block = 73805439979230,
 }
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX863CBA741FA441119CB5FC6DB057F7B2"><Properties><string name="Name">Icons</string><ProtectedString name="Source">-- HUD icons rendered from the Blender models (assets/icons), uploaded as Decals; shown through rbxthumb.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXA1EA9CB7C2344C6E8FBCF3D8DF563DD0"><Properties><string name="Name">Icons</string><ProtectedString name="Source">-- HUD icons rendered from the Blender models (assets/icons), uploaded as Decals; shown through rbxthumb.
 local ok, ids = pcall(require, script.Parent:WaitForChild("IconIds"))
 ids = ok and ids or {}
 
@@ -2676,7 +2801,7 @@ function Icons.Get(name)
 end
 
 return Icons
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXEC1F1CB1BB11452997334836E2229980"><Properties><string name="Name">ModelIds</string><ProtectedString name="Source">-- Blender models uploaded as Roblox Model assets (tools/roblox_open_cloud.py models). ModelService loads them.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX96119AC9A9E041E0A93E0C3C240F4E81"><Properties><string name="Name">ModelIds</string><ProtectedString name="Source">-- Blender models uploaded as Roblox Model assets (tools/roblox_open_cloud.py models). ModelService loads them.
 return {
 	A_Bleachers = 135440315177123,
 	A_CarPile = 128932209527864,
@@ -2749,7 +2874,7 @@ return {
 	Tree = 91149725586423,
 	TrophyFountain = 100227510823439,
 }
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX86E2755E10F645CF8B178D060D1EA7B5"><Properties><string name="Name">ModelLooks</string><ProtectedString name="Source">-- Material + colour for Blender meshes, by mesh name (the look name). Shared by ModelService and CarModelTool.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX3639A78E454E476AB83237AB01DFBF23"><Properties><string name="Name">ModelLooks</string><ProtectedString name="Source">-- Material + colour for Blender meshes, by mesh name (the look name). Shared by ModelService and CarModelTool.
 local C = Color3.fromRGB
 local M = Enum.Material
 return {
@@ -2778,7 +2903,7 @@ return {
 	-- v27 Mythic parts (blender/make_parts.py): quantum core crystal, plasma turbine rings
 	Violet = { M.Neon, C(180, 80, 255), 0, 0, false }, Plasma = { M.Neon, C(80, 210, 255), 0, 0, false },
 }
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX53B6B31DAAA440098AD4009575B12BC8"><Properties><string name="Name">ModelSizes</string><ProtectedString name="Source">-- generated by blender/make_spawn.py + make_city.py: longest side (studs), bounding-box centre relative to the
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX34351CED08AE49798DDF8E9507B6E892"><Properties><string name="Name">ModelSizes</string><ProtectedString name="Source">-- generated by blender/make_spawn.py + make_city.py: longest side (studs), bounding-box centre relative to the
 -- model origin in Roblox axes (x, up, z), footprint w/d. ModelService puts the pivot back on the Blender origin.
 return {
 	A_Bleachers = { size = 24.01, c = { -0.02, 3.51, 0.03 } },
@@ -2850,7 +2975,7 @@ return {
 	Tree = { size = 10.50, c = { 0.05, 5.25, 0.15 }, w = 7.66, d = 6.70 },
 	TrophyFountain = { size = 18.10, c = { 0.00, 5.25, -0.00 } },
 }
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX3626166E637841349388518181300244"><Properties><string name="Name">Owner</string><ProtectedString name="Source">-- Who counts as the experience owner (owner-only tools: PhotoMode, the OWNER section of Settings).
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX776CEA67BDA04948B25384A11616E222"><Properties><string name="Name">Owner</string><ProtectedString name="Source">-- Who counts as the experience owner (owner-only tools: PhotoMode, the OWNER section of Settings).
 -- The client uses this only to show / hide owner buttons; the server checks it again on every owner remote.
 local Owner = {}
 
@@ -2878,7 +3003,7 @@ function Owner.Is(player)
 end
 
 return Owner
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX964BC6E4C399468C81CE60791462D434"><Properties><string name="Name">ProductIds</string><ProtectedString name="Source">-- Filled by tools/roblox_open_cloud.py (Open Cloud). 0 = not created yet: in Studio the purchase is simulated.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXBB8A486B1E644DD6A88CC127AC478FD5"><Properties><string name="Name">ProductIds</string><ProtectedString name="Source">-- Filled by tools/roblox_open_cloud.py (Open Cloud). 0 = not created yet: in Studio the purchase is simulated.
 return {
 	products = {
 		cash_s = 3731003169, cash_m = 3731003170, cash_l = 3731003172, cash_xl = 3731003176,
@@ -2890,7 +3015,7 @@ return {
 		vip = 2089064614, big_backpack = 2089850642, auto_collect = 2088122659, golden_car = 2088584671, double_contracts = 2089856627, fast_trap = 2089196630, golden_garage = 2089238683,
 	},
 }
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXA8258AC44291420EA71F4EE0D1F02FAC"><Properties><string name="Name">RewardConfig</string><ProtectedString name="Source">-- Daily login streak (7 days, missing a day resets) and playtime chests per session.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX2E98004B49BE40BCA9DD221ED7A3280B"><Properties><string name="Name">RewardConfig</string><ProtectedString name="Source">-- Daily login streak (7 days, missing a day resets) and playtime chests per session.
 local R = {}
 
 -- money = max(min, income * seconds); parts added on top (v25: minimums x10)
@@ -2929,7 +3054,7 @@ function R.NextDay(daily, today)
 end
 
 return R
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX833AF94ECB564158B56BC30CAED12835"><Properties><string name="Name">ShopConfig</string><ProtectedString name="Source">-- Pit Stop upgrades (in-game money; v25: all prices x10). Effects are read on the server through ShopService.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX4771B1DEEA7C4F38B8AF05C30C23E827"><Properties><string name="Name">ShopConfig</string><ProtectedString name="Source">-- Pit Stop upgrades (in-game money; v25: all prices x10). Effects are read on the server through ShopService.
 local ShopConfig = {}
 
 local function curve(base, growth, max)
@@ -2963,7 +3088,7 @@ function ShopConfig.NextCost(id, level)
 end
 
 return ShopConfig
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX6AFD8CDF3CD345D1891411D41334D6D6"><Properties><string name="Name">SkinConfig</string><ProtectedString name="Source">-- Garage skins: one active at a time, each recolours the whole garage and adds an income bonus.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX929E809E95AB4E23BA4DBB64F384E0BE"><Properties><string name="Name">SkinConfig</string><ProtectedString name="Source">-- Garage skins: one active at a time, each recolours the whole garage and adds an income bonus.
 local C = Color3.fromRGB
 local SkinConfig = {}
 
@@ -3025,13 +3150,13 @@ function SkinConfig.RebirthNeeds(n)
 end
 
 return SkinConfig
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXF251598ECD1249ADB3D3E56CFA55B0FA"><Properties><string name="Name">SoundIds</string><ProtectedString name="Source">-- Sound asset ids (ElevenLabs SFX uploaded by tools/roblox_open_cloud.py). 0 = not uploaded: built-in fallback is used.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXCFA69DD11C064B0896802DA7C8F9105C"><Properties><string name="Name">SoundIds</string><ProtectedString name="Source">-- Sound asset ids (ElevenLabs SFX uploaded by tools/roblox_open_cloud.py). 0 = not uploaded: built-in fallback is used.
 return {
 	click = 129701225439846, open = 137919267005389, err = 93818499880209, ping = 88613645625966, throw = 119327249998497, clank = 81236574431044, charge = 119801036998398, reveal = 104359112527062, revealBig = 89971480285601, land = 105360367997502, drive = 135356508628598,
 	pickup = 115648143432870, pickupBig = 88679381563835, bank = 106536817236294, bankCombo = 118911778326066, combo = 117977986909264, cash = 94389113268355, siren = 91817872654141, crash = 95389621886750, wrecked = 139719815735975, airbag = 86864075035630,
 	whoosh = 106593268383104, fanfare = 132390340647866, ambience = 0, step = 107581095754096, music = 93319827841893,
 }
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX603C535F62384D0189A5A875F2063C08"><Properties><string name="Name">SpecialVehicles</string><ProtectedString name="Source">-- Hand-built shapes that are not cars: freight train, taxiing airliner, monster trucks (bosses).
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX3CD57C7EA1724232AE86FB4CE76352D9"><Properties><string name="Name">SpecialVehicles</string><ProtectedString name="Source">-- Hand-built shapes that are not cars: freight train, taxiing airliner, monster trucks (bosses).
 -- Same contract as VehicleFactory: Model with an anchored, invisible PrimaryPart "Root" at ground level,
 -- everything else welded to it, length along local +X.
 local SV = {}
@@ -3237,7 +3362,7 @@ function SV.Build(kindName, color)
 end
 
 return SV
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXB174390B4AB14EA2B18873133D66385B"><Properties><string name="Name">StartupManifest</string><ProtectedString name="Source">-- Scripts use the same counts on the server and client. Garage cars, upper floors
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXCA952F3BC68C49DFA599DF083D4CC8FA"><Properties><string name="Name">StartupManifest</string><ProtectedString name="Source">-- Scripts use the same counts on the server and client. Garage cars, upper floors
 -- and their attached effects can change while the static map is replicating.
 local Manifest = {}
 Manifest.Attribute = "StartupManifest"
@@ -3265,7 +3390,7 @@ function Manifest.CountModels(folder)
 end
 
 return Manifest
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX2384A72045D14DBB8D3105983025FBFF"><Properties><string name="Name">TrapConfig</string><ProtectedString name="Source">-- Throw platform (trap) upgrades: every level looks cooler and adds luck.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX61E53ACD0E7A4B108F9A4B9D78A6A320"><Properties><string name="Name">TrapConfig</string><ProtectedString name="Source">-- Throw platform (trap) upgrades: every level looks cooler and adds luck.
 --   TrapConfig.MaxLevel           -&gt; 10
 --   TrapConfig.Costs[level]       -&gt; price to go from level-1 to level (index 2..MaxLevel)
 --   TrapConfig.LuckMult(level)    -&gt; x(1 + 0.06 * (level - 1)): Lv1 x1.00 ... Lv10 x1.54
@@ -3319,7 +3444,7 @@ function TrapConfig.NextCost(level)
 end
 
 return TrapConfig
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX191A5F695E484FCA986B16A56C43A0CE"><Properties><string name="Name">WheelKit</string><ProtectedString name="Source">-- Wheel detection / repair shared by CarStoreTool (install time) and VehicleFactory (every spawn).
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXF5F267555E254A10831AFD35CBF0F35B"><Properties><string name="Name">WheelKit</string><ProtectedString name="Source">-- Wheel detection / repair shared by CarStoreTool (install time) and VehicleFactory (every spawn).
 -- Store cars often lose their wheels (transparent collider parts, chassis scripts); this puts real-looking
 -- wheels back wherever a wheel should be and nothing visible is there.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -4453,16 +4578,19 @@ function Capture.Init(hub)
 	S = hub
 end
 
-function Capture.Roll(points, r1, r2, pity, luck)
-	return CarConfig.RollPoints(points, pity or 0, r1, r2, luck)
+-- v28: counts = { partId = n }; rarity = average part rarity, capped by the part count (CarConfig.RollParts)
+function Capture.Roll(counts, r1, r2, pity, luck, r3)
+	return CarConfig.RollParts(counts, pity or 0, r1, r2, luck, r3)
 end
 
--- one car from a throw worth `points`, with pity + luck; records discovery. Returns rarity, def, isNew, bonus, pityUsed
-local function rollOne(s, points)
+-- one car from a throw of `counts` parts, with pity + luck; records discovery. Returns rarity, def, isNew, bonus, pityUsed
+-- (pityUsed = the pity floor lifted this car)
+local function rollOne(s, counts)
 	local d = s.data
-	local pityUsed = d.pity &gt;= EconomyConfig.PityThreshold - 1
-	-- luck multiplies the Rare/Epic/Legendary odds (perks, tokens, Lucky Hour, platform, gears; capped x3)
-	local rarity, def = Capture.Roll(points, rng:NextNumber(), rng:NextNumber(), d.pity, S.Shop.LuckMult(s))
+	-- luck widens the +1 tier step (perks, tokens, Lucky Hour, platform, gears; capped x3)
+	local rarity, def, pityUsed =
+		Capture.Roll(counts, rng:NextNumber(), rng:NextNumber(), d.pity, S.Shop.LuckMult(s), rng:NextNumber())
+	-- pity resets only when an Epic+ actually drops: a throw too small for Epic keeps it for the next one
 	if CarConfig.IsHighTier(rarity) then
 		d.pity = 0
 	else
@@ -4517,9 +4645,9 @@ local function bestCopy(d, typeId)
 	return best
 end
 
--- v27 one-button throw: every banked part goes in (rarest first, up to MaxBatch), their rarity points add up and ONE
--- car comes out. A duplicate merges into the best copy (+1 level up to MergeMaxLevel), else it is stored; a full
--- storage sells it. Always answered with ThrowResult (the void cinematic + reveal card)
+-- v27 one-button throw: every banked part goes in (rarest first, up to MaxBatch) and ONE car comes out; v28: its rarity
+-- is the average rarity of those parts (expensive cars need enough parts, EconomyConfig.TierMinParts).
+-- A duplicate merges into the best copy (+1 level up to MergeMaxLevel), else it is stored; a full storage sells it. Always answered with ThrowResult (the void cinematic + reveal card)
 function Capture.Throw(player)
 	if not S.Data.RateLimit(player, "throw", EconomyConfig.ThrowCooldown) then
 		S.Data.Notify(player, "trapBusy", nil, "warn") -- the client holds a black screen until it hears back
@@ -4530,14 +4658,13 @@ function Capture.Throw(player)
 		return
 	end
 	local d = s.data
-	local plan, total, points, bestPart = {}, 0, 0, nil
+	local plan, total, bestPart = {}, 0, nil
 	for i = #PartConfig.Order, 1, -1 do
 		local id = PartConfig.Order[i]
 		local n = math.min(d.parts[id] or 0, EconomyConfig.MaxBatch - total)
 		if n &gt; 0 then
 			plan[id] = n
 			total = total + n
-			points = points + n * PartConfig.Parts[id].points
 			bestPart = bestPart or id
 		end
 	end
@@ -4549,7 +4676,7 @@ function Capture.Throw(player)
 	for id, n in pairs(plan) do
 		S.Inventory.SpendBanked(player, id, n)
 	end
-	local rarity, def, isNew, bonus, pityUsed = rollOne(s, points)
+	local rarity, def, isNew, bonus, pityUsed = rollOne(s, plan)
 	local r = { partId = bestPart, typeId = def.id, rarity = rarity, isNew = isNew, bonus = bonus }
 	local copy = not isNew and bestCopy(d, def.id)
 	local showcaseCar
@@ -4586,7 +4713,7 @@ function Capture.Throw(player)
 	S.Base.RefreshAll(player)
 	Net.Get("ThrowResult"):FireClient(player, {
 		partId = r.partId, typeId = r.typeId, uid = r.uid, rarity = r.rarity, slot = r.slot, isNew = r.isNew, bonus = r.bonus,
-		merged = r.merged, sold = r.sold, pityUsed = pityUsed, points = points, parts = total, plan = plan, -- plan: the void throw shows these parts
+		merged = r.merged, sold = r.sold, pityUsed = pityUsed, parts = total, plan = plan, -- plan: the void throw shows these parts
 		showcaseUid = showcaseCar and showcaseCar.uid, showcaseSlot = showcaseCar and showcaseCar.parkedSlot,
 		showcaseIncome = showcaseCar and CarConfig.CarIncome(showcaseCar),
 		animTime = animTime, speed = EconomyConfig.ThrowAnimTime / animTime,
@@ -6457,7 +6584,7 @@ function Zone.Start()
 end
 
 return Zone
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX058F66C66ADE47CDA9FFF8879777112C"><Properties><string name="Name">BossService</string><ProtectedString name="Source">-- Arena bosses: a monster truck per arena hunts the nearest player. Touch = WRECKED.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX89F979281B554F8894BD7ADA7374F085"><Properties><string name="Name">BossService</string><ProtectedString name="Source">-- Arena bosses: a monster truck per arena hunts the nearest player. Touch = WRECKED.
 -- Players scare it by throwing their cheapest part: 1st hit stuns it, 2nd hit makes it flee for a while.
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -6717,7 +6844,7 @@ function Boss.Start()
 end
 
 return Boss
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX5C4E2E053EDB4E43B005285054F0BB9C"><Properties><string name="Name">CheckpointService</string><ProtectedString name="Source">-- District checkpoints: at the far end of every district a player carrying loot chooses
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXFD679A68D2C14743B5E90BEC1AC976B5"><Properties><string name="Name">CheckpointService</string><ProtectedString name="Source">-- District checkpoints: at the far end of every district a player carrying loot chooses
 --   SAVE &amp; GO HOME  -&gt; loot is banked right here and the player is teleported to the garage
 --   RISK IT         -&gt; teleported to the start of the next district (must be unlocked); loot stays at risk,
 --                      the run's risk multiplier grows by +0.5 (applied when the loot is finally banked).
@@ -6833,7 +6960,7 @@ function CP.Start()
 end
 
 return CP
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX2ED087D9311C4032989C3388C72DF9FB"><Properties><string name="Name">ContractService</string><ProtectedString name="Source">-- Jobs: five active jobs per player. Finished jobs wait as "ready" until claimed in the safe zone
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX05A7A1FA21D341BCACB0FA19AC4F52EC"><Properties><string name="Name">ContractService</string><ProtectedString name="Source">-- Jobs: five active jobs per player. Finished jobs wait as "ready" until claimed in the safe zone
 -- (v25: from the HUD JOBS panel only; the plaza Job Board and Dispatcher Dee are gone).
 local Players = game:GetService("Players")
 local HttpService = game:GetService("HttpService")
@@ -7134,7 +7261,7 @@ function Contracts.Start()
 end
 
 return Contracts
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX546A737043BC48AE94A40B290BD03F1B"><Properties><string name="Name">DonateService</string><ProtectedString name="Source">-- Golden Magnate stall: developer products + game passes, with idempotent receipt processing.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXEBBAC95DE368479DADBD24913F4261B1"><Properties><string name="Name">DonateService</string><ProtectedString name="Source">-- Golden Magnate stall: developer products + game passes, with idempotent receipt processing.
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
@@ -7457,7 +7584,7 @@ function Donate.Start()
 end
 
 return Donate
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX7FB020FFF74240F7A2EBB0D57E64F241"><Properties><string name="Name">GearService</string><ProtectedString name="Source">-- Gears (v24): timed boosts bought for money at Big Tony (stock per player, new every GearConfig.Window seconds)
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXCD8EB7561F3C441FB95B6442A0B5DEB6"><Properties><string name="Name">GearService</string><ProtectedString name="Source">-- Gears (v24): timed boosts bought for money at Big Tony (stock per player, new every GearConfig.Window seconds)
 -- and applied to one owned car. Income gears boost that car (CarConfig.CarIncome); speed / luck gears boost the
 -- player while the geared car is parked (the best one counts, they do not stack).
 local Players = game:GetService("Players")
@@ -7680,7 +7807,7 @@ function Gears.Start()
 end
 
 return Gears
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX1DC528F27D9B4E6BBF41933E03D84B77"><Properties><string name="Name">HotDropService</string><ProtectedString name="Source">-- Hot Drop: every ~80 s a rare crate parachutes onto a dangerous spot. First player to grab it wins.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXD495868B64744B308D77EBD3566D0AC2"><Properties><string name="Name">HotDropService</string><ProtectedString name="Source">-- Hot Drop: every ~80 s a rare crate parachutes onto a dangerous spot. First player to grab it wins.
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
@@ -7890,7 +8017,7 @@ function HotDrop.Start()
 end
 
 return HotDrop
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX32E4C8B2044B4FA1BDFA6BF4CBB91371"><Properties><string name="Name">LeaderboardService</string><ProtectedString name="Source">-- Plaza leaderboard: big screen with tabs (Income / Collection / Rebirths) that cycle every 8 s,
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX87D099F4D5834F34B21A8C6FE99D91D0"><Properties><string name="Name">LeaderboardService</string><ProtectedString name="Source">-- Plaza leaderboard: big screen with tabs (Income / Collection / Rebirths) that cycle every 8 s,
 -- rank badges, avatar headshots, and the top 3 players standing as statues on the podium.
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -8222,7 +8349,7 @@ function LB.Start()
 end
 
 return LB
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXB517A473FBB64A3BBBD71AE5A20A7A2E"><Properties><string name="Name">MechanicService</string><ProtectedString name="Source">-- Big Tony's Gears: the rich mechanic in his own garage on the plaza. He sells timed gears (GearService buys them;
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXD744C667FBA64AD1A3794314A003AAC4"><Properties><string name="Name">MechanicService</string><ProtectedString name="Source">-- Big Tony's Gears: the rich mechanic in his own garage on the plaza. He sells timed gears (GearService buys them;
 -- this module only places Tony + his prompt). Jobs are claimed in the safe zone (JOBS panel), see ContractService.
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -8357,7 +8484,7 @@ function Mechanic.Start()
 end
 
 return Mechanic
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXEFBD443225AF4A72B16B3187ECF9EFAE"><Properties><string name="Name">ModelService</string><ProtectedString name="Source">-- Loads the Blender models that tools/roblox_open_cloud.py uploaded (ids in Shared/ModelIds.lua), styles their meshes
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX174A4EE9876C4973AD66B10AB000B3F7"><Properties><string name="Name">ModelService</string><ProtectedString name="Source">-- Loads the Blender models that tools/roblox_open_cloud.py uploaded (ids in Shared/ModelIds.lua), styles their meshes
 -- by look name and installs them where the game looks for them:
 --   spawn models + street props -&gt; ServerStorage.BuilderAssets.Props   (map builder, Prefabs.FromTemplate)
 --   pickup / tuning parts       -&gt; ReplicatedStorage.PartModels        (PartVisual, WheelKit)
@@ -8517,7 +8644,7 @@ function ModelService.LoadAll()
 end
 
 return ModelService
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXA95E99565BC34FF5A6F077951E13BA09"><Properties><string name="Name">OwnerService</string><ProtectedString name="Source">-- Owner-only test toggles (Settings &gt; OWNER). Every request is re-checked here: owner only (Shared/Owner), known
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX70AE120008D8401AAB3E91CEFEC1AC20"><Properties><string name="Name">OwnerService</string><ProtectedString name="Source">-- Owner-only test toggles (Settings &gt; OWNER). Every request is re-checked here: owner only (Shared/Owner), known
 -- flag, boolean value, rate limited, session ready. Flags live on the session (s.owner), never in the profile.
 --   god     GOD MODE: traffic / bosses / rivers never wreck you (TrafficService checks s.owner.god). Progress saves.
 --   money   INFINITE MONEY: sandbox, money kept at EconomyConfig.MaxMoney
@@ -8694,7 +8821,7 @@ function OwnerService.Start()
 end
 
 return OwnerService
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXF3D393ABD55A43038B57F298F6E4C609"><Properties><string name="Name">RebirthService</string><ProtectedString name="Source">-- Rebirth (classic reset for a permanent income bonus + tokens) and garage skins.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX39BBFE0D99334E54B83CBF718684B340"><Properties><string name="Name">RebirthService</string><ProtectedString name="Source">-- Rebirth (classic reset for a permanent income bonus + tokens) and garage skins.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CarConfig = require(Shared:WaitForChild("CarConfig"))
@@ -8849,7 +8976,7 @@ function Rebirth.TokenPerk(player, id)
 end
 
 return Rebirth
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX30FA0ADC401E480BB9817A22C366C3CA"><Properties><string name="Name">RewardsService</string><ProtectedString name="Source">-- Daily streak + playtime chests. Everything is decided on the server.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXEE72F4CB39F44406A2C3070539062047"><Properties><string name="Name">RewardsService</string><ProtectedString name="Source">-- Daily streak + playtime chests. Everything is decided on the server.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local R = require(Shared:WaitForChild("RewardConfig"))
@@ -8916,7 +9043,7 @@ function Rewards.ClaimChest(player, i)
 end
 
 return Rewards
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX4EF34075660744B3832336E5828568F4"><Properties><string name="Name">ShopService</string><ProtectedString name="Source">-- Pit Stop: perks bought with in-game money + the mechanic NPC. All perk effects are read through this module.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX145B8F253668413C83B475D62B68659E"><Properties><string name="Name">ShopService</string><ProtectedString name="Source">-- Pit Stop: perks bought with in-game money + the mechanic NPC. All perk effects are read through this module.
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -8994,7 +9121,7 @@ function Shop.LuckShift(s)
 end
 
 Shop.MaxLuck = 3
--- luck multiplier on the Rare/Epic/Legendary odds (CarConfig.ApplyLuck):
+-- luck multiplier (CarConfig.RollParts: the +1 tier step is RollNoise.up x luck):
 -- old sources (x(1 + 2 * shift)) x platform level (TrapService) x the best luck gear on a parked car; capped at x3
 function Shop.LuckMult(s)
 	local m = 1 + 2 * luckShiftRaw(s)
@@ -9224,7 +9351,7 @@ function Shop.Start()
 end
 
 return Shop
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXBFFFDCE393924C2885CED334FC5E86C5"><Properties><string name="Name">TradeService</string><ProtectedString name="Source">-- Player trading: request -&gt; accept -&gt; both sides offer cars / money / parts -&gt; both READY -&gt; 3 s countdown -&gt;
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX19190247247F4D46A0D303BECA798134"><Properties><string name="Name">TradeService</string><ProtectedString name="Source">-- Player trading: request -&gt; accept -&gt; both sides offer cars / money / parts -&gt; both READY -&gt; 3 s countdown -&gt;
 -- the server re-checks everything and swaps atomically. Any change resets READY.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -9527,7 +9654,7 @@ end
 Trade._active = active
 Trade._execute = execute
 return Trade
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX961B026BF58D4860A2ADA275ED4BF391"><Properties><string name="Name">TrapService</string><ProtectedString name="Source">-- Throw platform upgrades (v24): Lv1..10, each level adds luck (TrapConfig.LuckMult) and a new look
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX32F0EE3841E04A28BFFD07975E07DA7A"><Properties><string name="Name">TrapService</string><ProtectedString name="Source">-- Throw platform upgrades (v24): Lv1..10, each level adds luck (TrapConfig.LuckMult) and a new look
 -- (BaseService.applyTrapLevel). Bought at your own trap (throw menu or the "Upgrade Platform" prompt).
 --   Trap.Upgrade(player)  -&gt; remote "UpgradeTrap"
 --   Trap.Level(s)         -&gt; 1..10
@@ -9605,7 +9732,7 @@ function Trap.Upgrade(player)
 end
 
 return Trap
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX359ACA1216D2465C8BD840CEDFF87EEC"><Properties><string name="Name">WarpService</string><ProtectedString name="Source">-- Teleport buttons: home garage or any unlocked district. Server-validated.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXF7BB3D8546A7491890407E2181239B3B"><Properties><string name="Name">WarpService</string><ProtectedString name="Source">-- Teleport buttons: home garage or any unlocked district. Server-validated.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local MapConfig = require(Shared:WaitForChild("MapConfig"))
@@ -12370,7 +12497,7 @@ function Prefabs.Building(kind, parent, cf, w, d, h, pal, rng)
 end
 
 return Prefabs
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXD5195F2F31054321A3BDD914007FD228"><Properties><string name="Name">CarStoreTool</string><ProtectedString name="Source">-- Installs real car models from the Roblox Creator Store (free models) into ReplicatedStorage.CarModels.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXFD253F9641AB48B781D486F6A61841C1"><Properties><string name="Name">CarStoreTool</string><ProtectedString name="Source">-- Installs real car models from the Roblox Creator Store (free models) into ReplicatedStorage.CarModels.
 -- Run in Studio (edit mode), View &gt; Command Bar:
 --   require(game.ServerStorage.Tools.CarStoreTool).InstallAll()
 --   require(game.ServerStorage.Tools.CarStoreTool).Install("bmv_m3", 2629351758)   -- any other asset id
@@ -12918,24 +13045,304 @@ local function flat(v)
 	return f.Magnitude &gt; 0.01 and f.Unit or Vector3.new(0, 0, -1)
 end
 
--- rotate so the nose points to -Z (VehicleFactory then maps the long axis to +X)
+-- rotate so the nose points to -Z (VehicleFactory then maps the long axis to +X).
+-- Returns the new size and the rigid move that was applied (old world -&gt; new world).
 local function normalize(car, forward)
 	car.PrimaryPart = nil
 	local bb = car:GetBoundingBox()
-	car.WorldPivot = CFrame.lookAt(bb.Position, bb.Position + forward)
-	car:PivotTo(CFrame.new(0, 20, 0))
+	local from = CFrame.lookAt(bb.Position, bb.Position + forward)
+	car.WorldPivot = from
+	local to = CFrame.new(0, 20, 0)
+	car:PivotTo(to)
 	local _, size = car:GetBoundingBox()
-	return size
+	return size, to * from:Inverse()
 end
 
--- Verified against front and rear meshes of these specific Store assets. Other
--- candidates for the same car can have a different orientation.
+---------------------------------------------------------------- front / back vote (v29)
+-- A VehicleSeat says where the driver looks, but seatless assets (and a few with a seat put in backwards) need the
+-- model itself to say where its nose is. Evidence is collected on the RAW asset (before sanitize removes hidden lamp
+-- parts and lights) as pairs of world points: "a is further forward than b". FrontScore then projects every pair on a
+-- candidate forward axis. Per cue the votes (+1 / -1) are averaged and weighted, so 40 parts called "Headlight" count
+-- as much as one. Score &gt; 0: the axis is the front; |score| &gt;= Tool.StrongVote: a strong signal.
+-- Shared with tools/orient_audit.luau (the offline check of every store car).
+Tool.StrongVote = 3
+local CUE_WEIGHT = { wheels = 2, name = 1.5, redlamp = 1.5, whitelamp = 1, steer = 1, submesh = 1 }
+local FRONT_WORDS = { "front", "headl", "headlamp", "grille", "grill", "bonnet", "hood", "windshield", "windscreen",
+	"frontbumper", "fbumper", "splitter" }
+local REAR_WORDS = { "tail", "brakel", "brakelight", "rear", "reverse", "exhaust", "trunk", "boot", "diffuser",
+	"spoiler", "wing", "rearbumper", "rbumper", "muffler", "backlight", "backbumper", "backglass", "backwindow" }
+-- these words contain a front / rear word but say nothing about the end of the car
+local NAME_SKIP = { "mirror", "rearview", "headrest", "header", "headliner", "seat", "door", "swing", "booth",
+	"steer", "dash", "detail", "cocktail" }
+local WHEEL_FRONT = { fl = true, fr = true, lf = true, rf = true, frontleft = true, frontright = true,
+	leftfront = true, rightfront = true, front = true, f = true }
+local WHEEL_REAR = { rl = true, rr = true, lr = true, rearleft = true, rearright = true, leftrear = true,
+	rightrear = true, rear = true, bl = true, br = true, backleft = true, backright = true, back = true }
+
+local function squash(n)
+	return (string.gsub(string.lower(n), "[%s_%-%.%(%)%d]", ""))
+end
+
+local function hasWord(n, list)
+	for _, w in ipairs(list) do
+		if string.find(n, w, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+-- +1 front word, -1 rear word, 0 none / both / a word that only looks like one. "front" / "rear" themselves win
+-- over the implicit words ("FrontSpoiler" is at the front).
+local function nameSide(raw)
+	local n = squash(raw)
+	if n == "" or hasWord(n, NAME_SKIP) then
+		return 0
+	end
+	local f, r = hasWord(n, FRONT_WORDS), hasWord(n, REAR_WORDS)
+	if f and r then
+		local ef, er = string.find(n, "front", 1, true) ~= nil, string.find(n, "rear", 1, true) ~= nil
+		if ef ~= er then
+			return ef and 1 or -1
+		end
+		return 0
+	end
+	return f and 1 or r and -1 or 0
+end
+Tool.NameSide = nameSide
+
+-- A-Chassis hubs (Wheels/FL), "WheelFR", "RL_Tire": +1 front wheel, -1 rear wheel
+local function wheelSide(raw)
+	local n = squash(raw)
+	local isWheel = string.find(n, "wheel", 1, true) or string.find(n, "tire", 1, true) or string.find(n, "tyre", 1, true)
+	n = string.gsub(n, "wheels?", "")
+	n = string.gsub(n, "tyres?", "")
+	n = string.gsub(n, "tires?", "")
+	if n == "f" or n == "front" or n == "rear" or n == "back" then
+		if not isWheel then
+			return 0 -- a bare "F" / "Front" part is not a wheel
+		end
+	end
+	return WHEEL_FRONT[n] and 1 or WHEEL_REAR[n] and -1 or 0
+end
+
+local function isRed(c)
+	return c.R &gt;= 0.45 and c.G &lt;= 0.45 * c.R and c.B &lt;= 0.45 * c.R
+end
+local function isPale(c)
+	return math.min(c.R, c.G, c.B) &gt;= 0.7
+end
+
+local function visibleBox(car)
+	local mn, mx = nil, nil
+	for _, d in ipairs(car:GetDescendants()) do
+		if d:IsA("BasePart") and d.Transparency &lt; 0.99 then
+			local a, b = worldBox(d)
+			mn = mn and Vector3.new(math.min(mn.X, a.X), math.min(mn.Y, a.Y), math.min(mn.Z, a.Z)) or a
+			mx = mx and Vector3.new(math.max(mx.X, b.X), math.max(mx.Y, b.Y), math.max(mx.Z, b.Z)) or b
+		end
+	end
+	return mn, mx
+end
+
+-- the axis a seatless car gets as its first guess: its long horizontal side (-Z, or +X when X is longer; the same
+-- frame the pre-v29 installer used, so FRONT_YAW entries keep their meaning)
+function Tool.FrontAxis(car, seat)
+	if seat then
+		return flat(seat.CFrame.LookVector)
+	end
+	local mn, mx = visibleBox(car)
+	if mn and (mx.X - mn.X) &gt; (mx.Z - mn.Z) then
+		return Vector3.new(1, 0, 0)
+	end
+	return Vector3.new(0, 0, -1)
+end
+
+function Tool.FrontEvidence(car)
+	local mn, mx = visibleBox(car)
+	if not mn then
+		return { items = {}, center = Vector3.new(), half = 1, length = 2 }
+	end
+	local center = (mn + mx) / 2
+	local length = math.max(mx.X - mn.X, mx.Z - mn.Z, 1)
+	local all = {}
+	for _, d in ipairs(car:GetDescendants()) do
+		if d:IsA("BasePart") then
+			table.insert(all, d)
+		end
+	end
+	-- a folder that holds most of the car ("Body", the car's own model name) says nothing about one end
+	local bigCache = {}
+	local function big(inst)
+		if bigCache[inst] == nil then
+			local n = 0
+			for _, x in ipairs(inst:GetDescendants()) do
+				if x:IsA("BasePart") then
+					n = n + 1
+				end
+			end
+			bigCache[inst] = n &gt;= math.max(6, #all * 0.4)
+		end
+		return bigCache[inst]
+	end
+	local items = {}
+	local function add(cue, a, b, cut, why)
+		table.insert(items, { cue = cue, a = a, b = b or center, cut = cut, why = why })
+	end
+	local seats = {}
+	for _, d in ipairs(all) do
+		if d:IsA("Seat") or d:IsA("VehicleSeat") then
+			table.insert(seats, d)
+		end
+	end
+	for _, d in ipairs(all) do
+		local cf = d.CFrame
+		local pos = cf.Position
+		-- name chain up to the car (big holders skipped): own name first
+		local name, wheel, inWheel = 0, 0, false
+		local x = d
+		while x and x ~= car do
+			local ws = wheelSide(x.Name)
+			if ws ~= 0 and wheel == 0 then
+				wheel = ws
+			end
+			if ws ~= 0 or wheelName(x.Name) then
+				inWheel = true
+			end
+			if name == 0 and (x == d or not big(x)) then
+				name = nameSide(x.Name)
+			end
+			x = x.Parent
+		end
+		local s = d.Size
+		-- extent along the car's long side (axis-free: the larger horizontal extent of the part's world box)
+		local lo, hi = worldBox(d)
+		local along = math.max(hi.X - lo.X, hi.Z - lo.Z)
+		local whole = d.Transparency &lt; 0.99 and along &gt;= length * 0.5
+		if wheel ~= 0 then
+			if wheel &gt; 0 then
+				add("wheels", pos, nil, 0.2, "front wheel " .. d.Name)
+			else
+				add("wheels", center, pos, 0.2, "rear wheel " .. d.Name)
+			end
+		elseif whole then
+			-- a whole-car sub-mesh (Meshes/Grill., LED (6), Headlights): its centre sits just off the middle
+			local n = squash(d.Name)
+			local lamp = string.find(n, "led", 1, true) or string.find(n, "light", 1, true) or string.find(n, "lamp", 1, true)
+			local side = 0
+			if lamp and isRed(d.Color) then
+				side = -1
+			elseif nameSide(d.Name) ~= 0 then
+				side = nameSide(d.Name)
+			elseif lamp then
+				side = 1
+			end
+			if side &gt; 0 then
+				add("submesh", pos, nil, 0.02, "sub-mesh " .. d.Name)
+			elseif side &lt; 0 then
+				add("submesh", center, pos, 0.02, "sub-mesh " .. d.Name)
+			end
+		else
+			if name &gt; 0 then
+				add("name", pos, nil, 0.25, d.Name)
+			elseif name &lt; 0 then
+				add("name", center, pos, 0.25, d.Name)
+			end
+			if not inWheel and math.max(s.X, s.Y, s.Z) &lt; length * 0.4 then
+				local n = string.lower(d.Name)
+				local mat = d.Material.Name
+				local lampish = mat == "Neon" or mat == "Glass" or string.find(n, "light", 1, true) or string.find(n, "lamp", 1, true)
+				if lampish and isRed(d.Color) then
+					add("redlamp", center, pos, 0.3, "red " .. d.Name)
+				elseif mat == "Neon" and isPale(d.Color) then
+					add("whitelamp", pos, nil, 0.3, "white neon " .. d.Name)
+				end
+			end
+		end
+		-- steering wheel ahead of the nearest seat (the driver's)
+		if string.find(string.lower(d.Name), "steer", 1, true) and #seats &gt; 0 then
+			local best, bd = nil, math.huge
+			for _, st in ipairs(seats) do
+				local sc = st.CFrame
+				local dist = (sc.Position - pos).Magnitude
+				if dist &lt; bd then
+					best, bd = sc.Position, dist
+				end
+			end
+			if bd &lt; length * 0.4 then
+				add("steer", pos, best, 0.02, "steering " .. d.Name)
+			end
+		end
+	end
+	for _, l in ipairs(car:GetDescendants()) do
+		if (l:IsA("SpotLight") or l:IsA("SurfaceLight") or l:IsA("PointLight")) and l.Parent and l.Parent:IsA("BasePart") then
+			local inWheel = false
+			local x = l.Parent
+			while x and x ~= car do
+				if wheelSide(x.Name) ~= 0 or wheelName(x.Name) then
+					inWheel = true
+				end
+				x = x.Parent
+			end
+			local pcf = l.Parent.CFrame
+			if not inWheel and isRed(l.Color) then
+				add("redlamp", center, pcf.Position, 0.3, "red " .. l.ClassName)
+			elseif not inWheel and not l:IsA("PointLight") then
+				add("whitelamp", pcf.Position, nil, 0.3, l.ClassName)
+			end
+		end
+	end
+	return { items = items, center = center, half = length / 2, length = length }
+end
+
+-- score of `axis` being the front. xf: an optional rigid move applied to the evidence points (after normalize).
+-- Returns the score and a short "cue:+1.0x3 ..." text.
+function Tool.FrontScore(ev, axis, xf)
+	local sums, counts = {}, {}
+	for _, it in ipairs(ev.items) do
+		local a, b = it.a, it.b
+		if xf then
+			a, b = xf * a, xf * b
+		end
+		local off = (a - b):Dot(axis) / ev.half
+		if math.abs(off) &gt; it.cut then
+			sums[it.cue] = (sums[it.cue] or 0) + (off &gt; 0 and 1 or -1)
+			counts[it.cue] = (counts[it.cue] or 0) + 1
+		end
+	end
+	local score, txt = 0, {}
+	for _, cue in ipairs({ "wheels", "name", "redlamp", "whitelamp", "steer", "submesh" }) do
+		if counts[cue] then
+			local v = CUE_WEIGHT[cue] * sums[cue] / counts[cue]
+			score = score + v
+			table.insert(txt, string.format("%s:%+.1fx%d", cue, v, counts[cue]))
+		end
+	end
+	return score, table.concat(txt, " ")
+end
+
+function Tool.FrontVote(car, axis)
+	return Tool.FrontScore(Tool.FrontEvidence(car), axis)
+end
+
+-- the car = top-level model with the VehicleSeat (see pickCar); exported for tools/orient_audit.luau
+Tool.PickCar = function(objs)
+	return pickCar(objs)
+end
+
+-- Verified against front and rear meshes of these specific Store assets (relative to the seat's look direction).
+-- An explicit override: wins over the vote. Other candidates for the same car can have a different orientation.
 local FRONT_YAW = {
 	[8730246035] = 180, -- SLS
 	[119003203375239] = 180, -- Continental
 	[12243147019] = 180, -- LFA
 	[14141792426] = 180, -- Revuelto
 }
+-- Keyed by CAR id, applied on top of the automatic front (seat / vote), so whichever candidate installs keeps the
+-- fix. Checked by eye with tools/orient_audit.luau + tools/orient_view.py (build/orient/&lt;carId&gt;.png).
+-- Tool.Flip prints the line to paste here.
+local FRONT_YAW_BY_CAR = {}
+Tool.FrontYaw, Tool.FrontYawByCar = FRONT_YAW, FRONT_YAW_BY_CAR
 function Tool.Install(carId, assetId, yaw)
 	local def = CarConfig.ById[carId]
 	if not def then
@@ -12948,7 +13355,6 @@ function Tool.Install(carId, assetId, yaw)
 		return false
 	end
 	local car, seat, holder = pickCar(objs)
-	local forward = seat and flat(seat.CFrame.LookVector) or Vector3.new(0, 0, -1)
 	-- wheels kept in a sibling model (outside the seat's model) belong to the car too
 	if holder ~= car then
 		for _, o in ipairs(holder:GetChildren()) do
@@ -12957,16 +13363,48 @@ function Tool.Install(carId, assetId, yaw)
 			end
 		end
 	end
+	-- the front (v29): the seat's look direction, unless the model's own parts strongly say the other end; seatless
+	-- cars take the vote along their long side. FRONT_YAW (by asset) is measured in the seat / long-side frame and
+	-- wins; FRONT_YAW_BY_CAR turns the automatic result. The evidence is read before sanitize drops the lamp parts.
+	local axis = Tool.FrontAxis(car, seat)
+	local ev = Tool.FrontEvidence(car)
+	local score = Tool.FrontScore(ev, axis)
+	local assetYaw = FRONT_YAW[tonumber(assetId)]
+	local forward, source = axis, seat and "seat" or "unknown"
+	if assetYaw then
+		source = "table"
+	elseif seat then
+		if score &lt;= -Tool.StrongVote then
+			forward, source = -axis, "vote"
+		end
+	elseif score ~= 0 then
+		forward, source = score &lt; 0 and -axis or axis, "vote"
+	end
+	local finalYaw = yaw or assetYaw or FRONT_YAW_BY_CAR[carId] or 0
+	if yaw or FRONT_YAW_BY_CAR[carId] then
+		source = "table"
+	end
 	local parts, strip = sanitize(car)
 	if parts == 0 then
 		holder:Destroy()
 		warn(string.format("[CarStore] %s: asset %s has no visible parts", carId, tostring(assetId)))
 		return false
 	end
-	local size = normalize(car, forward)
-	if not seat and size.X &gt; size.Z then -- no seat to tell the direction: at least align the long axis
-		normalize(car, Vector3.new(1, 0, 0))
-		_, size = car:GetBoundingBox()
+	local size, xf = normalize(car, forward)
+	-- no seat and the long side came out across (hidden holders / strays moved the box): align the long side and,
+	-- when the vote decided the front, ask it again along the new axis
+	local function realign()
+		local fwd = Vector3.new(1, 0, 0)
+		if source == "vote" and Tool.FrontScore(ev, fwd, xf) &lt; 0 then
+			fwd = -fwd
+		end
+		local _, step = normalize(car, fwd)
+		xf = step * xf
+		local _, s = car:GetBoundingBox()
+		return s
+	end
+	if not seat and size.X &gt; size.Z then
+		size = realign()
 	end
 	-- only the model's own wheels: nothing is guessed or added (that made duplicates and wrong sizes)
 	local wheelSource, wheelCount = Tool.DetectWheels(car)
@@ -12986,8 +13424,7 @@ function Tool.Install(carId, assetId, yaw)
 			parts = parts - dropped
 			_, size = car:GetBoundingBox()
 			if not seat and size.X &gt; size.Z then
-				normalize(car, Vector3.new(1, 0, 0))
-				_, size = car:GetBoundingBox()
+				size = realign()
 			end
 			print(string.format("[CarStore] %s: asset %s - dropped %d stray part(s)", carId, tostring(assetId), dropped))
 		end
@@ -13008,7 +13445,13 @@ function Tool.Install(carId, assetId, yaw)
 		old:Destroy()
 	end
 	car.Name = carId
-	car:SetAttribute("Yaw", yaw or FRONT_YAW[tonumber(assetId)] or 0)
+	car:SetAttribute("Yaw", finalYaw)
+	-- the vote measured along the nose the game will show (-Z turned by Yaw, see VehicleFactory.prepareTemplate)
+	local r = math.rad(finalYaw)
+	local noseScore, cues = Tool.FrontScore(ev, Vector3.new(-math.sin(r), 0, -math.cos(r)), xf)
+	car:SetAttribute("FrontSource", source)
+	car:SetAttribute("FrontScore", math.floor(noseScore * 10 + 0.5) / 10)
+	car:SetAttribute("FrontCues", cues)
 	car:SetAttribute("Recolor", false)
 	car:SetAttribute("CarName", def.name)
 	car:SetAttribute("Rarity", def.rarity)
@@ -13150,13 +13593,30 @@ function Tool.Flip(carId)
 	local root = ReplicatedStorage:FindFirstChild("CarModels")
 	local m = root and root:FindFirstChild(carId)
 	if m then
-		m:SetAttribute("Yaw", ((m:GetAttribute("Yaw") or 0) + 180) % 360)
-		print("[CarStore] " .. carId .. " Yaw = " .. m:GetAttribute("Yaw"))
+		local yaw = ((m:GetAttribute("Yaw") or 0) + 180) % 360
+		m:SetAttribute("Yaw", yaw)
+		print("[CarStore] " .. carId .. " Yaw = " .. yaw .. "  (lost at the next server start - paste the line below)")
+		-- the store cars are reinstalled from the embedded assets at every start: the fix belongs in the source
+		local asset = tonumber(m:GetAttribute("StoreAssetId"))
+		if asset and FRONT_YAW[asset] then
+			-- an asset entry wins over the car table: change that entry instead
+			print(string.format("[CarStore] CarStoreTool.lua FRONT_YAW:  [%d] = %d, -- %s", asset, yaw, carId))
+		else
+			-- without an asset entry Yaw IS the car-table value (the automatic front has Yaw 0)
+			local entry = yaw
+			if entry == 0 then
+				print(string.format("[CarStore] CarStoreTool.lua FRONT_YAW_BY_CAR: delete the line for %s", carId))
+			else
+				print(string.format("[CarStore] CarStoreTool.lua FRONT_YAW_BY_CAR:  %s = %d, -- asset %s", carId, entry, tostring(asset)))
+			end
+		end
+	else
+		warn("[CarStore] Flip: no installed model " .. tostring(carId))
 	end
 end
 
 return Tool
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX9C06EB81F7C244FD9EF1D84F4A172A7D"><Properties><string name="Name">ModelPreview</string><ProtectedString name="Source">-- Studio edit-mode preview: load the uploaded Blender models and build the whole map, to look around without Play.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX343104B44C82459BB9D011A533723DE4"><Properties><string name="Name">ModelPreview</string><ProtectedString name="Source">-- Studio edit-mode preview: load the uploaded Blender models and build the whole map, to look around without Play.
 --   require(game.ServerStorage.Tools.ModelPreview).Run()
 -- Do NOT save the place afterwards if you want the server to rebuild the map itself (it rebuilds anyway when the
 -- saved map is older than MapConfig.Version). Clear(): removes the preview map.
@@ -15066,13 +15526,17 @@ end
 -- Banked parts available at the player's platform.
 local function buildTrapCard()
 	local body, holder = card(playLayer, { Name = "TrapCard", AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -140), Size = UDim2.fromOffset(480, 112), Radius = 18, Visible = false,
+		Position = UDim2.new(0.5, 0, 1, -140), Size = UDim2.fromOffset(480, 142), Radius = 18, Visible = false,
 		Color = C(42, 46, 51), StrokeColor = C(21, 24, 28), ShadowColor = C(17, 19, 22) })
 	hud.trapCard = holder
 	text(body, { Text = "Parts You Have:", TextSize = 28, Outline = 2.5, Position = UDim2.fromOffset(0, 5),
 		Size = UDim2.new(1, 0, 0, 32), TextXAlignment = Enum.TextXAlignment.Center })
 	local grid = new("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(8, 40),
-		Size = UDim2.new(1, -16, 1, -46) }, body)
+		Size = UDim2.new(1, -16, 1, -76) }, body)
+	-- v28: one line under the grid: the most likely car of this throw (+ how many parts the next rarity needs)
+	hud.trapOdds = text(body, { Text = "", RichText = true, Font = HEAD, TextSize = 21, Outline = 2,
+		AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 8, 1, -4), Size = UDim2.new(1, -16, 0, 26),
+		TextXAlignment = Enum.TextXAlignment.Center })
 	local cellHeight = 64
 	new("UIGridLayout", { CellSize = UDim2.fromOffset(54, cellHeight), CellPadding = UDim2.fromOffset(4, 4),
 		FillDirectionMaxCells = 8, HorizontalAlignment = Enum.HorizontalAlignment.Center,
@@ -15117,7 +15581,30 @@ local function refreshThrowHud()
 		end
 	end
 	hud.trapEmpty.Visible = kinds == 0
-	hud.trapCard.Size = UDim2.fromOffset(480, 116 + (math.max(1, math.ceil(kinds / 8)) - 1) * 68)
+	-- the parts THROW takes (rarest first, up to MaxBatch) -&gt; CarConfig.ChancesForParts with the player's luck + pity
+	local st, counts, left = store.State, {}, EconomyConfig.MaxBatch
+	for i = #PartConfig.Order, 1, -1 do
+		local id = PartConfig.Order[i]
+		local take = math.min(store.Banked(id), left)
+		if take &gt; 0 then
+			counts[id] = take
+			left -= take
+		end
+	end
+	hud.trapOdds.Visible = kinds &gt; 0
+	if kinds &gt; 0 then
+		local luck, pity = st and st.luckMult, st and st.pity
+		local likely = CarConfig.MostLikely(CarConfig.ChancesForParts(counts, luck, pity))
+		local line = string.format('Likely: &lt;font color="#%s"&gt;%s&lt;/font&gt;', rarityColor(likely):ToHex(),
+			string.upper(T("rarity_" .. likely)))
+		local nextR, need = CarConfig.NextTierNeed(counts, luck)
+		if nextR then
+			line ..= string.format('   &lt;font color="#B8C0CA"&gt;Need %d parts for&lt;/font&gt; &lt;font color="#%s"&gt;%s&lt;/font&gt;', need,
+				rarityColor(nextR):ToHex(), string.upper(T("rarity_" .. nextR)))
+		end
+		hud.trapOdds.Text = line
+	end
+	hud.trapCard.Size = UDim2.fromOffset(480, 146 + (math.max(1, math.ceil(kinds / 8)) - 1) * 68)
 end
 
 -- TELEPORT (also unlocks districts)
@@ -16815,7 +17302,7 @@ function Fx.Hit(dir, flashFrame)
 end
 
 return Fx
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXA19379CFB2F342398E9E0ED9A8BA850F"><Properties><string name="Name">Backpack</string><ProtectedString name="Source">-- BACKPACK: right-column button -&gt; panel with every part type: 3D icon, name, rarity and how many you have.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX42C2ACA2FE69487C8F86FC8738D73AA1"><Properties><string name="Name">Backpack</string><ProtectedString name="Source">-- BACKPACK: right-column button -&gt; panel with every part type: 3D icon, name, rarity and how many you have.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local PartConfig = require(Shared:WaitForChild("PartConfig"))
@@ -16873,7 +17360,7 @@ function Backpack.Start(ui)
 end
 
 return Backpack
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX23A920F5341A4FECB86532E5BF7B80F9"><Properties><string name="Name">BossFx</string><ProtectedString name="Source">-- Boss HUD + effects: big "THROW!" button appears when a monster truck is close, the cheapest part flies at it,
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXE6C5928F4C154E5EBBD2D39445A45836"><Properties><string name="Name">BossFx</string><ProtectedString name="Source">-- Boss HUD + effects: big "THROW!" button appears when a monster truck is close, the cheapest part flies at it,
 -- stars when it is stunned, dust when it flees.
 local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
@@ -17043,7 +17530,7 @@ function BossFx.Start(ui, cine)
 end
 
 return BossFx
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX175F296B5759446081539EE1E6AFEBB5"><Properties><string name="Name">CarPreload</string><ProtectedString name="Source">-- Car preloading (v22): reveals must show the car on their first frame.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX834A56783D4847D9B3ED2487D3E93377"><Properties><string name="Name">CarPreload</string><ProtectedString name="Source">-- Car preloading (v22): reveals must show the car on their first frame.
 --  * content: ContentProvider:PreloadAsync downloads the meshes/textures of ReplicatedStorage.CarModels/&lt;id&gt;
 --    (owned cars first, then the cars of the rarities the player can realistically catch, rarest first)
 --  * templates: VehicleFactory.BuildCar prepares each real model once (clone + ScaleTo + welds, cached in its
@@ -17272,27 +17759,18 @@ local function plan()
 	for _, def in ipairs(owned) do
 		add(def)
 	end
-	-- points of the best throw the banked parts allow (rarest parts first, up to the batch limit)
-	local stock = {}
-	for id, n in pairs(st and st.parts or {}) do
-		local p = PartConfig.Parts[id]
-		if p and type(n) == "number" and n &gt; 0 then
-			table.insert(stock, { pts = p.points, n = n })
+	-- v28: the parts the next throw takes (rarest first, up to the batch limit) -&gt; its odds (average part rarity)
+	local counts, left = {}, EconomyConfig.MaxBatch or 50
+	for i = #PartConfig.Order, 1, -1 do
+		local id = PartConfig.Order[i]
+		local n = st and st.parts and st.parts[id]
+		if type(n) == "number" and n &gt; 0 and left &gt; 0 then
+			local take = math.min(n, left)
+			counts[id] = take
+			left = left - take
 		end
 	end
-	table.sort(stock, function(a, b)
-		return a.pts &gt; b.pts
-	end)
-	local points, left = 0, EconomyConfig.MaxBatch or 50
-	for _, s in ipairs(stock) do
-		local take = math.min(s.n, left)
-		points = points + take * s.pts
-		left = left - take
-		if left &lt;= 0 then
-			break
-		end
-	end
-	local chances = CarConfig.ChancesForPoints(math.max(points, 1))
+	local chances = CarConfig.ChancesForParts(counts, st and st.luckMult, st and st.pity)
 	for i = #CarConfig.RarityOrder, 1, -1 do
 		local r = CarConfig.RarityOrder[i]
 		if (chances[r] or 0) &gt;= 4 then
@@ -17367,7 +17845,7 @@ function CarPreload.Start()
 end
 
 return CarPreload
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX3FD6376ABA7F4B07BEADA42D58F54C30"><Properties><string name="Name">Checkpoint</string><ProtectedString name="Source">-- Checkpoint choice card: SAVE &amp; GO HOME (bank now, teleport to the garage) or RISK IT (next district, bigger multiplier).
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX616AE939E2A94635849DA19AAD98E802"><Properties><string name="Name">Checkpoint</string><ProtectedString name="Source">-- Checkpoint choice card: SAVE &amp; GO HOME (bank now, teleport to the garage) or RISK IT (next district, bigger multiplier).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -17482,7 +17960,7 @@ function CP.Start(ui, cine)
 end
 
 return CP
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX37EBECF1247544E085EAD97A4BF117E3"><Properties><string name="Name">CineFx</string><ProtectedString name="Source">-- Cinematic toolkit: camera shake / zoom / takeover, letterbox, darken, flash, glitch, big titles.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX634037DD710D4DADB32E22872AB7A75F"><Properties><string name="Name">CineFx</string><ProtectedString name="Source">-- Cinematic toolkit: camera shake / zoom / takeover, letterbox, darken, flash, glitch, big titles.
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Lighting = game:GetService("Lighting")
@@ -17735,7 +18213,7 @@ function Cine.Reset(t)
 end
 
 return Cine
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX634A4FA85DAF44BD8A83879875DC589C"><Properties><string name="Name">ClientFx</string><ProtectedString name="Source">-- Small feedback effects: pickups, banking, donations, airbag, the Golden Magnate's coin toss.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX1F3AB8F56C2C477B92857FE93B6D4F6E"><Properties><string name="Name">ClientFx</string><ProtectedString name="Source">-- Small feedback effects: pickups, banking, donations, airbag, the Golden Magnate's coin toss.
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local TweenService = game:GetService("TweenService")
@@ -17977,7 +18455,7 @@ function Fx.Init(ui)
 end
 
 return Fx
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX935C4D40318343F39B950821D1199152"><Properties><string name="Name">DeathFx</string><ProtectedString name="Source">-- WRECKED! sequence: impact flash, heavy shake, glitch, grayscale-red grade, crane-up camera, countdown.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX271ED03AFC4A4934B8D6A95E8327F22D"><Properties><string name="Name">DeathFx</string><ProtectedString name="Source">-- WRECKED! sequence: impact flash, heavy shake, glitch, grayscale-red grade, crane-up camera, countdown.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -18145,7 +18623,7 @@ function DeathFx.Recover()
 end
 
 return DeathFx
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX9009B365BDB84A4E97E015B116F86661"><Properties><string name="Name">GaragePrompts</string><ProtectedString name="Source">-- Own-garage interactions created on this client only: buy the next bay right at the bay,
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXFEDF1BC013874082AAD750F3D50CC2F2"><Properties><string name="Name">GaragePrompts</string><ProtectedString name="Source">-- Own-garage interactions created on this client only: buy the next bay right at the bay,
 -- build the next floor at the lift, ride the lift between floors.
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -18336,7 +18814,7 @@ function GP.Start(kit, cine)
 end
 
 return GP
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX969064BBF04348F288897A78E2CF6B23"><Properties><string name="Name">GearFx</string><ProtectedString name="Source">-- Gear auras (v24): every parked car with a running gear glows in that gear's own style; stronger gears look cooler.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXC69E5F33793C4B2AB2F5A642E7329485"><Properties><string name="Name">GearFx</string><ProtectedString name="Source">-- Gear auras (v24): every parked car with a running gear glows in that gear's own style; stronger gears look cooler.
 -- The server marks the parked car model (GeneratedMap.Bases.BaseNN.Cars.Car_&lt;slot&gt;) with the attributes GearId and
 -- GearExp (unix seconds, os.time based). Every client builds the aura locally (Workspace.GearFxLocal), never inside
 -- the server's model:
@@ -18949,7 +19427,7 @@ function GearFx.Start()
 end
 
 return GearFx
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXA9FB19EFFC60439FA9B54A0C53F17F19"><Properties><string name="Name">IntroFx</string><ProtectedString name="Source">-- Intro cinematic for new players (before the step-by-step tutorial), with SKIP. Six scenes on the real map, a copy of
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX93549BD8E14D4397AE0A81F292555380"><Properties><string name="Name">IntroFx</string><ProtectedString name="Source">-- Intro cinematic for new players (before the step-by-step tutorial), with SKIP. Six scenes on the real map, a copy of
 -- the player's avatar acts them out:
 --   1 a tour of the hub (Pit Stop, Leaderboard, Big Tony's Gears)
 --   2 crossing a city road between the cars and grabbing a glowing part
@@ -19221,7 +19699,7 @@ local function sceneThrow(st, actor)
 	end
 	Cine.Flash(Color3.new(1, 1, 1), 0.4, 0.4)
 	Cine.Shake(0.8, 0.3)
-	say("More parts = more rarity points = a rarer car!", 4)
+	say("Rarer parts = rarer car. Expensive cars need more parts!", 4)
 	-- a car drives in from the street to bay 1, the camera follows behind it
 	local car = showCar("Rare")
 	if car then
@@ -19492,7 +19970,7 @@ function Intro.Start(ui, cine)
 end
 
 return Intro
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXB2548053276F483988EDAA38E65DFC3F"><Properties><string name="Name">JoinFlow</string><ProtectedString name="Source">-- One light chase shot after startup assets are ready, followed by the existing tutorial choice.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXE43927C82B4346F383F32855B04AB209"><Properties><string name="Name">JoinFlow</string><ProtectedString name="Source">-- One light chase shot after startup assets are ready, followed by the existing tutorial choice.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -19642,7 +20120,7 @@ function Join.Start(ui, cine, intro, tutorial)
 end
 
 return Join
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXEC7ED2C21D7D45D7ACD845F857E66DBD"><Properties><string name="Name">JoinPreload</string><ProtectedString name="Source">local ContentProvider = game:GetService("ContentProvider")
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX9466A47272074CCD944AB78E405A5120"><Properties><string name="Name">JoinPreload</string><ProtectedString name="Source">local ContentProvider = game:GetService("ContentProvider")
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedFirst = game:GetService("ReplicatedFirst")
@@ -19935,7 +20413,7 @@ function JoinPreload.Hide()
 end
 
 return JoinPreload
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX04D538C3A686485C8559EAC10B8C6FCA"><Properties><string name="Name">Markers</string><ProtectedString name="Source">-- World markers (always on top) + an edge arrow pointing to the current objective.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX24A967AD5F4E459FB5D23EF5BCBA6040"><Properties><string name="Name">Markers</string><ProtectedString name="Source">-- World markers (always on top) + an edge arrow pointing to the current objective.
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
@@ -20153,7 +20631,7 @@ function Markers.Start(kit, extraModule)
 end
 
 return Markers
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX638F894835D44188B8B43B85F25A2DA2"><Properties><string name="Name">OwnerTools</string><ProtectedString name="Source">-- Owner-only client tools (Settings &gt; OWNER). Only the owner (Shared/Owner) gets any of this; the server re-checks
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX5E882E50689A41D99DD34F8FA482E3FE"><Properties><string name="Name">OwnerTools</string><ProtectedString name="Source">-- Owner-only client tools (Settings &gt; OWNER). Only the owner (Shared/Owner) gets any of this; the server re-checks
 -- the owner on every owner remote (OwnerService), the client only shows / hides the section.
 --   * HIDE UI: keep movement, the platform HUD and pickup feedback available, plus cinematic screens during a throw.
 --     H or the touch restore button brings back the HUD.
@@ -20355,7 +20833,7 @@ function OwnerTools.Start(ui, tutorial)
 end
 
 return OwnerTools
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX6DD3ACA594BF48A7B2A66C973EA4AFB0"><Properties><string name="Name">Perf</string><ProtectedString name="Source">-- Adaptive quality: measures FPS and steps HIGH -&gt; MED -&gt; LOW (and back) so the game stays smooth on every device.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX64FCB68D27F948C69529EA3707782F3C"><Properties><string name="Name">Perf</string><ProtectedString name="Source">-- Adaptive quality: measures FPS and steps HIGH -&gt; MED -&gt; LOW (and back) so the game stays smooth on every device.
 --   Perf.Level()        -&gt; "HIGH" | "MED" | "LOW"
 --   Perf.Changed.Event  -&gt; fires (level) whenever the level changes
 --   Perf.Start()        -&gt; begins measuring, applies the lighting budget, the parked-car exhaust LOD and the skyline
@@ -20675,7 +21153,7 @@ end
 Perf.ApplyLighting = applyLighting
 
 return Perf
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX16E27AAF256340ABB37A8E99510D8B73"><Properties><string name="Name">PhotoMode</string><ProtectedString name="Source">-- Owner-only filming mode: a small CAM button in Settings or the P key turns on a free-flying camera with the whole HUD
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX11B20CC18E324DBB9A032BD6970ED04D"><Properties><string name="Name">PhotoMode</string><ProtectedString name="Source">-- Owner-only filming mode: a small CAM button in Settings or the P key turns on a free-flying camera with the whole HUD
 -- hidden. WASD move, E/Q up/down, hold right mouse to look around, mouse wheel = zoom (field of view), Shift = fast,
 -- Ctrl = slow. P or the button again = back to normal. The character does not move while flying.
 -- Purely visual and client-side: only the experience owner sees the button.
@@ -20791,12 +21269,25 @@ function Photo.Start(ui, cine, cameraRow)
 end
 
 return Photo
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXA2243D646328497A9172AA080605A479"><Properties><string name="Name">RevealFx</string><ProtectedString name="Source">-- Reveal effects used by the car showcase (UI.ShowReveal): shockwave rings, contracting
--- energy rings, confetti + star bursts with gravity, flashes and shine sweeps.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX895E0E4ABAA84C50AFE35ADC608FDD96"><Properties><string name="Name">RevealFx</string><ProtectedString name="Source">-- Reveal effects used by the car showcase (UI.ShowReveal): shockwave rings, contracting
+-- energy rings, confetti + star bursts with gravity, flashes and shine sweeps, white smoke puffs, and the
+-- headlight finder (each car's own lamps: HeadlightData, else a scored search of its parts).
 -- Every effect lives inside a parent frame the caller owns: destroying that frame ends it (rings destroy themselves
 -- when their tween ends, a burst disconnects its RenderStepped as soon as its layer is gone or every piece is dead).
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+-- optional shared data (a missing module must not break the reveal)
+local function shared(name)
+	local ok, mod = pcall(function()
+		local folder = ReplicatedStorage:WaitForChild("Shared", 5)
+		return require(folder:WaitForChild(name, 5))
+	end)
+	return ok and mod or nil
+end
+local HeadlightData = shared("HeadlightData") -- car id -&gt; { R, L } lamp positions (fractions of the body box)
+local Icons = shared("Icons")
 
 local RevealFx = {}
 local WHITE = Color3.new(1, 1, 1)
@@ -21025,22 +21516,394 @@ function RevealFx.Burst(parent, o)
 	return stop
 end
 
--- Choose the actual optical meshes by name and location in car-local coordinates.
--- A combined light strip can supply the two camera targets even if the lens is a single mesh.
-local function isFrontLens(name)
-	name = string.lower(name):gsub("[^%w]", "")
-	if name:find("rear") or name:find("tail") or name:find("brake") or name:find("socket")
-		or name:find("carbon") or name:find("casing") or name:find("chrome") or name:find("paint") then
-		return false
+-- White smoke puffs around a screen point (the lit headlight: the close-up camera looks straight at it).
+-- o = { at = UDim2, count, from (px), to (px), dur, z, alpha }. The puffs grow, drift up and out, turn and fade;
+-- each one destroys itself when its tween ends, and all of them go with the parent frame.
+local SMOKE_FALLBACK = "rbxasset://textures/particles/smoke_main.dds"
+function RevealFx.SmokeImage()
+	return (Icons and Icons.Get("fx_smoke")) or SMOKE_FALLBACK
+end
+
+function RevealFx.Smoke(parent, at, o)
+	o = o or {}
+	local level = RevealFx.Level()
+	local n = o.count or (level == "LOW" and 6 or level == "MED" and 8 or 10)
+	local image = RevealFx.SmokeImage()
+	local from, to = o.from or 40, o.to or 220
+	for i = 1, n do
+		local delay = (i - 1) * (o.stagger or 0.06)
+		later(parent, delay, function()
+			local s0 = from * (0.7 + math.random() * 0.6)
+			local s1 = to * (0.65 + math.random() * 0.55)
+			local dx = (math.random() - 0.5) * 2 * (o.spread or 150)
+			local dy = -(50 + math.random() * (o.rise or 150))
+			local puff = make("ImageLabel", { Name = "FxSmoke", BackgroundTransparency = 1, Image = image, ImageColor3 = WHITE,
+				ImageTransparency = o.alpha or (0.15 + math.random() * 0.2), AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.new(at.X.Scale, at.X.Offset + dx * 0.12, at.Y.Scale, at.Y.Offset + dy * 0.1),
+				Size = UDim2.fromOffset(s0, s0), Rotation = math.random(0, 359), ZIndex = o.z or 63 }, parent)
+			local dur = (o.dur or 1.5) * (0.8 + math.random() * 0.4)
+			local spin = (math.random() &lt; 0.5 and -1 or 1) * (40 + math.random() * 80)
+			TweenService:Create(puff, TweenInfo.new(dur, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+				Size = UDim2.fromOffset(s1, s1), Rotation = puff.Rotation + spin,
+				Position = UDim2.new(at.X.Scale, at.X.Offset + dx, at.Y.Scale, at.Y.Offset + dy),
+			}):Play()
+			local fade = TweenService:Create(puff, TweenInfo.new(dur, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { ImageTransparency = 1 })
+			fade.Completed:Connect(function()
+				puff:Destroy()
+			end)
+			fade:Play()
+		end)
 	end
-	return name == "head" or name == "headson" or name:find("headlight") or name:find("frontlight")
-		or name:find("daylight") or name:find("runninglight") or name:find("lightcluster")
-		or name:find("^lights?%d*$") or name:find("^lightglass") or name:find("vehiclelights128")
+end
+
+-- Real white smoke at the lamps of a car in the world (the hero shot on the player's own garage car).
+-- `points` are car-local (relative to `pivot`), `scale` = studs per "unit" (sizes 1 -&gt; 5 at a 14-stud car).
+-- Returns the created instances; the caller destroys them (UI.HideReveal).
+function RevealFx.WorldSmoke(holder, pivot, points, forward, scale)
+	local made = {}
+	if not (holder and holder:IsA("BasePart")) then
+		return made
+	end
+	scale = scale or 1
+	for _, p in ipairs(points) do
+		local att = Instance.new("Attachment")
+		att.Name = "RevealSmoke"
+		-- the attachment's +X looks out of the lamp (along the car's nose), +Y stays up
+		att.WorldCFrame = CFrame.fromMatrix((pivot * CFrame.new(p)).Position, pivot:VectorToWorldSpace(forward), pivot.UpVector)
+		local pe = Instance.new("ParticleEmitter")
+		pe.Name = "RevealSmoke"
+		pe.Texture = SMOKE_FALLBACK
+		pe.Color = ColorSequence.new(WHITE)
+		pe.LightEmission = 0.2
+		pe.LightInfluence = 0.6
+		pe.Size = NumberSequence.new(1 * scale, 5 * scale)
+		pe.Transparency = NumberSequence.new(0.4, 1)
+		pe.Lifetime = NumberRange.new(1.2, 2)
+		pe.Rate = RevealFx.Level() == "LOW" and 8 or 16
+		pe.Speed = NumberRange.new(1.5 * scale, 3 * scale)
+		pe.SpreadAngle = Vector2.new(25, 25)
+		pe.EmissionDirection = Enum.NormalId.Right
+		pe.Acceleration = Vector3.new(0, 1.2 * scale, 0)
+		pe.Drag = 1.5
+		pe.Rotation = NumberRange.new(0, 360)
+		pe.RotSpeed = NumberRange.new(-40, 40)
+		pe.Parent = att
+		att.Parent = holder
+		table.insert(made, att)
+	end
+	return made
+end
+
+---------------------------------------------------------------- headlight finder
+-- Every car has its own headlights. Order of trust:
+--   1. HeadlightData[id] (hand-placed from front-view renders, fractions of the body box)
+--   2. a scored finder: name + material + colour + transparency + position + size, best cluster per side,
+--      focus = the cluster's FRONT FACE
+--   3. a guess on the body's front face (the caller raycasts it back onto the body)
+-- Coordinates are car-local (relative to the model's pivot = VehicleFactory's Root, nose on +X).
+-- frontSign flips the nose to -X when the names say so (head-named parts at -X / tail-named at +X).
+local function lname(n)
+	return (string.gsub(string.lower(n), "[^%w]", ""))
+end
+local function tokens(n)
+	local t = {}
+	for w in string.gmatch(string.lower(n), "%a+") do
+		t[w] = true
+	end
+	return t
+end
+local function anyIn(n, list)
+	for _, k in ipairs(list) do
+		if string.find(n, k, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+local STRONG = { "headl", "headlamp", "drl", "projector", "lowbeam", "highbeam", "frontlamp", "frontlight", "lightf", "flight",
+	"daylight", "runninglight", "headson" }
+local WEAK = { "lamp", "light", "lens", "glass", "beam" }
+local REJECT = { "tail", "brake", "rear", "reverse", "indicator", "blinker", "signal", "interior", "dash", "headrest", "headliner",
+	"seat", "window", "windshield", "windscreen", "socket", "casing", "carbon", "paint", "plate", "mirror", "wheel", "tire", "tyre",
+	"redglass", "turn", "side", "roof", "cabin", "inside", "taillight", "stop" }
+local BODY_SKIP = { "wheel", "tire", "tyre", "rim", "mirror", "spoiler", "wing", "hubcap", "caliper", "rotor", "underglow" }
+local HEADISH = { "headl", "headlamp", "drl", "frontlamp", "frontlight", "lowbeam", "highbeam" }
+local TAILISH = { "tail", "brake", "rearlight", "rearlamp", "reverse" }
+
+function RevealFx.NameScore(name)
+	local n, tk = lname(name), tokens(name)
+	if anyIn(n, REJECT) then
+		return nil
+	end
+	if anyIn(n, STRONG) or tk.hl or tk.hll or tk.hlr or tk.head or tk.drl then
+		return 3
+	end
+	if anyIn(n, WEAK) then
+		return 1
+	end
+	return 0
+end
+
+-- the part's rendered box in car-local space: centre + half extents along the car axes
+local function localBox(part, inv)
+	local cf, size = part.CFrame, part.Size
+	local mesh = part:FindFirstChildWhichIsA("SpecialMesh")
+	if mesh then
+		if mesh.MeshType ~= Enum.MeshType.FileMesh then
+			size = size * mesh.Scale
+		end
+		cf = cf * CFrame.new(mesh.Offset)
+	end
+	local l = inv * cf
+	local h = size / 2
+	local r, u, k = l.RightVector, l.UpVector, l.LookVector
+	local e = Vector3.new(
+		math.abs(r.X) * h.X + math.abs(u.X) * h.Y + math.abs(k.X) * h.Z,
+		math.abs(r.Y) * h.X + math.abs(u.Y) * h.Y + math.abs(k.Y) * h.Z,
+		math.abs(r.Z) * h.X + math.abs(u.Z) * h.Y + math.abs(k.Z) * h.Z
+	)
+	return l.Position, e
+end
+
+local function vmin(a, b)
+	return Vector3.new(math.min(a.X, b.X), math.min(a.Y, b.Y), math.min(a.Z, b.Z))
+end
+local function vmax(a, b)
+	return Vector3.new(math.max(a.X, b.X), math.max(a.Y, b.Y), math.max(a.Z, b.Z))
+end
+-- wheels, mirrors, spoilers (or a part inside a "Wheels" / "Mirror" group) do not count for the body box
+local function skipped(part, model)
+	local o = part
+	for _ = 1, 4 do
+		if not o or o == model then
+			return false
+		end
+		if anyIn(lname(o.Name), BODY_SKIP) then
+			return true
+		end
+		o = o.Parent
+	end
+	return false
+end
+
+local function visible(part)
+	return part:IsA("BasePart") and part.Transparency &lt; 0.98 and part.Name ~= "Root"
+end
+
+local function colourScore(c)
+	local r, g, b = c.R, c.G, c.B
+	if r &gt; 0.45 and g &lt; 0.33 and b &lt; 0.33 then
+		return nil -- red: a tail light
+	end
+	local lo = math.min(r, g, b)
+	if lo &gt; 0.68 then
+		return 2 -- white / near white
+	end
+	if r &gt; 0.75 and g &gt; 0.7 and b &gt; 0.4 and b &lt; g then
+		return 2 -- pale yellow
+	end
+	if b &gt; 0.75 and r &gt; 0.55 and g &gt; 0.6 then
+		return 2 -- pale blue
+	end
+	if r &gt; 0.7 and g &gt; 0.3 and g &lt; 0.7 and b &lt; 0.3 then
+		return -1 -- amber (indicator)
+	end
+	return 0
+end
+
+-- body box (car-local) without wheels / mirrors / spoilers, and the nose direction
+function RevealFx.BodyBox(model, pivot)
+	local inv = pivot:Inverse()
+	local mn, mx = Vector3.new(math.huge, math.huge, math.huge), Vector3.new(-math.huge, -math.huge, -math.huge)
+	local all = {}
+	for _, part in ipairs(model:GetDescendants()) do
+		if visible(part) then
+			local pos, e = localBox(part, inv)
+			table.insert(all, { part = part, pos = pos, e = e })
+			if not skipped(part, model) then
+				mn, mx = vmin(mn, pos - e), vmax(mx, pos + e)
+			end
+		end
+	end
+	if mn.X == math.huge then
+		return Vector3.zero, Vector3.one, 1, all
+	end
+	-- the nose vote uses positions relative to the body centre
+	local center, size = (mn + mx) / 2, mx - mn
+	local vote = 0
+	for _, it in ipairs(all) do
+		local n = lname(it.part.Name)
+		local dx = it.pos.X - center.X
+		if math.abs(dx) &gt; size.X * 0.15 then
+			if anyIn(n, HEADISH) and not anyIn(n, { "headrest", "headliner" }) then
+				vote += dx &gt; 0 and 1 or -1
+			elseif anyIn(n, TAILISH) then
+				vote -= dx &gt; 0 and 1 or -1
+			end
+		end
+	end
+	return center, size, vote &lt; 0 and -1 or 1, all
+end
+
+-- fractions of the body box (front-relative: f forward, u up, r = car's right) &lt;-&gt; car-local point
+function RevealFx.FromFraction(frac, center, size, frontSign)
+	return center + Vector3.new(frontSign * frac.X * size.X, frac.Y * size.Y, frontSign * frac.Z * size.Z)
+end
+function RevealFx.ToFraction(p, center, size, frontSign)
+	local d = p - center
+	return Vector3.new(frontSign * d.X / size.X, d.Y / size.Y, frontSign * d.Z / size.Z)
+end
+
+local function gapBetween(a, b)
+	local d = (a.pos - b.pos)
+	local g = Vector3.new(math.abs(d.X) - a.e.X - b.e.X, math.abs(d.Y) - a.e.Y - b.e.Y, math.abs(d.Z) - a.e.Z - b.e.Z)
+	return math.max(g.X, g.Y, g.Z, 0)
+end
+
+-- Pure analysis (no rendering): used by HeadlightRig and by tools/headlight_audit.luau.
+-- Returns { frontSign, center, size (body box), lamps = { [1] = right, [2] = left }, common = { parts } }
+-- lamp = { focus (car-local), parts = { BasePart }, score, source = "data" | "finder" | "mirror" | "bar" | "guess" }
+-- [1] is the car's RIGHT lamp = the one on the viewer's LEFT in the front close-up (lit first).
+function RevealFx.FindHeadlights(model, pivot, id)
+	local center, size, frontSign, all = RevealFx.BodyBox(model, pivot)
+	local L, H, W = size.X, size.Y, size.Z
+	local sides = { {}, {} }
+	local common = {}
+	for _, it in ipairs(all) do
+		local part = it.part
+		local ns = RevealFx.NameScore(part.Name)
+		local cs = ns and colourScore(part.Color)
+		if ns and cs then
+			local score = ns + cs
+			if part.Material == Enum.Material.Neon or part.Material == Enum.Material.Glass then
+				score += 2
+			end
+			if part.Reflectance &gt; 0.3 then
+				score += 1
+			end
+			if part.Transparency &gt;= 0.05 and part.Transparency &lt;= 0.9 then
+				score += 1
+			end
+			if string.find(lname(part.Name), "fog", 1, true) then
+				score -= 2
+			end
+			local f = frontSign * (it.pos.X - center.X)
+			local h = (it.pos.Y - (center.Y - H / 2)) / H
+			local r = frontSign * (it.pos.Z - center.Z)
+			local e = it.e
+			if score &gt;= 3 and f &gt; 0.25 * L and h &gt;= 0.22 and h &lt;= 0.78 and e.X * 2 &lt; 0.32 * L and e.Y * 2 &lt; 0.4 * H then
+				local entry = { part = part, pos = it.pos, e = e, score = score, f = f }
+				if math.abs(r) &gt; 0.12 * W and math.abs(r) &lt; 0.55 * W and e.Z * 2 &lt; 0.45 * W then
+					table.insert(sides[r &gt; 0 and 1 or 2], entry)
+				elseif math.abs(r) &lt;= 0.12 * W and e.Z * 2 &gt; 0.35 * W and e.Z * 2 &lt;= 1.04 * W then
+					table.insert(common, entry)
+				end
+			end
+		end
+	end
+
+	local gap = math.max(0.25, L * 0.07)
+	local function bestCluster(list)
+		table.sort(list, function(a, b)
+			if a.score ~= b.score then
+				return a.score &gt; b.score
+			end
+			return a.f &gt; b.f
+		end)
+		local used, best = {}, nil
+		for i, seed in ipairs(list) do
+			if not used[i] then
+				used[i] = true
+				local members = { seed }
+				local grew = true
+				while grew do
+					grew = false
+					for j, o in ipairs(list) do
+						if not used[j] then
+							for _, m in ipairs(members) do
+								if gapBetween(m, o) &lt; gap then
+									used[j] = true
+									table.insert(members, o)
+									grew = true
+									break
+								end
+							end
+						end
+					end
+				end
+				local cs = seed.score + math.min(2, 0.5 * (#members - 1))
+				if not best or cs &gt; best.score then
+					best = { members = members, score = cs }
+				end
+			end
+		end
+		return best
+	end
+	-- the front face of a cluster: the furthest point along the nose, centred on the cluster
+	local function frontFace(members)
+		local mn, mx = Vector3.new(math.huge, math.huge, math.huge), Vector3.new(-math.huge, -math.huge, -math.huge)
+		for _, m in ipairs(members) do
+			mn, mx = vmin(mn, m.pos - m.e), vmax(mx, m.pos + m.e)
+		end
+		local c = (mn + mx) / 2
+		return Vector3.new(frontSign &gt; 0 and mx.X or mn.X, c.Y, c.Z)
+	end
+
+	local lamps = {}
+	local data = HeadlightData and id and HeadlightData[id]
+	for i = 1, 2 do
+		local cl = bestCluster(sides[i])
+		local lamp = { parts = {}, score = 0 }
+		if cl then
+			lamp.focus, lamp.score, lamp.source = frontFace(cl.members), cl.score, "finder"
+			for _, m in ipairs(cl.members) do
+				table.insert(lamp.parts, m.part)
+			end
+		end
+		local frac = data and (i == 1 and data.R or data.L)
+		if frac then
+			local p = RevealFx.FromFraction(frac, center, size, frontSign)
+			-- keep the finder's meshes only when they sit on the hand-placed lamp
+			if not (lamp.focus and (lamp.focus - p).Magnitude &lt; L * 0.12) then
+				lamp.parts = {}
+			end
+			lamp.focus, lamp.source = p, "data"
+		end
+		lamps[i] = lamp
+	end
+	local commonParts = {}
+	for _, c in ipairs(common) do
+		table.insert(commonParts, c.part)
+	end
+	for i = 1, 2 do
+		local lamp, other = lamps[i], lamps[3 - i]
+		if not lamp.focus then
+			local side = i == 1 and 1 or -1
+			if #common &gt; 0 then
+				local face = frontFace(common)
+				local half = 0
+				for _, c in ipairs(common) do
+					half = math.max(half, math.abs(c.pos.Z - center.Z) + c.e.Z)
+				end
+				lamp.focus = Vector3.new(face.X, face.Y, center.Z + frontSign * side * half * 0.8)
+				lamp.source, lamp.shared = "bar", true
+			elseif other.focus and other.source ~= "guess" then
+				lamp.focus = Vector3.new(other.focus.X, other.focus.Y, 2 * center.Z - other.focus.Z)
+				lamp.source = "mirror"
+			else
+				lamp.focus = center + Vector3.new(frontSign * L * 0.5, H * 0.05, frontSign * side * W * 0.31)
+				lamp.source = "guess"
+			end
+		end
+	end
+	return { frontSign = frontSign, center = center, size = size, lamps = lamps, common = commonParts }
 end
 
 local function copyLens(part, parent)
 	local lens = part:Clone()
-	if not lens then return end
+	if not lens then
+		return
+	end
 	for _, child in ipairs(lens:GetChildren()) do
 		if child:IsA("SpecialMesh") then
 			child.TextureId = ""
@@ -21048,80 +21911,57 @@ local function copyLens(part, parent)
 			child:Destroy()
 		end
 	end
-	if lens:IsA("MeshPart") then lens.TextureID = "" end
+	if lens:IsA("MeshPart") then
+		lens.TextureID = ""
+	end
 	lens.Anchored, lens.CanCollide, lens.CanTouch, lens.CanQuery = true, false, false, false
 	lens.Material, lens.Color, lens.Transparency = Enum.Material.Neon, Color3.fromRGB(225, 241, 255), 1
 	lens.Parent = parent
 	return { part = lens, alpha = 0.08 }
 end
 
-function RevealFx.HeadlightRig(model, parent, scene, center, size)
-	local groups = { {}, {} }
-	local common = {}
-	for _, part in ipairs(model:GetDescendants()) do
-		if part:IsA("BasePart") and part.Transparency &lt; 1 and isFrontLens(part.Name) then
-			local offset = part.Position - center
-			local cf, half = part.CFrame, part.Size / 2
-			local width = 2 * (math.abs(cf.RightVector.Z) * half.X + math.abs(cf.UpVector.Z) * half.Y
-				+ math.abs(cf.LookVector.Z) * half.Z)
-			local length = 2 * (math.abs(cf.RightVector.X) * half.X + math.abs(cf.UpVector.X) * half.Y
-				+ math.abs(cf.LookVector.X) * half.Z)
-			if offset.X &gt; size.X * 0.22 and length &lt; size.X * 0.34 then
-				if math.abs(offset.Z) &gt; size.Z * 0.115 and width &lt; size.Z * 0.48 then
-					table.insert(groups[offset.Z &gt; 0 and 1 or 2], part)
-				elseif math.abs(offset.Z) &lt; size.Z * 0.115 and width &gt; size.Z * 0.35 and width &lt;= size.Z * 1.04 then
-					table.insert(common, part)
-				end
-			end
-		end
-	end
-
-	-- A wide, single piece (a light bar or both lenses welded in one mesh) is retained intact.
-	-- The camera isolates each end for the individual shots.
+-- Builds the lit lens copies (Neon, hidden until lit) in `parent` (the "Headlights" viewport).
+-- The model sits at its pivot = identity (UI.ShowReveal), so car-local = viewport world.
+-- Returns lamps ({ focus, surfaces, shared, source }), the shared light-bar surfaces, and the analysis.
+function RevealFx.HeadlightRig(model, parent, scene, id)
+	local pivot = model:GetPivot()
+	local found = RevealFx.FindHeadlights(model, pivot, id)
 	local commonSurfaces = {}
-	if #groups[1] == 0 or #groups[2] == 0 then
-		for _, part in ipairs(common) do
+	local anyShared = found.lamps[1].shared or found.lamps[2].shared
+	if anyShared then
+		for _, part in ipairs(found.common) do
 			local surface = copyLens(part, parent)
-			if surface then table.insert(commonSurfaces, surface) end
+			if surface then
+				table.insert(commonSurfaces, surface)
+			end
 		end
 	end
 	local lamps = {}
-	for i, meshes in ipairs(groups) do
-		local side = i == 1 and 1 or -1
+	for i, lamp in ipairs(found.lamps) do
 		local surfaces = {}
-		local weighted, weight = Vector3.zero, 0
-		for _, part in ipairs(meshes) do
+		for _, part in ipairs(lamp.parts) do
 			local surface = copyLens(part, parent)
 			if surface then
 				table.insert(surfaces, surface)
-				local support = math.max(0.02, part.Size.Magnitude)
-				weighted += part.Position * support
-				weight += support
 			end
 		end
-		local support = common[1]
-		local opposite = groups[3 - i][1]
-		local focus
-		if weight &gt; 0 then
-			focus = weighted / weight
-		elseif support then
-			focus = Vector3.new(support.Position.X, support.Position.Y, center.Z + side * size.Z * 0.31)
-		elseif opposite then
-			focus = Vector3.new(opposite.Position.X, opposite.Position.Y, 2 * center.Z - opposite.Position.Z)
-		else
-			focus = center + Vector3.new(size.X * 0.46, -size.Y * 0.12, side * size.Z * 0.31)
+		local focus = pivot * lamp.focus
+		if lamp.source == "guess" and scene then
+			-- no lens anywhere: put the target on the body's real front surface
+			local out = pivot:VectorToWorldSpace(Vector3.new(found.frontSign * found.size.X * 0.25, 0, 0))
+			local hit = scene:Raycast(focus + out, -out * 2.5)
+			if hit then
+				focus = hit.Position
+			end
 		end
-		if #surfaces == 0 and #commonSurfaces == 0 then
-			local hit = scene:Raycast(focus + Vector3.new(size.X * 0.18, 0, 0), Vector3.new(-size.X * 0.38, 0, 0))
-			if hit then focus = hit.Position end
-		end
-		lamps[i] = { focus = focus, surfaces = surfaces, shared = #surfaces == 0 and #commonSurfaces &gt; 0 }
+		lamps[i] = { focus = focus, local_ = lamp.focus, surfaces = surfaces, shared = lamp.shared and #commonSurfaces &gt; 0,
+			source = lamp.source, score = lamp.score }
 	end
-	return lamps, commonSurfaces
+	return lamps, commonSurfaces, found
 end
 
 return RevealFx
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX38C9AB3E96B4459FBD5EBE858D48878A"><Properties><string name="Name">Rewards</string><ProtectedString name="Source">-- GIFTS: 7-day login streak + playtime chests. Button in the left column, red dot when something can be claimed.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX57F5445DAA8A4569BCBBE3F9C8002E41"><Properties><string name="Name">Rewards</string><ProtectedString name="Source">-- GIFTS: 7-day login streak + playtime chests. Button in the left column, red dot when something can be claimed.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared:WaitForChild("Net"))
@@ -21284,7 +22124,7 @@ function RW.Start(ui)
 end
 
 return RW
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX77ACE670F6EB42A896314AB72489A32C"><Properties><string name="Name">Settings</string><ProtectedString name="Source">-- SETTINGS: music + sound-effect volume sliders and on/off switches. Saved in the player's profile
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX3D9FEC22CE5F47008617817C8BF8E3D1"><Properties><string name="Name">Settings</string><ProtectedString name="Source">-- SETTINGS: music + sound-effect volume sliders and on/off switches. Saved in the player's profile
 -- (DataService.SanitizeSettings), applied on join. Switches are read by other modules as LocalPlayer attributes
 -- "Opt_&lt;name&gt;" (false = off): markers (Markers), guide (Guidance), shake (CineFx), fov (SpeedLanes);
 -- notifications go through UI.SetNotificationsEnabled.
@@ -21515,7 +22355,7 @@ function Settings.Start(ui)
 end
 
 return Settings
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXEBEF839D7E9648EBBD48254B0D4B7A8E"><Properties><string name="Name">SpeedLanes</string><ProtectedString name="Source">-- Safe-zone sprint (v26, replaces the old speed lanes): anywhere in the plaza (MapConfig.ZoneAt == "plaza") except on
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX393E178C257348F08A414466603DC371"><Properties><string name="Name">SpeedLanes</string><ProtectedString name="Source">-- Safe-zone sprint (v26, replaces the old speed lanes): anywhere in the plaza (MapConfig.ZoneAt == "plaza") except on
 -- the garage plots, the player runs at 2x their own walk speed (state.walkSpeed, perks and gears included), ramping in
 -- and out over 0.25 s, with a slightly wider FOV and a few wind streaks while moving. No boost on the bases and none
 -- outside the arch. Also the single owner of Humanoid.WalkSpeed on the client.
@@ -21631,7 +22471,7 @@ function SpeedLanes.Start(getBaseSpeed)
 end
 
 return SpeedLanes
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXF2B1111BFE564EB4ABACD8687865356F"><Properties><string name="Name">Trade</string><ProtectedString name="Source">-- Trading UI: TRADE button (right side) -&gt; pick a player -&gt; request; incoming request card; two-sided trade window.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX2471853306644C4283D38C490BDFD7AC"><Properties><string name="Name">Trade</string><ProtectedString name="Source">-- Trading UI: TRADE button (right side) -&gt; pick a player -&gt; request; incoming request card; two-sided trade window.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -21957,7 +22797,7 @@ function TR.Start(ui)
 end
 
 return TR
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX9BA0F69457C14CA8A8DB8F5E0147E326"><Properties><string name="Name">TrapVisuals</string><ProtectedString name="Source">-- Throw platform levels on the client (v24):
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXBDB0257B05BB4CEA9496C6423557C367"><Properties><string name="Name">TrapVisuals</string><ProtectedString name="Source">-- Throw platform levels on the client (v24):
 --   * spins the "TrapSpin" models (the geared turntable ring) that BaseService builds on every owned base nearby
 --   * scales the "TrapSpark" emitters (metal grinding sparks) with Perf (LOW = fewer sparks)
 --   * an "Upgrade Platform" prompt at your own trap (client-only, so only the owner sees it): hold to buy the next level
@@ -22252,7 +23092,7 @@ function TrapVisuals.Start(ui, storeModule, cine)
 end
 
 return TrapVisuals
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX9BD69BBECA8E48C8B084B123C4AF9835"><Properties><string name="Name">Tutorial</string><ProtectedString name="Source">-- First-time tutorial (10 steps) and, afterwards, the "next goal" line. One objective card at the top,
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX302995C118AC4D26BB225A1C05A33E42"><Properties><string name="Name">Tutorial</string><ProtectedString name="Source">-- First-time tutorial (10 steps) and, afterwards, the "next goal" line. One objective card at the top,
 -- a guide beam + marker in the world, and a pulse on the button you need. Progress is saved on the server
 -- (DataService.TutorialSteps must match DONE - 1).
 --   1 run to the City (sprint, arch)          6 upgrade your platform (skipped if it can't be paid)
@@ -22630,7 +23470,7 @@ function Tut.Start(ui, cine, guide)
 end
 
 return Tut
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX843E449AE78B4C6995FAE786B25282B2"><Properties><string name="Name">UIExtra</string><ProtectedString name="Source">-- Extra HUD + panels: Pit Stop perks, Golden Magnate donations, combo meter, contracts, hot drop banner, boosts.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX2758F693C52F48D587F8532A83F48948"><Properties><string name="Name">UIExtra</string><ProtectedString name="Source">-- Extra HUD + panels: Pit Stop perks, Golden Magnate donations, combo meter, contracts, hot drop banner, boosts.
 local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
 local ProximityPromptService = game:GetService("ProximityPromptService")
@@ -23807,7 +24647,7 @@ function X.Init(ui)
 end
 
 return X
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX83B3C28253E84EDFAFF3006EBD35AC51"><Properties><string name="Name">VoidStage</string><ProtectedString name="Source">-- v26 throw cinematic in a black void (client only, visual only: the server already decided the result).
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXC48E0515DFF44237BFB0F477AE050142"><Properties><string name="Name">VoidStage</string><ProtectedString name="Source">-- v26 throw cinematic in a black void (client only, visual only: the server already decided the result).
 --   VoidStage.Play(res, ctx, opts)   the player throws the parts onto a podium (only the player, the podium and the parts
 --                                    are lit; everything else is pure black) -&gt; the podium spins up with a rarity aura -&gt;
 --                                    flash, the car bursts out at the lens -&gt; void road: white lane lines only, the car
@@ -25147,7 +25987,7 @@ function VS.Teardown(ctx, camBack)
 end
 
 return VS
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX06A7268443B0481F8A568043ED3444A7"><Properties><string name="Name">ZoneFx</string><ProtectedString name="Source">-- Per-district hazards on the client: level-crossing lights/arms (docks), sandstorm (desert),
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXB32197BC3F354C7DA59DE629F9548E45"><Properties><string name="Name">ZoneFx</string><ProtectedString name="Source">-- Per-district hazards on the client: level-crossing lights/arms (docks), sandstorm (desert),
 -- jet blast behind taxiing planes (airport), rain + lightning (storm).
 local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
@@ -25342,7 +26182,7 @@ function ZoneFx.Start()
 end
 
 return ZoneFx
-</ProtectedString></Properties></Item></Item></Item></Item><Item class="ReplicatedFirst" referent="RBX60776FB8ADD0453495F401CF7C25D646"><Properties><string name="Name">ReplicatedFirst</string></Properties><Item class="ModuleScript" referent="RBX72A64D454BDE4D34B722B6BEF37A3795"><Properties><string name="Name">LoadingScreen</string><ProtectedString name="Source">local Players = game:GetService("Players")
+</ProtectedString></Properties></Item></Item></Item></Item><Item class="ReplicatedFirst" referent="RBX6D7CCEFEB7C04EECB4930A1ADFC3771B"><Properties><string name="Name">ReplicatedFirst</string></Properties><Item class="ModuleScript" referent="RBXC758C1A500FE42BE9B50E208188CB411"><Properties><string name="Name">LoadingScreen</string><ProtectedString name="Source">local Players = game:GetService("Players")
 local Loading = {}
 local screen, status, bar, skip, picker, progressBox, controlled
 local DEVICE_ATTRIBUTE = "CHStartupDevice"
@@ -25555,7 +26395,7 @@ function Loading.Hide()
 end
 
 return Loading
-</ProtectedString></Properties></Item><Item class="LocalScript" referent="RBX621F26F6159348B6AC8E055C95572B04"><Properties><string name="Name">Startup</string><ProtectedString name="Source">local ReplicatedFirst = game:GetService("ReplicatedFirst")
+</ProtectedString></Properties></Item><Item class="LocalScript" referent="RBXB5EB83F6DD8B469482E51F07DA1D7325"><Properties><string name="Name">Startup</string><ProtectedString name="Source">local ReplicatedFirst = game:GetService("ReplicatedFirst")
 local Loading = require(script.Parent:WaitForChild("LoadingScreen"))
 
 Loading.Show()

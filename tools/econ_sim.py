@@ -54,7 +54,6 @@ GEAR = {g["id"]: g for g in lt(Gear.List)}
 RAR = lt(Car.RarityOrder)
 POOL = {r: [d["income"] for d in (lt(Car.ByRarity[r]) or [])] for r in RAR}
 POOL_IDX = {d["id"]: i for r in RAR for i, d in enumerate(lt(Car.ByRarity[r]) or [])}
-POINTS = {k: v["points"] for k, v in lt(Part.Parts).items()}
 ZONES = lt(Map.ZoneOrder)
 UNLOCK = lt(Eco.ZoneUnlock)
 SPAWN = lt(Part.SpawnTables)
@@ -199,14 +198,16 @@ class Player:
         return cap, hunt + trip, pdeath
 
     def zone_value(self, z):
-        # v27: one car per bank (all parts in one throw): the expected income of a car rolled on a full bag's points
+        # v28: one car per bank (all parts in one throw): the expected income of a car rolled on a full bag's
+        # expected part counts (CarConfig.ChancesForParts: average part rarity, capped by the part count)
         cap, dur, pd = self.run_stats(z)
-        pts = 0
+        counts = {}
         for (risk, share) in zip(("safe", "risky", "road"), P["risk_mix"]):
             table = SPAWN[z].get(risk) or SPAWN[z]["safe"]
             tot = sum(w for _, w in table)
-            pts += share * sum(w / tot * POINTS[p] for p, w in table)
-        row = lt(Car.ChancesForPoints(max(1, pts * cap)))
+            for p, w in table:
+                counts[p] = counts.get(p, 0) + share * w / tot * cap
+        row = lt(Car.ChancesForParts(L.table_from(counts), self.luck(), 0))
         ev = sum(row[r] / 100 * statistics.mean(POOL[r]) for r in RAR if POOL[r])
         return ev * (1 - pd) / dur
 
@@ -224,21 +225,21 @@ class Player:
             self.parts[p] += 1
 
     def throw_all(self):
-        """v27 CaptureService.Throw: every banked part goes in (rarest first, up to MaxBatch), ONE car comes out"""
-        n, points = 0, 0
+        """v28 CaptureService.Throw: every banked part goes in (rarest first, up to MaxBatch), ONE car comes out"""
+        n, counts = 0, {}
         for part in reversed(ORDER):
             k = min(self.parts[part], Eco.MaxBatch - n)
             if k > 0:
                 self.parts[part] -= k
                 n += k
-                points += k * POINTS[part]
+                counts[part] = k
         if n:  # the void cinematic + the reveal card
-            self.throw(points)
+            self.throw(counts)
             self.wait(Eco.ThrowAnimTime + P["reveal_ui"])
 
-    def throw(self, points):
-        # the real roll: CarConfig.RollPoints (points curve, pity row, luck: Lucky perk x platform level, capped x3)
-        rar, d = Car.RollPoints(points, self.pity, self.rng.random(), self.rng.random(), self.luck())
+    def throw(self, counts):
+        # the real roll: CarConfig.RollParts (average part rarity, part-count cap, noise, pity; luck: Lucky perk x platform, cap x3)
+        rar, d, _ = Car.RollParts(L.table_from(counts), self.pity, self.rng.random(), self.rng.random(), self.luck(), self.rng.random())
         self.pity = 0 if Car.IsHighTier(rar) else self.pity + 1
         i = POOL_IDX[d["id"]]
         if (rar, i) not in self.discovered:
@@ -381,6 +382,94 @@ TARGETS = [("first car", 0, 0.05), ("unlock highway", 0.02, 0.2), ("unlock neon"
            ("R1 unlock docks", 1.0, 2.5), ("rebirth 3", 4.5, 9), ("R3 unlock circuit", 5.5, 10), ("colosseum (final boss)", 10, 16)]
 
 
+DRAFT_NOISE = dict(down=0.08, up=0.08, upMax=0.25)  # the owner's v28 draft noise (the examples were written for it)
+
+
+def ref_chances(counts, luck=1.0, pity=0):
+    """independent Python model of CarConfig.ChancesForParts (the spec): avg tier, part-count cap, noise, pity"""
+    tier = {k: RAR.index(v["rarity"]) + 1 for k, v in lt(Part.Parts).items()}
+    need = lt(Eco.TierMinParts)
+    nz = lt(Eco.RollNoise)
+    n = sum(counts.values())
+    avg = sum(k * tier[p] for p, k in counts.items()) / n
+    cap = max(i + 1 for i, r in enumerate(RAR) if n >= need[r])
+    down, up = nz["down"], min(nz["upMax"], nz["up"] * max(1.0, luck))
+    floor_t = min(4, cap) if pity >= Eco.PityThreshold - 1 else 1
+    out = {r: 0.0 for r in RAR}
+    base, f = math.floor(avg), avg - math.floor(avg)
+    for t, w in ((base, 1 - f), (base + 1, f)):
+        if w <= 0:
+            continue
+        t = min(t, cap)
+        for d, pd in ((-1, down), (0, 1 - down - up), (1, up)):
+            out[RAR[max(floor_t, max(1, min(cap, t + d))) - 1]] += 100 * w * pd
+    return out
+
+
+def roll_check():
+    """v28 unit check of CarConfig.RollParts / ChancesForParts; exits 1 on a failure"""
+    fails = []
+
+    def check(ok, what):
+        print(("  ok   " if ok else "  FAIL ") + what)
+        if not ok:
+            fails.append(what)
+
+    def row(counts, luck=1, pity=0):
+        return lt(Car.ChancesForParts(L.table_from(counts), luck, pity))
+
+    cases = [("1 Leg", {"core": 1}), ("8 Leg", {"core": 8}), ("1 Leg + 2 Common", {"core": 1, "bolts": 2}),
+             ("3 Rare", {"engine": 3}), ("5 Epic", {"turbo": 5}), ("12 Mythic", {"quantum_core": 12}),
+             ("20 Common", {"bolts": 20})]
+    extra = [("8 Leg, luck x1.54", {"core": 8}, 1.54, 0), ("2 Epic + 2 Rare, x3", {"turbo": 2, "engine": 2}, 3, 0),
+             ("3 Rare, pity", {"engine": 3}, 1, Eco.PityThreshold), ("5 Rare, pity", {"engine": 5}, 1, Eco.PityThreshold)]
+    shipped = lt(Eco.RollNoise)
+    tables = {}
+    for label, noise in (("owner draft noise", DRAFT_NOISE), ("shipped noise", shipped)):
+        for k, v in noise.items():
+            Eco.RollNoise[k] = v
+        print(f"\nChancesForParts, {label} (down {noise['down']}, up {noise['up']} x luck, max {noise['upMax']}), no luck / pity")
+        print(f"{'throw':22s} " + " ".join(f"{x[:6]:>6s}" for x in RAR) + "   likely")
+        tables[label] = {}
+        for name, c, *lp in cases + extra:
+            luck, pity = (lp + [1, 0])[:2]
+            r = row(c, luck, pity)
+            tables[label][name] = r
+            print(f"{name:22s} " + " ".join(f"{r[x]:6.2f}" for x in RAR) + f"   {Car.MostLikely(L.table_from(r))[0]}")
+        # the Luau odds match the independent model for many throws
+        rng, worst = random.Random(3), 0.0
+        for _ in range(400):
+            c = {p: rng.randint(1, 6) for p in rng.sample(ORDER, rng.randint(1, 4))}
+            luck, pity = rng.choice((1, 1.3, 3)), rng.choice((0, Eco.PityThreshold))
+            a, b = row(c, luck, pity), ref_chances(c, luck, pity)
+            worst = max(worst, max(abs(a[x] - b[x]) for x in RAR), abs(sum(a.values()) - 100))
+        check(worst < 1e-6, f"[{label}] ChancesForParts == spec model, rows sum to 100 (400 random throws, max err {worst:.1e})")
+        errs = lt(Car.Validate()) or []
+        check(not errs, f"[{label}] CarConfig.Validate() " + ("clean (incl. monotonic check)" if not errs else str(errs[:3])))
+    print()
+    d, s = tables["owner draft noise"], tables["shipped noise"]
+    for name, t in (("draft", d), ("shipped", s)):
+        check(t["1 Leg"]["Uncommon"] + t["1 Leg"]["Common"] > 99.99 and t["1 Leg"]["Uncommon"] > 90,
+              f"[{name}] 1 Legendary part -> Uncommon (the cap), sometimes Common")
+        check(t["8 Leg"]["Legendary"] >= 80, f"[{name}] 8 Legendary -> Legendary >= 80%")
+        check(Car.MostLikely(L.table_from(t["12 Mythic"]))[0] == "Mythic", f"[{name}] 12 Mythic -> mostly Mythic")
+    r = d["1 Leg + 2 Common"]
+    check(abs(r["Uncommon"] - 2 / 3 * 84 - 1 / 3 * 8) < 1e-6 and abs(r["Rare"] - 2 / 3 * 8 - 1 / 3 * 92) < 1e-6,
+          "[draft] 1 Legendary + 2 Common (avg 2.33) -> Uncommon 2/3 / Rare 1/3 +- noise")
+    # deterministic dice: RollParts with r1/r2/r3 from a seeded rng matches the odds (shipped noise)
+    rng, hits = random.Random(7), {x: 0 for x in RAR}
+    for _ in range(20000):
+        rar, _, _ = Car.RollParts(L.table_from({"core": 1, "bolts": 2}), 0, rng.random(), rng.random(), 1, rng.random())
+        hits[rar] += 1
+    r = s["1 Leg + 2 Common"]
+    check(all(abs(hits[x] / 200 - r[x]) < 1.5 for x in RAR), "[shipped] RollParts dice match ChancesForParts (20k rolls)")
+    rar, _, hit = Car.RollParts(L.table_from({"engine": 3}), Eco.PityThreshold, 0.99, 0.5, 1, 0.5)
+    check(rar == "Rare" and not hit, "pity with 3 parts (cap Rare): stays Rare, pity not consumed")
+    rar, _, hit = Car.RollParts(L.table_from({"bolts": 5}), Eco.PityThreshold, 0.5, 0.5, 1, 0.5)
+    check(rar == "Epic" and hit, "pity with 5 Commons lifts the car to Epic")
+    raise SystemExit(1 if fails else 0)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--runs", type=int, default=1)
@@ -388,7 +477,10 @@ def main():
     ap.add_argument("--no-gears", action="store_true")
     ap.add_argument("--no-trap", action="store_true")
     ap.add_argument("--quiet", action="store_true", help="milestones only")
+    ap.add_argument("--roll-check", action="store_true", help="unit check of the v28 roll and exit")
     a = ap.parse_args()
+    if a.roll_check:
+        roll_check()
     P["gears"], P["trap"] = not a.no_gears, not a.no_trap
     if not a.quiet:
         print("income per car (CarConfig.IncomeAt, per second, before index/perk/rebirth multipliers)")
