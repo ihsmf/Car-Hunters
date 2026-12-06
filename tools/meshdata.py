@@ -13,7 +13,14 @@ def modules(x):
     for n, s in re.findall(r'<Item class="ModuleScript" referent="[^"]*"><Properties><string name="Name">(\w+)</string>'
                            r'<ProtectedString name="Source">(.*?)</ProtectedString>', seg, re.S):
         out[n] = s[9:-3] if s.startswith("<![CDATA[") else html.unescape(s)
+        if out[n].startswith(SLIM):  # slimmed in the place (studio.py pack): the full data lives on disk
+            import os
+            f = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "shared", "Meshes", n + ".luau")
+            out[n] = open(f, encoding="utf-8").read()
     return out
+
+
+SLIM = "-- SLIM"
 
 
 DISK_ONLY = ("Ball_", "Rv_", "Shot")  # meshes uploaded from src/shared/Meshes without being stored in the place (balls, reveal props)

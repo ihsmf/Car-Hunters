@@ -11,7 +11,7 @@ STUDIO = os.path.join(ROOT, "studio")
 PLACE = os.path.join(STUDIO, "CueHunters.rbxlx")
 SRC = os.path.join(STUDIO, "src")
 MESH_DIR = os.path.join(ROOT, "src", "shared", "Meshes")
-EDITED = ["Config", "UI", "Throw", "HeavenlyBreak", "MeshBuilder", "Visuals", "Main", "Training", "Map", "RewardShowcase", "StrikeFX", "ShotPose", "CueFx", "Art", "BallArt"]
+EDITED = ["Config", "UI", "Throw", "HeavenlyBreak", "MeshBuilder", "Visuals", "Main", "Training", "Map", "RewardShowcase", "StrikeFX", "ShotPose", "CueFx", "Art", "BallArt", "Loading"]
 MESHES = ["FinaleComputer", "FinaleCity", "FinaleNature", "FinaleGod", "FinalePlanet", "FinaleRobloxPlanet", "HallWall", "HallCeiling", "DecoLantern", "DecoCrystal", "DecoGift",
           "DecoTree", "DecoSnowman", "DecoCandyCane", "DecoMushroom", "DecoCactus", "DecoShell", "DecoGear", "DecoPlanet",
           "DecoPalm", "DecoTorch", "DecoTrophy", "DecoLotus", "DecoGarland"]
@@ -75,6 +75,30 @@ def inject_hall(x):
     return x[:world.end()] + hall.build_xml(x) + x[world.end():]
 
 
+def slim(x):
+    """Every Shared.Meshes module whose mesh is uploaded (ReplicatedStorage.MeshAssets) becomes a stub: MeshBuilder
+    clones the uploaded MeshParts, so ~30 MB of vertex data no longer replicates to each joining player. The full data
+    stays in src/shared/Meshes (tools/meshdata.py reads it from there)."""
+    import bake, meshdata
+    ready = bake.load()
+    m = re.search(r'<Item class="Folder" referent="[^"]*"><Properties><string name="Name">Meshes</string></Properties>', x)
+    a, b = m.start(), item_end(x, m.start())
+    seg = x[a:b]
+    count = [0, 0]
+
+    def stub(mm):
+        n = mm.group(2)
+        if n not in ready or not os.path.exists(os.path.join(MESH_DIR, n + ".luau")):
+            return mm.group(0)
+        count[0] += 1
+        count[1] += len(mm.group(3))
+        return mm.group(1) + encode(f"{meshdata.SLIM}: uploaded, ReplicatedStorage.MeshAssets.{n} (data: src/shared/Meshes/{n}.luau)\nreturn false\n") + mm.group(4)
+    seg = re.sub(r'(<Item class="ModuleScript" referent="[^"]*"><Properties><string name="Name">(\w+)</string><ProtectedString name="Source">)(.*?)(</ProtectedString>)',
+                 stub, seg, flags=re.S)
+    print(f"slim: {count[0]} mesh modules stubbed, {count[1] / 1e6:.1f} MB less to replicate")
+    return x[:a] + seg + x[b:]
+
+
 def pack():
     x = open(PLACE, encoding="utf-8").read()
     for n in EDITED:
@@ -115,6 +139,7 @@ def pack():
     x = bake.apply(x)  # uploaded meshes -> real MeshParts
     import zfight
     x = zfight.apply(x)  # coplanar overlapping faces flicker: lift the smaller one off
+    x = slim(x)  # mesh data that is uploaded never ships to clients
     ET.fromstring(x)  # the place must still be valid XML
     open(PLACE, "w", encoding="utf-8").write(x)
     out = os.path.join(STUDIO, "CueHunters-Studio-Full.zip")

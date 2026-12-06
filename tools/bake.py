@@ -62,7 +62,7 @@ def meshpart(name, pos, rot, size, init, mesh_id, color, neon, shadow, attribute
         + (f'<float name="Transparency">0.25</float>' if name in GLASS and not neon else "") +
         f'<bool name="Anchored">{str(anchored).lower()}</bool><bool name="CanCollide">false</bool><bool name="CanQuery">false</bool>'
         f'<bool name="CanTouch">false</bool><bool name="CastShadow">{str(shadow).lower()}</bool><bool name="Massless">true</bool>'
-        f'<token name="CollisionFidelity">2</token><token name="RenderFidelity">{1 if max(size) < 60 else 0}</token>{a}</Properties></Item>')
+        f'<token name="CollisionFidelity">2</token><token name="RenderFidelity">0</token>{a}</Properties></Item>')
 
 
 def load():
