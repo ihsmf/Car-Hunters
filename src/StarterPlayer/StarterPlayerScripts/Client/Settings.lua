@@ -4,6 +4,7 @@
 -- notifications go through UI.SetNotificationsEnabled.
 -- The experience owner (Shared/Owner) also gets an OWNER section: GOD MODE / INFINITE MONEY / NEWBIE MODE (server
 -- switches, OwnerService; shown from state.owner) and HIDE ALL UI (local, OwnerTools). The panel then scrolls.
+-- v28 cartoon look (UI.Kit().v28): candy rows, switches and sliders on the blue -> violet panel.
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -51,21 +52,28 @@ local function refresh()
 			wd.knob.Position = UDim2.new(cur[key], 0, 0.5, 0)
 			wd.value.Text = math.floor(cur[key] * 100 + 0.5) .. "%"
 		else
-			wd.btn.SetText(cur[key] and "ON" or "OFF")
-			wd.btn.SetColor(cur[key] and P.green or P.grey)
+			wd.btn.Set(cur[key])
 		end
 	end
 end
 
--- v23: every setting is its own white card row (ink outline + shadow) so it reads on the cream panel
-local ROW_H, ROW_STEP = 54, 64
+-- v28 look (docs/figma/v28_*): the blue -> violet panel with the SETTINGS ribbon, a scroll well, section headers
+-- (blue GAME with a checker strip, red OWNER ONLY with the crown) and candy rows: game rows blue, owner rows purple,
+-- each with a candy icon badge, a Luckiest title, a Fredoka hint and a candy switch / pink or orange slider
+local W = 720
+local ROW_H, HEAD_H = 76, 48
 
--- OWNER section (owner only): key, title, hint. "hide" is local (OwnerTools), the others are server flags
+-- OWNER section (owner only): key, title, hint, icon, badge style. "hide" is local (OwnerTools), the others are server flags
 local OWNER_ROWS = {
-	{ "god", "GOD MODE", "Traffic and hazards never wreck you. Progress saves." },
-	{ "money", "INFINITE MONEY", "Test mode: nothing is saved while it is on." },
-	{ "newbie", "NEWBIE MODE", "Test mode: play a brand-new profile. Real save untouched." },
-	{ "hide", "HIDE ALL UI", "H key or the eye (bottom-right) brings it back." },
+	{ "god", "GOD MODE", "Traffic and hazards never wreck you. Progress saves.", "shield", "blue" },
+	{ "money", "INFINITE MONEY", "Test mode: nothing is saved while it is on.", "bag", "gold" },
+	{ "newbie", "NEWBIE MODE", "Test mode: play a brand-new profile. Real save untouched.", "sprout", "green" },
+	{ "hide", "HIDE ALL UI", "H key or the eye (bottom-right) brings it back.", "eye", "pink" },
+}
+-- game switches: key, title, hint, icon, badge style
+local SWITCH_LOOK = {
+	markers = { "MAP MARKERS", "Arrows and markers to parts and places", "park", "blue" },
+	notes = { "NOTIFICATIONS", "Pop-up messages while you play", "trophy", "gold" },
 }
 local ownerWidgets = {}
 local ownerPending = {} -- key -> value asked for, until the server state answers
@@ -83,26 +91,131 @@ end
 
 local function refreshOwner()
 	for key, btn in pairs(ownerWidgets) do
-		local on = ownerValue(key)
-		btn.SetText(on and "ON" or "OFF")
-		btn.SetColor(on and (key == "hide" and P.green or P.red) or P.grey)
+		btn.Set(ownerValue(key))
 	end
 end
-local function rowCard(parent, i)
-	return K.card(parent, { Position = UDim2.fromOffset(0, (i - 1) * ROW_STEP), Size = UDim2.new(1, 0, 0, ROW_H), Radius = 16, ZIndex = 22 })
+
+-- a slab under a frame (same shape, darker colour, ink outline)
+local function slabbed(parent, props, colors, radius, depth, strokeW)
+	local K8 = K.v28
+	local holder = K.new("Frame", { BackgroundTransparency = 1, BorderSizePixel = 0 }, parent)
+	for k, v in pairs(props) do
+		holder[k] = v
+	end
+	local slab = K.new("Frame", { Name = "Slab", BackgroundColor3 = colors[3], BorderSizePixel = 0, Position = UDim2.fromOffset(0, depth), Size = UDim2.new(1, 0, 1, -depth), ZIndex = 1 }, holder)
+	K.corner(slab, radius)
+	K8.stroke(slab, strokeW or 5)
+	local face = K.new("Frame", { Name = "Face", BackgroundColor3 = P.white, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, -depth), ZIndex = 2 }, holder)
+	K.corner(face, radius)
+	K8.stroke(face, strokeW or 5)
+	K8.grad(face, colors[1], colors[2])
+	return face, holder, slab
 end
 
-local function slider(parent, i, key, title)
-	local r = rowCard(parent, i)
-	K.text(r, { Text = title, TextSize = 20, TextColor3 = P.ink, Outline = false, Position = UDim2.fromOffset(16, 12), Size = UDim2.fromOffset(204, 30), ZIndex = 24 })
-	-- recessed track (the knob still follows the finger over the whole track)
-	local track = K.inset(r, { Class = "TextButton", Position = UDim2.fromOffset(230, 21), Size = UDim2.fromOffset(250, 12), Radius = 6, ZIndex = 24 })
-	local fill = K.new("Frame", { Size = UDim2.fromScale(cur[key], 1), BackgroundColor3 = P.blue, ZIndex = 25 }, track)
-	K.corner(fill, 6)
-	local knob = K.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(cur[key], 0, 0.5, 0), Size = UDim2.fromOffset(26, 26), BackgroundColor3 = P.white, ZIndex = 26 }, track)
-	K.corner(knob, 13)
-	K.stroke(knob, P.ink, 3)
-	local value = K.text(r, { Text = "", Font = K.BODY, TextSize = 18, TextColor3 = P.ink, Position = UDim2.fromOffset(500, 12), Size = UDim2.fromOffset(70, 30), ZIndex = 24 })
+local function header(parent, order, style, title, icon)
+	local K8 = K.v28
+	local face = slabbed(parent, { Name = "Header", Size = UDim2.new(1, -6, 0, HEAD_H + 6), LayoutOrder = order }, K8.CANDY[style], 18, 6)
+	K8.gloss(face, UDim2.fromOffset(14, 3), UDim2.new(1, -28, 0.42, 0), 10, 0.6, 0.05)
+	local x = 18
+	if icon then
+		K8.icon(face, icon, 50, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 8, 0.5, -2), ZIndex = 2 })
+		x = 64
+	end
+	K8.label(face, { Text = title, TextSize = 26, Position = UDim2.fromOffset(x, 0), Size = UDim2.fromOffset(300, HEAD_H), ZIndex = 2 })
+	K8.checker(face, 180, 14, 12, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -18, 0.5, 0), ZIndex = 2 })
+end
+
+-- a candy row -> face
+local function row(parent, order, owner, icon, iconStyle, title, hint)
+	local K8 = K.v28
+	local face = slabbed(parent, { Name = "Row", Size = UDim2.new(1, -6, 0, ROW_H + 6), LayoutOrder = order }, owner and K8.CANDY.owner or K8.CANDY.game, 24, 6)
+	K8.gloss(face, UDim2.fromOffset(18, 3), UDim2.new(1, -36, 0.36, 0), 12, 0.25, 0)
+	-- the icon badge: a little candy square
+	local bs = 58
+	local badge = slabbed(face, { Name = "IconBadge", Position = UDim2.fromOffset(10, math.floor((ROW_H - bs) / 2) - 2), Size = UDim2.fromOffset(bs, bs + 4), ZIndex = 2 },
+		K8.CANDY[iconStyle], 16, 4, 4)
+	K8.icon(badge, icon, 46, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = 2 })
+	K8.label(face, { Text = title, TextSize = 24, Position = UDim2.fromOffset(82, hint and 7 or 0), Size = UDim2.new(1, -230, 0, hint and 34 or ROW_H), ZIndex = 2 })
+	if hint then
+		K8.label(face, { Text = hint, Font = K.BODY, TextSize = 15, Color = K8.V.hint, Stroke = 1.5, Drop = 0, Position = UDim2.fromOffset(82, 42), Size = UDim2.new(1, -230, 0, 20),
+			ZIndex = 2 })
+	end
+	return face
+end
+
+-- candy on/off switch: green with the knob right (ON), grey with the knob left (OFF) -> api.Set(on)
+local function toggle(parent, onClick)
+	local K8 = K.v28
+	local w, h, depth = 128, 58, 6
+	local holder = K.new("Frame", { Name = "Toggle", BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -14, 0.5, -2),
+		Size = UDim2.fromOffset(w, h + depth), ZIndex = 3 }, parent)
+	local slab = K.new("Frame", { Name = "Slab", BackgroundColor3 = K8.CANDY.off[3], BorderSizePixel = 0, Position = UDim2.fromOffset(0, depth), Size = UDim2.fromOffset(w, h), ZIndex = 1 }, holder)
+	K.corner(slab, h / 2)
+	K8.stroke(slab, 5)
+	local face = K.new("TextButton", { Name = "Face", Text = "", AutoButtonColor = false, BackgroundColor3 = P.white, BorderSizePixel = 0, Size = UDim2.fromOffset(w, h), ZIndex = 2 }, holder)
+	K.corner(face, h / 2)
+	K8.stroke(face, 5)
+	local grad = K8.grad(face, K8.CANDY.off[1], K8.CANDY.off[2])
+	K8.gloss(face, UDim2.fromOffset(14, 3), UDim2.new(1, -28, 0.42, -3), 10, 0.7, 0.1)
+	local ks = h - 14
+	local knob = K.new("Frame", { Name = "Knob", BackgroundColor3 = P.white, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, h / 2, 0.5, 0),
+		Size = UDim2.fromOffset(ks, ks), ZIndex = 3 }, face)
+	K.corner(knob, ks)
+	K8.stroke(knob, 5)
+	K8.grad(knob, P.white, Color3.fromRGB(205, 214, 238))
+	local lbl = K8.label(face, { Text = "OFF", TextSize = 22, AlignX = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(h - 8, 0), Size = UDim2.fromOffset(w - h, h), ZIndex = 2 })
+	local api = { holder = holder, face = face }
+	local first = true
+	function api.Set(on)
+		local c = on and K8.CANDY.green or K8.CANDY.off
+		grad.Color = ColorSequence.new(c[1], c[2])
+		slab.BackgroundColor3 = c[3]
+		lbl.Text = on and "ON" or "OFF"
+		lbl.Parent.Position = UDim2.fromOffset(on and 8 or h - 8, 0)
+		local pos = on and UDim2.new(1, -h / 2, 0.5, 0) or UDim2.new(0, h / 2, 0.5, 0)
+		if first then
+			knob.Position = pos
+		else
+			K.tween(knob, 0.18, { Position = pos }, Enum.EasingStyle.Back)
+		end
+		first = false
+	end
+	face.MouseButton1Down:Connect(function()
+		face.Position = UDim2.fromOffset(0, depth - 2)
+	end)
+	local function up()
+		face.Position = UDim2.new()
+	end
+	face.MouseButton1Up:Connect(up)
+	face.MouseLeave:Connect(up)
+	face.Activated:Connect(function()
+		up()
+		UI.Sfx("click")
+		onClick()
+	end)
+	return api
+end
+
+local function slider(parent, order, key, title, icon, iconStyle, fillA, fillB)
+	local K8 = K.v28
+	local r = row(parent, order, false, icon, iconStyle, title, nil)
+	-- recessed navy track, candy fill, big white knob; a wide invisible hit box so the knob is easy to grab
+	local track = K.new("Frame", { Name = "Track", BackgroundColor3 = Color3.fromRGB(13, 17, 64), BorderSizePixel = 0, AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 290, 0.5, 0), Size = UDim2.new(1, -290 - 104, 0, 24), ZIndex = 3 }, r)
+	K.corner(track, 12)
+	K8.stroke(track, 4)
+	local fill = K.new("Frame", { Name = "Fill", Size = UDim2.fromScale(cur[key], 1), BackgroundColor3 = P.white, BorderSizePixel = 0, ZIndex = 1 }, track)
+	K.corner(fill, 12)
+	K8.grad(fill, fillA, fillB)
+	local knob = K.new("Frame", { Name = "Knob", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(cur[key], 0, 0.5, 0), Size = UDim2.fromOffset(42, 42),
+		BackgroundColor3 = P.white, BorderSizePixel = 0, ZIndex = 2 }, track)
+	K.corner(knob, 21)
+	K8.stroke(knob, 5)
+	K8.grad(knob, P.white, Color3.fromRGB(205, 214, 238))
+	local hit = K.new("TextButton", { Name = "Hit", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, 44, 0, 56), ZIndex = 3 }, track)
+	local value = K8.label(r, { Text = "", TextSize = 24, AlignX = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0),
+		Size = UDim2.fromOffset(80, 36), ZIndex = 3 })
 	widgets[key] = { fill = fill, knob = knob, value = value }
 	local dragging = false
 	local function setFrom(x)
@@ -112,7 +225,7 @@ local function slider(parent, i, key, title)
 		refresh()
 		save()
 	end
-	track.InputBegan:Connect(function(input)
+	hit.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			dragging = true
 			setFrom(input.Position.X)
@@ -138,58 +251,65 @@ local function build()
 	K.hud.icon(b.face, "settings", 54, UDim2.fromOffset(6, 3)).ZIndex = b.face.ZIndex + 1
 	K.text(holder, { Text = "SETTINGS", TextSize = 15, Position = UDim2.fromOffset(-6, 72), Size = UDim2.new(1, 12, 0, 20), TextXAlignment = Enum.TextXAlignment.Center, Outline = 2.5 })
 
-	-- 4 rows x 64 px = 252 px of the 276 px content (panel 380 high: 20 px more for the row shadows).
-	-- Owner: 4 more rows + the OWNER header in a scrolling list (panel 560 high)
+	-- GAME header + 4 rows fit without scrolling (well 462 px); the owner gets the OWNER ONLY section too and the
+	-- well scrolls
+	local K8 = K.v28
 	local owner = OwnerTools.IsOwner()
-	local p = K.panelShell("settings", "SETTINGS", 640, owner and 560 or 380, P.blue)
-	local c = p.content
-	if owner then
-		c = K.new("ScrollingFrame", { Name = "Rows", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 8,
-			ScrollBarImageColor3 = P.ink, VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar, CanvasSize = UDim2.fromOffset(0, (5 + #OWNER_ROWS) * ROW_STEP),
-			ZIndex = 22 }, p.content)
+	local H = owner and 700 or 560
+	local function fit()
+		return math.min(1, K8.fitScale(W, H + 12))
 	end
-	slider(c, 1, "music", "MUSIC")
-	slider(c, 2, "sfx", "SOUND EFFECTS")
+	local p = K8.panel("settings", "SETTINGS", "settings", W, H, { Fit = fit() })
+	K.gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		task.defer(function()
+			p.fit.Scale = fit()
+		end)
+	end)
+	local well = K8.well(p.card, UDim2.fromOffset(28, 66), UDim2.fromOffset(W - 56, H - 66 - 30))
+	local c = K.new("ScrollingFrame", { Name = "Rows", Position = UDim2.fromOffset(0, 4), Size = UDim2.new(1, 0, 1, -8), BackgroundTransparency = 1, BorderSizePixel = 0,
+		ScrollBarThickness = 8, ScrollBarImageColor3 = P.white, ScrollBarImageTransparency = 0.25, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollingDirection = Enum.ScrollingDirection.Y, ZIndex = 2 }, well)
+	K.list(c, Enum.FillDirection.Vertical, 12)
+	K.new("UIPadding", { PaddingTop = UDim.new(0, 12), PaddingBottom = UDim.new(0, 16), PaddingLeft = UDim.new(0, 14), PaddingRight = UDim.new(0, owner and 14 or 8) }, c)
+
+	header(c, 1, "blue", "GAME", nil)
+	slider(c, 2, "music", "MUSIC", "music", "pink", Color3.fromRGB(255, 138, 216), Color3.fromRGB(255, 79, 160))
+	slider(c, 3, "sfx", "SOUND EFFECTS", "sparkle", "orange", Color3.fromRGB(255, 211, 106), Color3.fromRGB(255, 138, 26))
 	for i, s in ipairs(SWITCHES) do
-		local r = rowCard(c, 2 + i)
-		K.text(r, { Text = s[2], Font = K.BODY, TextSize = 19, TextColor3 = P.ink, Position = UDim2.fromOffset(16, 12), Size = UDim2.fromOffset(400, 30), ZIndex = 24 })
 		local key = s[1]
+		local look = SWITCH_LOOK[key] or { string.upper(s[2]), nil, "sparkle", "blue" }
+		local r = row(c, 3 + i, false, look[3], look[4], look[1], look[2])
 		widgets[key] = {
-			btn = K.toy(r, { Text = "ON", Color = P.green, Size = UDim2.fromOffset(110, 44), Position = UDim2.fromOffset(464, 4), TextSize = 20, ZIndex = 24, OnClick = function()
+			btn = toggle(r, function()
 				cur[key] = not cur[key]
 				apply()
 				refresh()
 				save()
-			end }),
+			end),
 		}
 	end
 	if owner then
-		-- OWNER header: a red band over the owner rows
-		local head = K.card(c, { Position = UDim2.fromOffset(0, 4 * ROW_STEP + 6), Size = UDim2.new(1, 0, 0, 40), Radius = 14, Color = P.red, ZIndex = 22 })
-		K.text(head, { Text = "OWNER ONLY", TextSize = 22, Position = UDim2.fromOffset(16, 6), Size = UDim2.new(1, -32, 0, 28), ZIndex = 24, Outline = 2.5 })
-		for i, row in ipairs(OWNER_ROWS) do
-			local key = row[1]
-			local r = K.card(c, { Position = UDim2.fromOffset(0, (4 + i) * ROW_STEP), Size = UDim2.new(1, 0, 0, ROW_H), Radius = 16, ZIndex = 22 })
-			K.text(r, { Text = row[2], TextSize = 20, TextColor3 = P.ink, Outline = false, Position = UDim2.fromOffset(16, 4), Size = UDim2.fromOffset(420, 26), ZIndex = 24 })
-			K.text(r, { Text = row[3], Font = K.BODY, TextSize = 14, TextColor3 = P.muted, Position = UDim2.fromOffset(16, 30), Size = UDim2.fromOffset(430, 18), ZIndex = 24 })
-			ownerWidgets[key] = K.toy(r, { Text = "OFF", Color = P.grey, Size = UDim2.fromOffset(110, 44), Position = UDim2.fromOffset(464, 4), TextSize = 20, ZIndex = 24,
-				OnClick = function()
-					local want = not ownerValue(key)
-					if key == "hide" then
-						OwnerTools.SetHidden(want)
-					else
-						ownerPending[key] = want
-						OwnerTools.Request(key, want)
-						-- no answer (refused / lost): show the server's state again
-						task.delay(3, function()
-							if ownerPending[key] == want then
-								ownerPending[key] = nil
-								refreshOwner()
-							end
-						end)
-					end
-					refreshOwner()
-				end })
+		header(c, 10, "red", "OWNER ONLY", "crown")
+		for i, ownerRow in ipairs(OWNER_ROWS) do
+			local key = ownerRow[1]
+			local r = row(c, 10 + i, true, ownerRow[4], ownerRow[5], ownerRow[2], ownerRow[3])
+			ownerWidgets[key] = toggle(r, function()
+				local want = not ownerValue(key)
+				if key == "hide" then
+					OwnerTools.SetHidden(want)
+				else
+					ownerPending[key] = want
+					OwnerTools.Request(key, want)
+					-- no answer (refused / lost): show the server's state again
+					task.delay(3, function()
+						if ownerPending[key] == want then
+							ownerPending[key] = nil
+							refreshOwner()
+						end
+					end)
+				end
+				refreshOwner()
+			end)
 		end
 		OwnerTools.Changed.Event:Connect(refreshOwner)
 		K.store.Changed.Event:Connect(function()
