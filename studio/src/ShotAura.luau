@@ -1533,7 +1533,7 @@ function A.BodyTrails(char, style, accent)
 		a0.Parent, a1.Parent = p, p
 		local tr = Instance.new("Trail")
 		tr.Attachment0, tr.Attachment1 = a0, a1
-		tr.Lifetime, tr.LightEmission, tr.FaceCamera = K.life, K.glow, true
+		tr.Lifetime, tr.LightEmission, tr.FaceCamera = K.life * 1.7, K.glow, true -- long, wide comet tails
 		tr.WidthScale = seq(K.w[1], K.w[2])
 		tr.Color, tr.Transparency = K.col, K.tr
 		tr.MinLength = .05
@@ -1555,9 +1555,9 @@ function A.BodyTrails(char, style, accent)
 	end
 	local R15 = char:FindFirstChild("RightHand") ~= nil
 	if R15 then
-		on("RightHand", .22, true); on("LeftHand", .22, true); on("RightFoot", .2, false); on("LeftFoot", .2, false)
+		on("RightHand", .5, true); on("LeftHand", .5, true); on("RightFoot", .42, false); on("LeftFoot", .42, false)
 	else
-		on("Right Arm", .25, true); on("Left Arm", .25, true); on("Right Leg", .25, false); on("Left Leg", .25, false)
+		on("Right Arm", .55, true); on("Left Arm", .55, true); on("Right Leg", .5, false); on("Left Leg", .5, false)
 	end
 	local R = {}
 	function R.update(u, t, visible)

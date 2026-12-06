@@ -741,18 +741,34 @@ function S.Body(m, u, J, lift, tuck, base, fin, ft)
 		local ang = dirn * TAU * (3 + math.abs(m.turns or 0)) * seg(um, .17, .72)
 		to(tw, { rhand = V3(1.6, .55 + .2 * math.sin(ang * .5), -.3), cue = V3(0, math.cos(ang), -math.sin(ang)), rfree = 1, mid = 1 })
 	end
-	-- 4 the landing: the knees absorb it, the free arm out for balance, the chest goes down towards the table
-	to(bump(u, AIR_END - .01, AIR_END + .02, .68, .73), { root = V3(-.2, 0, 0), waist = V3(-.35, 0, 0), neck = V3(.35, 0, 0),
-		hand = V3(-1.9, .2, -.6), free = .7 })
+	-- 4 the superhero landing: down on the right knee, the left fist on the floor, the cue swept out behind like a
+	-- blade, the head down ... then it snaps up to the ball
+	local F = base.rf.Y
+	local hero = bump(u, AIR_END, AIR_END + .02, .685, .72)
+	to(hero, { root = V3(-.25, 0, 0), waist = V3(-.55, .2, 0), neck = V3(-.25 + .75 * smooth(seg(u, .655, .675)), -.1, 0),
+		rf = V3(.55, F, 1.3), lf = V3(-.65, F, -1.0), hand = V3(-.95, -1.45, -.85), free = 1,
+		rhand = V3(1.55, -.15, .35), cue = V3(.3, .12, 1), rfree = 1, mid = .1, up = 1 })
 	-- 5 the billiard stance: every offset back to zero = the animator's stance (bent over the table, bridge on the felt)
-	to(smooth(seg(u, .66, .74)), { root = V3(0, 0, 0), waist = V3(0, 0, 0), neck = V3(0, 0, 0), rf = base.rf, lf = base.lf,
+	to(smooth(seg(u, .685, .745)), { root = V3(0, 0, 0), waist = V3(0, 0, 0), neck = V3(0, 0, 0), rf = base.rf, lf = base.lf,
 		free = 0, rfree = 0, mid = 0, two = 0, up = 0 })
-	if u > .70 then -- the strokes: the head stays still; the shoulders rise a touch with the backswing, the chest
-		-- follows the stroke through
+	if u > .70 then
+		-- the strokes: the head stays still; the shoulders rise a touch with each backswing
 		local back = strokeBack(u)
 		B.waist += V3(.035 * back, 0, 0)
 		B.neck += V3(-.03 * back, 0, 0)
-		B.root += V3(-.05 * smooth(seg(u, .97, 1)), 0, 0)
+		-- the big backswing coils the body like a spring (the chest turns open and rises, the back knee loads) ...
+		local coil = bump(u, .86, .94, .965, .99)
+		B.waist += V3(.08, .16, 0) * coil
+		B.root += V3(.05, .06, 0) * coil
+		B.rf += V3(0, 0, .25) * coil
+		-- ... and the stroke unloads it: the whole body drives through the ball
+		B.root += V3(-.08 * smooth(seg(u, .965, 1)), 0, 0)
+	end
+	-- the strike pose right after the hit (the follow-through, before the finish): the chest thrown forward over the
+	-- cue, the back leg kicked up behind, the left hand stays on the felt
+	if fin and ft then
+		local k = bump(ft, 0, .05, .2, .3)
+		to(k, { root = V3(-.18, -.12, 0), waist = V3(-.15, -.18, 0), neck = V3(.3, .1, 0), rf = base.rf + V3(.3, 1.2, 1.4) })
 	end
 	-- the finish pose (after the hit and the follow-through): overshoots into it, then holds
 	if fin and fin > 0 then to(math.min(fin, 1.12), (S.Finish(m, ft or 0, base))) end
@@ -780,10 +796,10 @@ function S.Timeline(elapsed, windup, power, style)
 	local lift = P.lift or 0
 	local flip, spin = P.flip or 0, P.spin or 0
 	local ex = { roll = P.roll or 0, yaw = P.yaw or 0, orbit = P.orbit or 0, center = P.center, centerBall = P.centerBall, off = P.off, hide = P.hide }
-	if u >= AIR_END then -- the landing: the whole turns are done, the body drops onto the floor and the knees give
-		local f = math.clamp((u - AIR_END) / .06, 0, 1)
+	if u >= AIR_END then -- the landing: the whole turns are done, the body slams onto the floor (superhero landing)
+		local f = math.clamp((u - AIR_END) / .035, 0, 1)
 		lift *= 1 - f * f
-		lift -= .55 * bump(u, AIR_END + .04, AIR_END + .06, .68, .73)
+		lift -= 1.3 * bump(u, AIR_END + .02, AIR_END + .04, .685, .72)
 		flip, spin, ex = 0, 0, nil
 	else
 		flip, spin = flip % TAU, spin % TAU
