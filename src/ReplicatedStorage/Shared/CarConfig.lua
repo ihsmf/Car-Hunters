@@ -302,8 +302,10 @@ function CarConfig.NextTierNeed(counts, luck)
 end
 
 local function pityFloor(pity, cap)
-	if pity and pity >= EconomyConfig.PityThreshold - 1 then
-		return math.min(CarConfig.Rarities.Epic.index, cap)
+	-- only a throw that may reach Epic (5+ parts) uses the guarantee; a smaller throw is not lifted at all
+	-- (lifting it to its cap without spending pity would be an endless free guarantee)
+	if pity and pity >= EconomyConfig.PityThreshold - 1 and cap >= CarConfig.Rarities.Epic.index then
+		return CarConfig.Rarities.Epic.index
 	end
 	return 1
 end

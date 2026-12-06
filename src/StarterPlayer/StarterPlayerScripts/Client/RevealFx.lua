@@ -286,19 +286,23 @@ function RevealFx.Smoke(parent, at, o)
 end
 
 -- Real white smoke at the lamps of a car in the world (the hero shot on the player's own garage car).
--- `points` are car-local (relative to `pivot`), `scale` = studs per "unit" (sizes 1 -> 5 at a 14-stud car).
--- Returns the created instances; the caller destroys them (UI.HideReveal).
-function RevealFx.WorldSmoke(holder, pivot, points, forward, scale)
-	local made = {}
+-- `points` are car-local (relative to `pivot`), `forward` = the nose in car-local space, `scale` = 1 for a 14-stud car
+-- (puffs grow 1 -> 5 studs). Every Attachment is added to `into` (the caller's cleanup list, UI.HideReveal) BEFORE it
+-- is parented, so nothing can be left behind. Returns `into`.
+function RevealFx.WorldSmoke(holder, pivot, points, forward, scale, into)
+	into = into or {}
 	if not (holder and holder:IsA("BasePart")) then
-		return made
+		return into
 	end
 	scale = scale or 1
 	for _, p in ipairs(points) do
 		local att = Instance.new("Attachment")
 		att.Name = "RevealSmoke"
+		table.insert(into, att)
+		att.Parent = holder
 		-- the attachment's +X looks out of the lamp (along the car's nose), +Y stays up
-		att.WorldCFrame = CFrame.fromMatrix((pivot * CFrame.new(p)).Position, pivot:VectorToWorldSpace(forward), pivot.UpVector)
+		local at = pivot * p
+		att.WorldCFrame = CFrame.fromMatrix(at, pivot:VectorToWorldSpace(forward).Unit, pivot.UpVector)
 		local pe = Instance.new("ParticleEmitter")
 		pe.Name = "RevealSmoke"
 		pe.Texture = SMOKE_FALLBACK
@@ -317,10 +321,8 @@ function RevealFx.WorldSmoke(holder, pivot, points, forward, scale)
 		pe.Rotation = NumberRange.new(0, 360)
 		pe.RotSpeed = NumberRange.new(-40, 40)
 		pe.Parent = att
-		att.Parent = holder
-		table.insert(made, att)
 	end
-	return made
+	return into
 end
 
 ---------------------------------------------------------------- headlight finder
@@ -490,6 +492,29 @@ local function gapBetween(a, b)
 	return math.max(g.X, g.Y, g.Z, 0)
 end
 
+-- small, lamp-coloured parts whose box holds (or nearly holds) the point `p`: at most two, the smallest first
+local function lensAt(all, p, size)
+	local pad = size.X * 0.02
+	local hits = {}
+	for _, it in ipairs(all) do
+		local e = it.e
+		local d = p - it.pos
+		if not it.skip and math.abs(d.X) <= e.X + pad and math.abs(d.Y) <= e.Y + pad and math.abs(d.Z) <= e.Z + pad
+			and e.X * 2 < size.X * 0.25 and e.Y * 2 < size.Y * 0.3 and e.Z * 2 < size.Z * 0.35
+			and RevealFx.NameScore(it.part.Name) and colourScore(it.part.Color) then
+			table.insert(hits, { part = it.part, v = e.X * e.Y * e.Z })
+		end
+	end
+	table.sort(hits, function(a, b)
+		return a.v < b.v
+	end)
+	local out = {}
+	for i = 1, math.min(2, #hits) do
+		out[i] = hits[i].part
+	end
+	return out
+end
+
 -- Pure analysis (no rendering): used by HeadlightRig and by tools/headlight_audit.luau.
 -- Returns { frontSign, center, size (body box), lamps = { [1] = right, [2] = left }, common = { parts } }
 -- lamp = { focus (car-local), parts = { BasePart }, score, source = "data" | "finder" | "mirror" | "bar" | "guess" }
@@ -599,9 +624,10 @@ function RevealFx.FindHeadlights(model, pivot, id)
 		local frac = data and (i == 1 and data.R or data.L)
 		if frac then
 			local p = RevealFx.FromFraction(frac, center, size, frontSign)
-			-- keep the finder's meshes only when they sit on the hand-placed lamp
+			-- keep the finder's meshes only when they sit on the hand-placed lamp; else the small part(s) right
+			-- there (the lamp's own housing / lens mesh) light up, else the textured front is shown (UI.ShowReveal)
 			if not (lamp.focus and (lamp.focus - p).Magnitude < L * 0.12) then
-				lamp.parts = {}
+				lamp.parts = lensAt(all, p, size)
 			end
 			lamp.focus, lamp.source = p, "data"
 		end

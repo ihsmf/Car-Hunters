@@ -9,7 +9,7 @@ R.Daily = {
 	{ secs = 360, min = 25000, parts = { engine = 3, turbo = 1 } },
 	{ secs = 480, min = 40000, parts = { turbo = 2 } },
 	{ secs = 600, min = 60000, parts = { engine = 5 } },
-	{ secs = 900, min = 100000, parts = { core = 1, turbo = 2 }, pity = true },
+	{ secs = 900, min = 100000, parts = { core = 1, turbo = 4 }, pity = true },
 }
 
 R.Chests = {

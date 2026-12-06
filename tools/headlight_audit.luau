@@ -267,8 +267,11 @@ local function dump(def, m, pivot, found)
 					e.initialSize = v3(init)
 				end
 			end
-			if p.ClassName == "Part" or p.ClassName == "Seat" or p.ClassName == "VehicleSeat" then
-				e.shape = tostring(p.Shape):gsub("Enum.PartType.", "")
+			local okS, shape = pcall(function()
+				return p.Shape
+			end)
+			if okS and shape then
+				e.shape = tostring(shape):gsub("Enum.PartType.", "")
 			end
 			local sm = p:FindFirstChildWhichIsA("SpecialMesh")
 			if sm then

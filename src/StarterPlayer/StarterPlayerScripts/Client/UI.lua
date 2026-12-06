@@ -2075,6 +2075,10 @@ local function cloneForReveal(bay, def)
 			child.CanQuery = child.Transparency < 0.95
 		end
 	end
+	-- the pivot must be VehicleFactory's Root (nose on local +X): lamp positions are measured in that frame
+	if not model.PrimaryPart and model:FindFirstChild("Root") then
+		model.PrimaryPart = model.Root
+	end
 	model:PivotTo(CFrame.new())
 	return model
 end
@@ -2093,12 +2097,32 @@ function UI.HideReveal()
 	for _, motion in ipairs(session.tweens) do
 		motion:Cancel()
 	end
+	-- world smoke on the player's garage car (everything else lives in rv.stage and goes with clear())
+	for _, fx in ipairs(session.fx) do
+		pcall(fx.Destroy, fx)
+	end
+	table.clear(session.fx)
 	rv.root.Visible = false
 	clear(rv.stage)
 	session.onClosed()
 end
 
 function UI.ShowReveal(res, onClosed)
+	-- the whole timeline in seconds. The headlight part runs a little slower than v28
+	-- (was: lead-in 0.12, lamp fade 0.12, hold 0.37, pan 0.28, stage/car fade 0.42/0.38, hero 0.56, stats 0.5)
+	local TIME = {
+		leadIn = 0.3, -- black screen before the first lamp
+		flickerOn = 0.05, -- each lamp flickers: on ...
+		flickerOff = 0.06, -- ... off ...
+		lampOn = 0.25, -- ... then fades in to full
+		hold = 0.7, -- a lit lamp stays on screen, with a gentle push-in ...
+		pushIn = 0.82, -- ... to this share of the close-up distance
+		pan = 0.5, -- camera pan from the first lamp to the second (Quad InOut)
+		stageFade = 0.55, -- black stage -> the real garage (player's own car)
+		carFade = 0.55, -- showroom car fade-in (no garage car)
+		hero = 0.7, -- camera move to the hero shot
+		stats = 0.65, -- name / rarity / income appear this long after the hero move starts
+	}
 	local def = CarConfig.ById[res.typeId]
 	if not def then
 		onClosed()
@@ -2128,10 +2152,10 @@ function UI.ShowReveal(res, onClosed)
 	rv.stage.BackgroundTransparency = 0
 
 	local bay = revealBay(res)
-	local session = { onClosed = onClosed, tweens = {} }
+	local session = { onClosed = onClosed, tweens = {}, fx = {} }
 	rv.session = session
-	local function move(o, seconds, props)
-		table.insert(session.tweens, tween(o, seconds, props, Enum.EasingStyle.Sine))
+	local function move(o, seconds, props, style, dir)
+		table.insert(session.tweens, tween(o, seconds, props, style or Enum.EasingStyle.Sine, dir))
 	end
 	local model = cloneForReveal(bay, def)
 	local cf, size = model:GetBoundingBox()
@@ -2147,8 +2171,19 @@ function UI.ShowReveal(res, onClosed)
 	local scene = new("WorldModel", {}, display)
 	model.Parent = scene
 	local optics = viewport("Headlights", 62)
-	local lamps, common = RevealFx.HeadlightRig(model, optics, scene, center, size)
+	-- each car's own lamps (HeadlightData, else the scored finder, else a guess on the nose)
+	local okRig, lamps, common, rig = pcall(RevealFx.HeadlightRig, model, optics, scene, def.id)
+	if not okRig then
+		warn("[Reveal] headlight finder failed for", def.id, lamps)
+		lamps = {}
+		for i, side in ipairs({ 1, -1 }) do
+			local p = center + Vector3.new(size.X * 0.46, -size.Y * 0.12, side * size.Z * 0.31)
+			lamps[i] = { focus = p, local_ = p, surfaces = {} }
+		end
+		common, rig = {}, { frontSign = 1 }
+	end
 	common = common or {}
+	local fs = rig.frontSign -- the nose: +1 = local +X (VehicleFactory), -1 = a model that is still reversed
 	local crop = new("Frame", { Name = "OpticsCloseUp", Size = UDim2.fromScale(0.46, 0.34),
 		Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
 		ClipsDescendants = true, BackgroundTransparency = 1, ZIndex = 61 }, rv.stage)
@@ -2159,49 +2194,87 @@ function UI.ShowReveal(res, onClosed)
 		view.Size = active and UDim2.fromScale(1 / 0.46, 1 / 0.34) or UDim2.fromScale(1, 1)
 	end
 
-	local function closeup(focus)
-		return CFrame.lookAt(focus + Vector3.new(math.max(2.4, size.X * 0.26), size.Y * 0.08, focus.Z * 0.11), focus)
+	-- close-up straight at a lamp from in front of the nose, slightly outward; k < 1 = pushed in
+	local function closeup(focus, k)
+		k = k or 1
+		local back = math.max(2.4, size.X * 0.26) * k
+		return CFrame.lookAt(focus + Vector3.new(fs * back, size.Y * 0.08 * k, (focus.Z - center.Z) * 0.11), focus)
 	end
 	cam.CFrame = closeup(lamps[1].focus)
 	local aspect = rv.root.AbsoluteSize.X / math.max(1, rv.root.AbsoluteSize.Y)
 	local distance = math.max(8, size.Y * 1.8, size.Z * (1.22 / math.clamp(aspect, 0.4, 1.7)))
-	local finalAim = center + Vector3.new(size.X * 0.16, 0, 0)
-	local hero = CFrame.lookAt(finalAim + Vector3.new(size.X * 0.5 + distance, size.Y * 0.3, 0), finalAim)
+	local finalAim = center + Vector3.new(fs * size.X * 0.16, 0, 0)
+	local hero = CFrame.lookAt(finalAim + Vector3.new(fs * (size.X * 0.5 + distance), size.Y * 0.3, 0), finalAim)
 	rv.root.Visible = true
 
-	task.spawn(function()
-		task.wait(0.12)
+	local function alive()
+		return rv.session == session
+	end
+	-- switches one lamp on / off: its lens copies, or (a lamp drawn only in the body texture) the car itself in the crop
+	local function light(lamp, on, seconds)
+		for _, surface in ipairs(lamp.shared and common or lamp.surfaces) do
+			local goal = on and surface.alpha or 1
+			if seconds then
+				move(surface.part, seconds, { Transparency = goal })
+			else
+				surface.part.Transparency = goal
+			end
+		end
+		if lamp.textured then
+			local goal = on and 0.2 or 1
+			if seconds then
+				move(display, seconds, { ImageTransparency = goal })
+			else
+				display.ImageTransparency = goal
+			end
+		end
+	end
+
+	-- first the LEFT lamp (on the viewer's left = the car's right), then the RIGHT one, then the whole car
+	local function timeline()
+		task.wait(TIME.leadIn)
 		for i, lamp in ipairs(lamps) do
-			if rv.session ~= session then
+			if not alive() then
 				return
 			end
 			if i == 2 then
 				display.ImageTransparency = 1
-				if #common > 0 then
-					for _, surface in ipairs(common) do surface.part.Transparency = 1 end
+				for _, surface in ipairs(common) do
+					surface.part.Transparency = 1
 				end
-				move(cam, 0.28, { CFrame = closeup(lamp.focus) })
-				task.wait(0.28)
-				if rv.session ~= session then
+				move(cam, TIME.pan, { CFrame = closeup(lamp.focus) }, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
+				task.wait(TIME.pan)
+				if not alive() then
 					return
 				end
 			end
-			UI.Sfx("click")
 			if lamp.shared then
 				setCrop(optics, true)
 			elseif #lamp.surfaces == 0 then
 				-- Some Store cars have the entire front, including the lenses, in one texture.
 				-- Show the original texture at the car's surface instead of floating proxy lights.
+				lamp.textured = true
 				setCrop(display, true)
 				display.Ambient = C(70, 78, 91)
-				move(display, 0.12, { ImageTransparency = 0.20 })
 			end
-			for _, surface in ipairs(lamp.shared and common or lamp.surfaces) do
-				move(surface.part, 0.12, { Transparency = surface.alpha })
+			-- a short flicker (on, off), then the lamp fades in to full and white smoke rolls out of it
+			UI.Sfx("click")
+			light(lamp, true)
+			task.wait(TIME.flickerOn)
+			if not alive() then
+				return
 			end
-			task.wait(0.37)
+			light(lamp, false)
+			task.wait(TIME.flickerOff)
+			if not alive() then
+				return
+			end
+			light(lamp, true, TIME.lampOn)
+			RevealFx.Smoke(rv.stage, UDim2.fromScale(0.5, 0.5), { z = 63 }) -- the close-up looks straight at the lamp
+			move(cam, TIME.hold, { CFrame = closeup(lamp.focus, TIME.pushIn) })
+			task.wait(TIME.hold)
 		end
-		if rv.session ~= session then
+		if not alive() then
 			return
 		end
 
@@ -2209,7 +2282,9 @@ function UI.ShowReveal(res, onClosed)
 		setCrop(display, false)
 		display.ImageTransparency = 1
 		display.Ambient = C(189, 192, 207)
-		for _, surface in ipairs(common) do surface.part.Transparency = surface.alpha end
+		for _, surface in ipairs(common) do
+			surface.part.Transparency = surface.alpha
+		end
 		local realCamera = Workspace.CurrentCamera
 		if bay and bay.Parent and realCamera then
 			local pivot = bay:GetPivot()
@@ -2220,18 +2295,56 @@ function UI.ShowReveal(res, onClosed)
 			sync()
 			session.sync = RunService.PreRender:Connect(sync)
 			CineFx.Darken(0, 0)
-			move(rv.stage, 0.42, { BackgroundTransparency = 1 })
+			move(rv.stage, TIME.stageFade, { BackgroundTransparency = 1 })
+			-- real white smoke at the garage car's own lamps (car-local = the clone's world: its pivot is the origin)
+			local holder = bay.PrimaryPart or bay:FindFirstChildWhichIsA("BasePart", true)
+			RevealFx.WorldSmoke(holder, pivot, { lamps[1].focus, lamps[2].focus }, Vector3.new(fs, 0, 0),
+				math.clamp(size.X / 14, 0.6, 1.6), session.fx)
 		else
+			-- the showroom car lives in a ViewportFrame (no particles there): the lamp smoke puffs carry over
 			new("Part", { Anchored = true, Size = Vector3.new(size.X * 1.1, 0.38, size.Z * 1.5),
-				Position = Vector3.new(0, center.Y - size.Y * 0.5 - 0.19, 0), Color = C(48, 53, 61),
+				Position = Vector3.new(center.X, center.Y - size.Y * 0.5 - 0.19, center.Z), Color = C(48, 53, 61),
 				Material = Enum.Material.Metal }, scene)
-			move(display, 0.38, { ImageTransparency = 0 })
+			move(display, TIME.carFade, { ImageTransparency = 0 })
 		end
-		move(cam, 0.56, { CFrame = hero })
+		move(cam, TIME.hero, { CFrame = hero })
 		UI.Sfx(CarConfig.Rarities[res.rarity].index >= 4 and "revealBig" or "reveal")
-		task.wait(0.5)
-		if rv.session == session then
+		task.wait(TIME.stats)
+		if alive() then
 			rv.stats.Visible = true
+		end
+	end
+
+	task.spawn(function()
+		local ok, err = xpcall(timeline, debug.traceback)
+		if ok or not alive() then
+			return
+		end
+		warn("[Reveal] timeline failed:", err)
+		-- fall back to the plain end state so the reveal can still be read and closed (Continue -> UI.HideReveal)
+		local recovered = pcall(function()
+			if session.sync then
+				session.sync:Disconnect()
+				session.sync = nil
+				CineFx.Darken(1, 0)
+			end
+			for _, motion in ipairs(session.tweens) do
+				motion:Cancel()
+			end
+			for _, fx in ipairs(session.fx) do
+				pcall(fx.Destroy, fx)
+			end
+			table.clear(session.fx)
+			setCrop(optics, false)
+			setCrop(display, false)
+			display.Ambient = C(189, 192, 207)
+			display.ImageTransparency = 0
+			rv.stage.BackgroundTransparency = 0
+			cam.CFrame = hero
+			rv.stats.Visible = true
+		end)
+		if not recovered then
+			UI.HideReveal()
 		end
 	end)
 end

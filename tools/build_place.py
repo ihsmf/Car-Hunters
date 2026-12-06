@@ -89,6 +89,17 @@ if os.path.isdir(rbxm) and any(f.endswith('.rbxm') for f in os.listdir(rbxm)):
         print((_lines or ['model audit: no output'])[-1])
         if _a.returncode != 0:
             raise SystemExit('!!! model_audit failed - fix the cars above (tools/model_audit.luau)')
+        # every store car's nose must not strongly contradict its own lamps / wheel names / steering (v29)
+        _o = subprocess.run([lune, 'run', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'orient_audit.luau'), full],
+                            capture_output=True, text=True)
+        _lines = (_o.stdout + _o.stderr).strip().splitlines()
+        for _l in _lines:
+            if 'FAIL' in _l:
+                print(_l)
+        print((_lines or ['orient audit: no output'])[-1])
+        if _o.returncode != 0:
+            raise SystemExit('!!! orient_audit failed - a car drives backwards: check it with tools/orient_audit.luau '
+                             '--json + tools/orient_view.py, then fix FRONT_YAW / FRONT_YAW_BY_CAR in CarStoreTool.lua')
     else:
         print('! lune not found (cargo install lune --locked): 3D models were NOT embedded')
 else:

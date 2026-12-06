@@ -4,7 +4,7 @@ local DonateConfig = {}
 DonateConfig.Products = {
 	{ id = "boost_income", tab = "boost", icon = "💸", name = "x2 Income", desc = "Double garage income for 30 min", price = 49, boost = "income", seconds = 1800 },
 	{ id = "boost_luck", tab = "boost", icon = "🍀", name = "Lucky Hour", desc = "Better car rarity from the trap for 15 min", price = 39, boost = "luck", seconds = 900, random = true },
-	{ id = "pity", tab = "boost", icon = "🎯", name = "Sure Shot", desc = "Next throw: Epic or better (odds in THROW menu)", price = 59, random = true },
+	{ id = "pity", tab = "boost", icon = "🎯", name = "Sure Shot", desc = "Next throw of 5+ parts: Epic or better", price = 59, random = true },
 	{ id = "hotdrop", tab = "boost", icon = "📦", name = "Call a Hot Drop", desc = "A rare crate lands in your best district right now", price = 25 },
 	{ id = "revive", tab = "boost", icon = "❤️", name = "Insurance", desc = "Get back the loot you lost in your last crash", price = 19 },
 	{ id = "cash_s", tab = "pack", icon = "💵", name = "Cash Stack", desc = "10 min of income (min $50K)", price = 25, cash = { 600, 50000 } },

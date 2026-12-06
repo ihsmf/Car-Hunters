@@ -109,6 +109,13 @@ def parse(data):
                 cver, csize = struct.unpack_from('<II', body, o + 8)
                 cdata = body[o + 16:o + 16 + csize]
                 o += 16 + csize
+                if ctype.startswith(b'COREMESH') and cver == 2:  # Draco bitstream after a u32 size
+                    try:
+                        import DracoPy  # pip install DracoPy (optional: without it these meshes are boxes)
+                    except ImportError:
+                        return None
+                    m = DracoPy.decode(cdata[4:])
+                    return np.asarray(m.points, dtype=np.float32), np.asarray(m.faces, dtype=np.int64)
                 if ctype.startswith(b'COREMESH') and cver == 1:
                     nv = struct.unpack_from('<I', cdata, 0)[0]
                     v = np.frombuffer(cdata, dtype=np.uint8, count=nv * 40, offset=4).reshape(nv, 40)
@@ -131,9 +138,13 @@ for mid in ids:
     data = open(os.path.join(cache, '%d.mesh' % mid), 'rb').read()
     r = parse(data)
     if r is not None and len(r[0]) and len(r[1]):
-        f = r[1]
-        f = f[(f < len(r[0])).all(axis=1)]
-        meshes[mid] = (r[0].astype(np.float64), f)
+        v, f = r[0].astype(np.float64), r[1].astype(np.int64)
+        f = f[(f < len(v)).all(axis=1)]
+        ok = np.isfinite(v).all(axis=1) & (np.abs(v) < 1e5).all(axis=1)  # some files carry junk vertices
+        f = f[ok[f].all(axis=1)]
+        if len(f):
+            used = v[np.unique(f)]
+            meshes[mid] = (np.where(ok[:, None], v, 0), f, used.min(0), used.max(0))
 
 # ---------------------------------------------------------------- geometry per part in the game frame
 BOX_F = np.array([[0, 1, 3], [0, 3, 2], [4, 6, 7], [4, 7, 5], [0, 4, 5], [0, 5, 1],
@@ -147,9 +158,8 @@ def part_tris(pt):
     mesh = meshes.get(pt.get('mesh'))
     local = None
     if mesh is not None:
-        v, f = mesh
+        v, f, mn, mx = mesh
         if pt.get('fit'):
-            mn, mx = v.min(0), v.max(0)
             ext = np.where(mx - mn > 1e-6, mx - mn, 1)
             local = (v - (mn + mx) / 2) / ext * s
         else:

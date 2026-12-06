@@ -394,7 +394,7 @@ def ref_chances(counts, luck=1.0, pity=0):
     avg = sum(k * tier[p] for p, k in counts.items()) / n
     cap = max(i + 1 for i, r in enumerate(RAR) if n >= need[r])
     down, up = nz["down"], min(nz["upMax"], nz["up"] * max(1.0, luck))
-    floor_t = min(4, cap) if pity >= Eco.PityThreshold - 1 else 1
+    floor_t = 4 if pity >= Eco.PityThreshold - 1 and cap >= 4 else 1
     out = {r: 0.0 for r in RAR}
     base, f = math.floor(avg), avg - math.floor(avg)
     for t, w in ((base, 1 - f), (base + 1, f)):
@@ -465,6 +465,8 @@ def roll_check():
     check(all(abs(hits[x] / 200 - r[x]) < 1.5 for x in RAR), "[shipped] RollParts dice match ChancesForParts (20k rolls)")
     rar, _, hit = Car.RollParts(L.table_from({"engine": 3}), Eco.PityThreshold, 0.99, 0.5, 1, 0.5)
     check(rar == "Rare" and not hit, "pity with 3 parts (cap Rare): stays Rare, pity not consumed")
+    rar, _, hit = Car.RollParts(L.table_from({"bolts": 3}), Eco.PityThreshold, 0.0, 0.5, 1, 0.2)
+    check(rar == "Common" and not hit, "pity with 3 Commons: no lift below 5 parts (no endless guarantee)")
     rar, _, hit = Car.RollParts(L.table_from({"bolts": 5}), Eco.PityThreshold, 0.5, 0.5, 1, 0.5)
     check(rar == "Epic" and hit, "pity with 5 Commons lifts the car to Epic")
     raise SystemExit(1 if fails else 0)
