@@ -169,44 +169,111 @@ function S.Animator(char, slot, origin)
 	local ball = S.Ball(slot)
 	local base = { rf = stance:PointToObjectSpace(right), lf = stance:PointToObjectSpace(left) }
 	local function E(v) return CFrame.Angles(v.X, v.Y, v.Z) end
+	local I = CFrame.identity
+	-- the avatar's own animations stop for the shot (our Transforms own every joint), they come back after it
+	local animateScript = char == game:GetService("Players").LocalPlayer.Character and char:FindFirstChild("Animate")
+	local wasEnabled = animateScript and animateScript.Enabled
+	if animateScript then animateScript.Enabled = false end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	local animator = hum and hum:FindFirstChildOfClass("Animator")
+	if animator then for _, tr in animator:GetPlayingAnimationTracks() do tr:Stop(0.1) end end
+	-- a limb target kept inside a safe band of the reach (never folded flat, never over-stretched)
+	local function band(p0, upper, lower, tip, target)
+		local S0 = Rig.JointPos(p0, upper)
+		local reach = Rig.Reach(upper, lower, tip)
+		local v = target - S0
+		local m = v.Magnitude
+		local dir = m > 1e-3 and v / m or -p0.UpVector
+		return S0 + dir * math.clamp(m, reach * .35, reach * .98)
+	end
+	-- smoothed pose state (critically damped towards S.Body, ~0.06 s) and the smoothed neck
+	local sm, neckS, last = nil, nil, os.clock()
+	local KEYS = { "root", "waist", "neck", "rf", "lf", "hand" }
 	return function(back, blend, lift, swing, spin, flip, tuck, ex, bp)
 		lift, swing, spin, tuck = lift or 0, swing or 0, spin or 0, tuck or 0
+		local now = os.clock()
+		local dt = math.clamp(now - last, 1 / 240, .1)
+		last = now
 		local d = S.Delta(stance, lift, spin, flip, ex)
 		carry(d)
 		hide(ex and ex.hide)
+		local hrpCf = d * stance
 		local cueCf, grip = S.CuePose(ball, back, 0, swing)
 		local both = S.Both(swing)
-		-- the right hand always holds the grip; the left hand is on the cue unless the choreography frees it
-		local leftHand = bridge:Lerp(grip + cueCf.UpVector * 0.55, both)
+		-- the choreography, smoothed in stance space (no pop can reach the joints)
+		local B = bp and S.Body(bp.m, bp.u, bp.J, lift, tuck, base)
+		if B then
+			if not sm then
+				sm = table.clone(B)
+			else
+				local k = 1 - math.exp(-dt / .06)
+				for _, key in KEYS do sm[key] = sm[key]:Lerp(B[key], k) end
+				sm.free += (B.free - sm.free) * k
+				sm.air = B.air
+			end
+			B = sm
+		end
+		-- torso (the stance bend opens up as the cue lifts; the choreography on top), blended in and out
 		local rootR = rootAngle:Lerp(CFrame.Angles(0.15, 0, 0), both)
 		local waistR = waist:Lerp(CFrame.Angles(-0.25, 0, 0), both)
 		local neckR = neck:Lerp(CFrame.Angles(0.2, 0, 0), both)
-		local rf, lf
-		local B = bp and S.Body(bp.m, bp.u, bp.J, lift, tuck, base)
-		if B then
-			leftHand = leftHand:Lerp(stance:PointToWorldSpace(B.hand), B.free)
-			rf, lf = stance:PointToWorldSpace(B.rf), stance:PointToWorldSpace(B.lf)
-			rootR, waistR = rootR * E(B.root), waistR * E(B.waist)
-			-- the head tracks the ball through every rotation (clamped to what a neck can do)
-			local _, ut = Rig.Torso(joints, d * stance, rootR, waistR)
-			local head = (ut * joints.Neck.C0).Position
-			local v = ut:VectorToObjectSpace(ball - head)
-			local yaw = math.clamp(math.atan2(-v.X, -v.Z), -1.1, 1.1)
-			local pitch = math.clamp(math.atan2(v.Y, math.sqrt(v.X * v.X + v.Z * v.Z)), -.7, .6)
-			neckR = (neckR * E(B.neck)):Lerp(CFrame.Angles(pitch, yaw, 0), .7)
-		else
-			local hips = stance.Position - Vector3.new(0, 0.6, 0)
-			local function foot(f) return (f + Vector3.new(0, 2.4 * tuck, 0)):Lerp(hips, 0.3 * tuck) end
-			rf, lf = foot(right), foot(left)
+		if B then rootR, waistR, neckR = rootR * E(B.root), waistR * E(B.waist), neckR * E(B.neck) end
+		local T = {}
+		T.Root, T.Waist = I:Lerp(rootR, blend), I:Lerp(waistR, blend)
+		local lt = Rig.Child(hrpCf, joints.Root, T.Root)
+		local ut = Rig.Child(lt, joints.Waist, T.Waist)
+		-- head: looks at the ball while it is in front; the weight fades as it goes behind, so it never wraps
+		local head = (ut * joints.Neck.C0).Position
+		local v = ut:VectorToObjectSpace(ball - head)
+		v = v.Magnitude > 1e-3 and v.Unit or Vector3.new(0, 0, -1)
+		local front = math.clamp((-v.Z + .15) / .55, 0, 1)
+		front = front * front * (3 - 2 * front)
+		local look = CFrame.Angles(math.clamp(math.asin(math.clamp(v.Y, -1, 1)), -.6, .5) * front,
+			math.clamp(math.atan2(-v.X, math.max(-v.Z, .05)), -1, 1) * front, 0)
+		local neckT = neckR:Lerp(look, .7 * front)
+		neckS = neckS and neckS:Lerp(neckT, 1 - math.exp(-12 * dt)) or neckT
+		T.Neck = I:Lerp(neckS, blend)
+		-- right arm: on the grip; the poles live in the body (elbows out, down and back): no flips
+		local function arm(side, target, pole)
+			local sh, el, wr = joints[side .. "Shoulder"], joints[side .. "Elbow"], joints[side .. "Wrist"]
+			local t1, t2 = Rig.Limb(ut, sh, el, wr, band(ut, sh, el, wr, target), pole, true)
+			T[side .. "Shoulder"], T[side .. "Elbow"], T[side .. "Wrist"] = I:Lerp(t1, blend), I:Lerp(t2, blend), I
+			local ua = Rig.Child(ut, sh, T[side .. "Shoulder"])
+			local la = Rig.Child(ua, el, T[side .. "Elbow"])
+			return Rig.Child(la, wr, I)
 		end
-		local pose = Rig.Solve(joints, d * stance, {
-			root = rootR, waist = waistR, neck = neckR, rightHand = d * grip, leftHand = d * leftHand,
-			rightFoot = d * rf, leftFoot = d * lf,
-			rightPole = d:VectorToWorldSpace(Vector3.new(-.4,.2,-1).Unit), leftPole = d:VectorToWorldSpace(Vector3.new(1,.6,0).Unit),
-		})
-		for name, transform in pose do pose[name] = CFrame.identity:Lerp(transform, blend) end
-		Rig.Apply(joints, pose)
-	end, function() Rig.Reset(joints); hide(false); carry(CFrame.identity) end
+		local hand = arm("Right", d * grip, ut:VectorToWorldSpace(Vector3.new(.6, -.5, .6).Unit))
+		-- the cue is locked into the right hand: its grip sits exactly where the hand really is
+		local cueWorld = d * cueCf + (hand.Position - d * grip)
+		local cueGrip = hand.Position
+		-- left hand: the bridge on the table, then on the cue above the right hand, or free in the choreography
+		local onCue = cueGrip + cueWorld.UpVector * .55
+		local leftT = (d * bridge):Lerp(onCue, both)
+		if B then leftT = leftT:Lerp(hrpCf:PointToWorldSpace(B.hand), B.free) end
+		arm("Left", leftT, ut:VectorToWorldSpace(Vector3.new(-.6, -.5, .6).Unit))
+		-- legs: knees forward (slightly out), feet pointed in the air
+		local rf = B and stance:PointToWorldSpace(B.rf) or right
+		local lf = B and stance:PointToWorldSpace(B.lf) or left
+		if not B then
+			local hips = stance.Position - Vector3.new(0, 0.6, 0)
+			rf = (rf + Vector3.new(0, 2.4 * tuck, 0)):Lerp(hips, 0.3 * tuck)
+			lf = (lf + Vector3.new(0, 2.4 * tuck, 0)):Lerp(hips, 0.3 * tuck)
+		end
+		local point = CFrame.Angles(-.75 * (B and B.air or 0), 0, 0)
+		for side, target in { Right = d * rf, Left = d * lf } do
+			local hp, kn, an = joints[side .. "Hip"], joints[side .. "Knee"], joints[side .. "Ankle"]
+			local pole = lt:VectorToWorldSpace(Vector3.new(side == "Right" and .2 or -.2, 0, -1).Unit)
+			local t1, t2 = Rig.Limb(lt, hp, kn, an, band(lt, hp, kn, an, target), pole, false)
+			T[side .. "Hip"], T[side .. "Knee"], T[side .. "Ankle"] = I:Lerp(t1, blend), I:Lerp(t2, blend), I:Lerp(point, blend)
+		end
+		Rig.Apply(joints, T)
+		return cueWorld
+	end, function()
+		Rig.Reset(joints)
+		hide(false)
+		carry(CFrame.identity)
+		if animateScript and animateScript.Parent then animateScript.Enabled = wasEnabled ~= false end
+	end
 end
 
 -- The server and every client share the same approach and recovery time.
@@ -497,7 +564,8 @@ local SIG = {
 }
 function S.Body(m, u, J, lift, tuck, base)
 	base = base or S.BaseR15
-	local B = { root = V3(0, 0, 0), waist = V3(0, 0, 0), neck = V3(0, 0, 0), rf = base.rf, lf = base.lf, hand = V3(-.9, -1.4, 1.6), free = 0 }
+	local B = { root = V3(0, 0, 0), waist = V3(0, 0, 0), neck = V3(0, 0, 0), rf = base.rf, lf = base.lf, hand = V3(-.9, -1.4, 1.6), free = 0,
+		air = bump(u, .14, .22, .84, .93) } -- air: toes pointed
 	local function to(w, P)
 		if w <= 0 then return end
 		for _, k in { "root", "waist", "neck", "rf", "lf", "hand" } do
@@ -518,6 +586,15 @@ function S.Body(m, u, J, lift, tuck, base)
 		to(a, P)
 	end
 	to(math.clamp(tuck or 0, 0, 1), TUCK)
+	-- the torso counter-twists against the spin and the arms trail it (from the move's own spin speed)
+	if a > 0 and u < .84 then
+		local s0, s1 = m.fn(u, J).spin or 0, m.fn(math.min(u + .01, .84), J).spin or 0
+		local ds = s1 - s0
+		if math.abs(ds) > 2.5 then ds = 0 end -- a teleport (Glitch: a half turn in one step), not a spin
+		local w = math.clamp(ds / .01 * .006, -.4, .4) * a
+		B.waist += V3(0, -w, 0)
+		B.root += V3(0, w * .5, 0)
+	end
 	local sig = SIG[table.find(M, m) or 0]
 	if sig then local P, w = sig(u); to(w, P) end
 	-- 4 wind-up: the back arches, the cue loads overhead, legs split front/back for the drive

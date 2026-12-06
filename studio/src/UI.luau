@@ -430,11 +430,14 @@ local center = group("Panels", Vector2.new(980, 690), Vector2.new(0.5, 0.5), UDi
 center.ZIndex = 5
 local trainingBar=group("TrainingControls",Vector2.new(350,88),Vector2.new(.5,1),UDim2.new(.5,0,1,-20))
 trainingBar.Visible=false
+-- the inventory bar: one slot per kind of ball along the bottom of the screen (hidden while SHOOT is up)
+local hotbar = group("Hotbar", Vector2.new(960, 124), Vector2.new(0.5, 1), UDim2.new(0.5, 0, 1, -10))
+hotbar.Visible = false
 local function rescale()
 	local v = workspace.CurrentCamera.ViewportSize
 	local portrait = v.Y > v.X
 	if portrait then
-		local widths = { 966, 920, 650, 580, 1005, 600 }
+		local widths = { 966, 920, 650, 580, 1005, 600, 980 }
 		for i, sc in scales do sc.Scale = math.min(.62, (v.X-20) / widths[i]) end
 		leftBar.Position = UDim2.new(0,10,.48,0)
 		cornerBar.Position = UDim2.new(1,-12,1,-190)
@@ -736,6 +739,61 @@ renderers.Inventory = function()
 		button({ Size = UDim2.fromOffset(152, 52), Position = UDim2.fromOffset(122, 184), Parent = c, Radius = 18 }, U.Action, "Sell $" .. C.Short(inc * 30), 20, function()
 			if call("Sell", i) then renderers.Inventory() end
 		end)
+	end
+end
+
+-- --- Inventory bar: the ball, how many of that kind (top right), the income of one (bottom); best first ---
+local hotList = new("ScrollingFrame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0,
+	ScrollingDirection = Enum.ScrollingDirection.X, AutomaticCanvasSize = Enum.AutomaticSize.X, CanvasSize = UDim2.new(), Parent = hotbar }, {
+	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center,
+		VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }),
+	new("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }),
+})
+local hotSig = ""
+local function renderHotbar()
+	if not state then return end
+	local groups, order = {}, {}
+	for _, it in state.d.inv do
+		local key = it.id .. "_" .. tostring(it.design or 0) .. "_" .. (it.v or 1)
+		local g = groups[key]
+		if not g then
+			g = { it = it, n = 0, on = false, inc = C.ItemIncome(it), key = key }
+			groups[key] = g
+			table.insert(order, g)
+		end
+		g.n += 1
+		if it.eq then g.on = true end
+	end
+	table.sort(order, function(a, b)
+		if a.inc ~= b.inc then return a.inc > b.inc end
+		return a.key < b.key
+	end)
+	local parts = {}
+	for i, g in order do
+		if i > 40 then break end
+		parts[i] = g.key .. "x" .. g.n .. (g.on and "e" or "")
+	end
+	local sig = table.concat(parts, ",")
+	if sig == hotSig then return end
+	hotSig = sig
+	for _, c in hotList:GetChildren() do
+		if c:IsA("GuiObject") then c:Destroy() end
+	end
+	for i, g in order do
+		if i > 40 then break end
+		local it = g.it
+		local rar = C.Rarities[C.Balls[it.id].rarity]
+		local slot = card({ Size = UDim2.fromOffset(100, 110), LayoutOrder = i, Parent = hotList }, 18)
+		new("Frame", { Size = UDim2.new(1, -20, 0, 6), Position = UDim2.new(0, 10, 1, -11), BackgroundColor3 = rar[2], BorderSizePixel = 0, Parent = slot }, { corner(3) })
+		viewport(slot, { Size = UDim2.fromOffset(72, 72), Position = UDim2.fromOffset(14, 4) }, "PrizeBall", C.BallOverrides(it), "ball" .. it.id .. "_" .. (it.v or 1), BALL_CAM, nil, it)
+		local pill = new("Frame", { Size = UDim2.fromOffset(46, 26), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -4, 0, 4), BackgroundColor3 = INK, ZIndex = 3, Parent = slot }, { corner(13), stroke(2, WHITE) })
+		text("x" .. g.n, 19, WHITE, { Size = UDim2.fromScale(1, 1), ZIndex = 4, Parent = pill, NoStroke = true })
+		if g.on then -- a kind that is on the table: a green dot
+			new("Frame", { Size = UDim2.fromOffset(14, 14), Position = UDim2.fromOffset(8, 8), BackgroundColor3 = GREEN[2], ZIndex = 3, Parent = slot }, { corner(7), stroke(2) })
+		end
+		text("$" .. C.Short(g.inc) .. "/s", 20, MONEY, { Size = UDim2.new(1, -10, 0, 22), Position = UDim2.fromOffset(5, 76), Parent = slot, TextScaled = true, NoStroke = true, ZIndex = 3 })
+		local hit = new("TextButton", { Text = "", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 6, Parent = slot })
+		hit.Activated:Connect(function() open("Inventory") end)
 	end
 end
 
@@ -1415,6 +1473,7 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 	local active = inZone and not sending and workspace:GetServerTimeNow() >= (_G.ShotReadyAt or 0)
 	shotBar.Visible = inZone == true
+	hotbar.Visible = not shotBar.Visible and not trainingBar.Visible and hotSig ~= ""
 	setShootEnabled(active == true)
 	shootLabel.Text = active and "SHOOT!" or "WAIT"
 	local input = UserInputService:GetLastInputType()
@@ -1480,6 +1539,7 @@ Fx.OnClientEvent:Connect(function(kind, a, b, c)
 		end
 		renderStats()
 		updateBadges()
+		renderHotbar()
 		updateTutorial()
 		updateKioskTag()
 		updateCapSign()

@@ -803,6 +803,7 @@ local function windup(start, mine, payload, shot)
 	local back, blend, charge, lift, swing, spin = 0, 0, 0, 0, 0, 0
 	local flip, tuck, fp, ex = 0, 0, 0, nil
 	local bodyP -- S.Body input of the current frame (kept through the follow-through)
+	local lockedCue -- the cue CFrame locked into the solved right hand (R15), from the last pose
 	local meta = ShotPose.Moves[style.move] or ShotPose.Moves[11] -- this cue's own move
 	local bodyPos
 	local hidden = false
@@ -856,6 +857,7 @@ local function windup(start, mine, payload, shot)
 	end
 	local function cleanup()
 		if conn then conn:Disconnect(); conn = nil end
+		if mine then ShotAura.Focus = nil end
 		if resetPose and char and char.Parent then resetPose() end
 		if not auraFx.released then auraFx.Stop(); moveFx.stop() end
 		if leaveVoid then leaveVoid() end
@@ -872,7 +874,20 @@ local function windup(start, mine, payload, shot)
 	shot.cleanPose = cleanup
 	if animate then
 		conn = RunService.PreSimulation:Connect(function()
-			if char.Parent and hum.Health > 0 and started then animate(back, blend, lift, swing, spin, flip, tuck, ex, bodyP) end
+			if not (char.Parent and hum.Health > 0 and started) then return end
+			local ok, res = pcall(animate, back, blend, lift, swing, spin, flip, tuck, ex, bodyP)
+			if ok then
+				lockedCue = typeof(res) == "CFrame" and res or nil -- the cue sits in the solved hand (place() uses it)
+			else -- never freeze in a broken pose: back to normal, the cue follows the timeline alone
+				warn("Shot pose failed:", res)
+				if conn then conn:Disconnect(); conn = nil end
+				lockedCue = nil
+				pcall(resetPose)
+			end
+		end)
+		-- watchdog: whatever happens, the avatar is released shortly after the shot's recovery
+		task.delay(math.max(0, payload.impactAt - workspace:GetServerTimeNow()) + ShotPose.Recovery + 1.5, function()
+			if conn then cleanup() end
 		end)
 	end
 	if mine then
@@ -940,7 +955,7 @@ local function windup(start, mine, payload, shot)
 	local function place(release)
 		if not appearance then return end
 		-- the cue rides with the body (the same jump + spin Delta as the avatar)
-		local cf = ShotPose.Delta(stanceCf, lift, spin, flip, ex) * ShotPose.CuePose(start, back, 0, swing)
+		local cf = lockedCue or ShotPose.Delta(stanceCf, lift, spin, flip, ex) * ShotPose.CuePose(start, back, 0, swing)
 		if ex and ex.hide then cf = CFrame.new(0, -500, 0) end -- vanished with the body (teleport, portal, shadow)
 		prop.CFrame=cf
 		drawEnergy(cf,workspace:GetServerTimeNow(),charge,release or 0)
@@ -959,6 +974,7 @@ local function windup(start, mine, payload, shot)
 		lift, swing, spin, flip, tuck, fp = lift or 0, swing or 0, spin or 0, flip or 0, tuck or 0, fp or 0
 		local u = ShotPose.Progress(t, W)
 		bodyPos = (ShotPose.Delta(stanceCf, lift, spin, flip, ex) * stanceCf).Position
+		if mine then ShotAura.Focus = bodyPos end
 		auraFx.Update(u, lift)
 		moveFx.update(u, os.clock(), { ex = ex, lift = lift })
 		if u >= .12 and not beats.jump then

@@ -55,6 +55,23 @@ end
 
 local function rainbow(t, off) return Color3.fromHSV((t * 0.35 + (off or 0)) % 1, 0.75, 1) end
 
+-- The player's body during the own shot (Throw sets it): a prop between the camera and the player fades out so it
+-- never hides the animation
+A.Focus = nil
+local function occluded(p)
+	local f = A.Focus
+	if not f then return 0 end
+	local e = workspace.CurrentCamera.CFrame.Position
+	local seg = f - e
+	local len = seg.Magnitude
+	if len < 1 then return 0 end
+	local dir = seg / len
+	local t = (p.Position - e):Dot(dir)
+	if t <= 0 or t >= len - 1.5 then return 0 end
+	local r = math.min(p.Size.Magnitude * .3, 6) + 1.5
+	return math.clamp(1 - (e + dir * t - p.Position).Magnitude / r, 0, 1)
+end
+
 -- A Blender FX mesh (blender/shot_props.py) in the cue colour. fx.set(cf, scale) places the model ORIGIN at cf
 -- (MeshBuilder puts the largest piece there with its own offset, so the offset is kept and scaled here).
 function A.Fx(name, color, scale, parent)
@@ -72,7 +89,7 @@ function A.Fx(name, color, scale, parent)
 		p.CFrame = cf * CFrame.new(fx.off * fx.s)
 	end
 	function fx.alpha(a)
-		a = math.clamp(a, 0, 1)
+		a = math.clamp(math.max(a, .88 * occluded(p)), 0, 1)
 		p.Transparency = a
 		if fx.light then fx.light.Brightness = fx.lb * (1 - a) end
 		if fx.hl then fx.hl.OutlineTransparency = 0.15 + 0.85 * a; fx.hl.FillTransparency = 0.82 + 0.18 * a end

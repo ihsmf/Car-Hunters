@@ -1767,44 +1767,111 @@ function S.Animator(char, slot, origin)
 	local ball = S.Ball(slot)
 	local base = { rf = stance:PointToObjectSpace(right), lf = stance:PointToObjectSpace(left) }
 	local function E(v) return CFrame.Angles(v.X, v.Y, v.Z) end
+	local I = CFrame.identity
+	-- the avatar's own animations stop for the shot (our Transforms own every joint), they come back after it
+	local animateScript = char == game:GetService("Players").LocalPlayer.Character and char:FindFirstChild("Animate")
+	local wasEnabled = animateScript and animateScript.Enabled
+	if animateScript then animateScript.Enabled = false end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	local animator = hum and hum:FindFirstChildOfClass("Animator")
+	if animator then for _, tr in animator:GetPlayingAnimationTracks() do tr:Stop(0.1) end end
+	-- a limb target kept inside a safe band of the reach (never folded flat, never over-stretched)
+	local function band(p0, upper, lower, tip, target)
+		local S0 = Rig.JointPos(p0, upper)
+		local reach = Rig.Reach(upper, lower, tip)
+		local v = target - S0
+		local m = v.Magnitude
+		local dir = m > 1e-3 and v / m or -p0.UpVector
+		return S0 + dir * math.clamp(m, reach * .35, reach * .98)
+	end
+	-- smoothed pose state (critically damped towards S.Body, ~0.06 s) and the smoothed neck
+	local sm, neckS, last = nil, nil, os.clock()
+	local KEYS = { "root", "waist", "neck", "rf", "lf", "hand" }
 	return function(back, blend, lift, swing, spin, flip, tuck, ex, bp)
 		lift, swing, spin, tuck = lift or 0, swing or 0, spin or 0, tuck or 0
+		local now = os.clock()
+		local dt = math.clamp(now - last, 1 / 240, .1)
+		last = now
 		local d = S.Delta(stance, lift, spin, flip, ex)
 		carry(d)
 		hide(ex and ex.hide)
+		local hrpCf = d * stance
 		local cueCf, grip = S.CuePose(ball, back, 0, swing)
 		local both = S.Both(swing)
-		-- the right hand always holds the grip; the left hand is on the cue unless the choreography frees it
-		local leftHand = bridge:Lerp(grip + cueCf.UpVector * 0.55, both)
+		-- the choreography, smoothed in stance space (no pop can reach the joints)
+		local B = bp and S.Body(bp.m, bp.u, bp.J, lift, tuck, base)
+		if B then
+			if not sm then
+				sm = table.clone(B)
+			else
+				local k = 1 - math.exp(-dt / .06)
+				for _, key in KEYS do sm[key] = sm[key]:Lerp(B[key], k) end
+				sm.free += (B.free - sm.free) * k
+				sm.air = B.air
+			end
+			B = sm
+		end
+		-- torso (the stance bend opens up as the cue lifts; the choreography on top), blended in and out
 		local rootR = rootAngle:Lerp(CFrame.Angles(0.15, 0, 0), both)
 		local waistR = waist:Lerp(CFrame.Angles(-0.25, 0, 0), both)
 		local neckR = neck:Lerp(CFrame.Angles(0.2, 0, 0), both)
-		local rf, lf
-		local B = bp and S.Body(bp.m, bp.u, bp.J, lift, tuck, base)
-		if B then
-			leftHand = leftHand:Lerp(stance:PointToWorldSpace(B.hand), B.free)
-			rf, lf = stance:PointToWorldSpace(B.rf), stance:PointToWorldSpace(B.lf)
-			rootR, waistR = rootR * E(B.root), waistR * E(B.waist)
-			-- the head tracks the ball through every rotation (clamped to what a neck can do)
-			local _, ut = Rig.Torso(joints, d * stance, rootR, waistR)
-			local head = (ut * joints.Neck.C0).Position
-			local v = ut:VectorToObjectSpace(ball - head)
-			local yaw = math.clamp(math.atan2(-v.X, -v.Z), -1.1, 1.1)
-			local pitch = math.clamp(math.atan2(v.Y, math.sqrt(v.X * v.X + v.Z * v.Z)), -.7, .6)
-			neckR = (neckR * E(B.neck)):Lerp(CFrame.Angles(pitch, yaw, 0), .7)
-		else
-			local hips = stance.Position - Vector3.new(0, 0.6, 0)
-			local function foot(f) return (f + Vector3.new(0, 2.4 * tuck, 0)):Lerp(hips, 0.3 * tuck) end
-			rf, lf = foot(right), foot(left)
+		if B then rootR, waistR, neckR = rootR * E(B.root), waistR * E(B.waist), neckR * E(B.neck) end
+		local T = {}
+		T.Root, T.Waist = I:Lerp(rootR, blend), I:Lerp(waistR, blend)
+		local lt = Rig.Child(hrpCf, joints.Root, T.Root)
+		local ut = Rig.Child(lt, joints.Waist, T.Waist)
+		-- head: looks at the ball while it is in front; the weight fades as it goes behind, so it never wraps
+		local head = (ut * joints.Neck.C0).Position
+		local v = ut:VectorToObjectSpace(ball - head)
+		v = v.Magnitude > 1e-3 and v.Unit or Vector3.new(0, 0, -1)
+		local front = math.clamp((-v.Z + .15) / .55, 0, 1)
+		front = front * front * (3 - 2 * front)
+		local look = CFrame.Angles(math.clamp(math.asin(math.clamp(v.Y, -1, 1)), -.6, .5) * front,
+			math.clamp(math.atan2(-v.X, math.max(-v.Z, .05)), -1, 1) * front, 0)
+		local neckT = neckR:Lerp(look, .7 * front)
+		neckS = neckS and neckS:Lerp(neckT, 1 - math.exp(-12 * dt)) or neckT
+		T.Neck = I:Lerp(neckS, blend)
+		-- right arm: on the grip; the poles live in the body (elbows out, down and back): no flips
+		local function arm(side, target, pole)
+			local sh, el, wr = joints[side .. "Shoulder"], joints[side .. "Elbow"], joints[side .. "Wrist"]
+			local t1, t2 = Rig.Limb(ut, sh, el, wr, band(ut, sh, el, wr, target), pole, true)
+			T[side .. "Shoulder"], T[side .. "Elbow"], T[side .. "Wrist"] = I:Lerp(t1, blend), I:Lerp(t2, blend), I
+			local ua = Rig.Child(ut, sh, T[side .. "Shoulder"])
+			local la = Rig.Child(ua, el, T[side .. "Elbow"])
+			return Rig.Child(la, wr, I)
 		end
-		local pose = Rig.Solve(joints, d * stance, {
-			root = rootR, waist = waistR, neck = neckR, rightHand = d * grip, leftHand = d * leftHand,
-			rightFoot = d * rf, leftFoot = d * lf,
-			rightPole = d:VectorToWorldSpace(Vector3.new(-.4,.2,-1).Unit), leftPole = d:VectorToWorldSpace(Vector3.new(1,.6,0).Unit),
-		})
-		for name, transform in pose do pose[name] = CFrame.identity:Lerp(transform, blend) end
-		Rig.Apply(joints, pose)
-	end, function() Rig.Reset(joints); hide(false); carry(CFrame.identity) end
+		local hand = arm("Right", d * grip, ut:VectorToWorldSpace(Vector3.new(.6, -.5, .6).Unit))
+		-- the cue is locked into the right hand: its grip sits exactly where the hand really is
+		local cueWorld = d * cueCf + (hand.Position - d * grip)
+		local cueGrip = hand.Position
+		-- left hand: the bridge on the table, then on the cue above the right hand, or free in the choreography
+		local onCue = cueGrip + cueWorld.UpVector * .55
+		local leftT = (d * bridge):Lerp(onCue, both)
+		if B then leftT = leftT:Lerp(hrpCf:PointToWorldSpace(B.hand), B.free) end
+		arm("Left", leftT, ut:VectorToWorldSpace(Vector3.new(-.6, -.5, .6).Unit))
+		-- legs: knees forward (slightly out), feet pointed in the air
+		local rf = B and stance:PointToWorldSpace(B.rf) or right
+		local lf = B and stance:PointToWorldSpace(B.lf) or left
+		if not B then
+			local hips = stance.Position - Vector3.new(0, 0.6, 0)
+			rf = (rf + Vector3.new(0, 2.4 * tuck, 0)):Lerp(hips, 0.3 * tuck)
+			lf = (lf + Vector3.new(0, 2.4 * tuck, 0)):Lerp(hips, 0.3 * tuck)
+		end
+		local point = CFrame.Angles(-.75 * (B and B.air or 0), 0, 0)
+		for side, target in { Right = d * rf, Left = d * lf } do
+			local hp, kn, an = joints[side .. "Hip"], joints[side .. "Knee"], joints[side .. "Ankle"]
+			local pole = lt:VectorToWorldSpace(Vector3.new(side == "Right" and .2 or -.2, 0, -1).Unit)
+			local t1, t2 = Rig.Limb(lt, hp, kn, an, band(lt, hp, kn, an, target), pole, false)
+			T[side .. "Hip"], T[side .. "Knee"], T[side .. "Ankle"] = I:Lerp(t1, blend), I:Lerp(t2, blend), I:Lerp(point, blend)
+		end
+		Rig.Apply(joints, T)
+		return cueWorld
+	end, function()
+		Rig.Reset(joints)
+		hide(false)
+		carry(CFrame.identity)
+		if animateScript and animateScript.Parent then animateScript.Enabled = wasEnabled ~= false end
+	end
 end
 
 -- The server and every client share the same approach and recovery time.
@@ -2095,7 +2162,8 @@ local SIG = {
 }
 function S.Body(m, u, J, lift, tuck, base)
 	base = base or S.BaseR15
-	local B = { root = V3(0, 0, 0), waist = V3(0, 0, 0), neck = V3(0, 0, 0), rf = base.rf, lf = base.lf, hand = V3(-.9, -1.4, 1.6), free = 0 }
+	local B = { root = V3(0, 0, 0), waist = V3(0, 0, 0), neck = V3(0, 0, 0), rf = base.rf, lf = base.lf, hand = V3(-.9, -1.4, 1.6), free = 0,
+		air = bump(u, .14, .22, .84, .93) } -- air: toes pointed
 	local function to(w, P)
 		if w <= 0 then return end
 		for _, k in { "root", "waist", "neck", "rf", "lf", "hand" } do
@@ -2116,6 +2184,15 @@ function S.Body(m, u, J, lift, tuck, base)
 		to(a, P)
 	end
 	to(math.clamp(tuck or 0, 0, 1), TUCK)
+	-- the torso counter-twists against the spin and the arms trail it (from the move's own spin speed)
+	if a > 0 and u < .84 then
+		local s0, s1 = m.fn(u, J).spin or 0, m.fn(math.min(u + .01, .84), J).spin or 0
+		local ds = s1 - s0
+		if math.abs(ds) > 2.5 then ds = 0 end -- a teleport (Glitch: a half turn in one step), not a spin
+		local w = math.clamp(ds / .01 * .006, -.4, .4) * a
+		B.waist += V3(0, -w, 0)
+		B.root += V3(0, w * .5, 0)
+	end
 	local sig = SIG[table.find(M, m) or 0]
 	if sig then local P, w = sig(u); to(w, P) end
 	-- 4 wind-up: the back arches, the cue loads overhead, legs split front/back for the drive
@@ -100949,6 +101026,23 @@ end
 
 local function rainbow(t, off) return Color3.fromHSV((t * 0.35 + (off or 0)) % 1, 0.75, 1) end
 
+-- The player's body during the own shot (Throw sets it): a prop between the camera and the player fades out so it
+-- never hides the animation
+A.Focus = nil
+local function occluded(p)
+	local f = A.Focus
+	if not f then return 0 end
+	local e = workspace.CurrentCamera.CFrame.Position
+	local seg = f - e
+	local len = seg.Magnitude
+	if len < 1 then return 0 end
+	local dir = seg / len
+	local t = (p.Position - e):Dot(dir)
+	if t <= 0 or t >= len - 1.5 then return 0 end
+	local r = math.min(p.Size.Magnitude * .3, 6) + 1.5
+	return math.clamp(1 - (e + dir * t - p.Position).Magnitude / r, 0, 1)
+end
+
 -- A Blender FX mesh (blender/shot_props.py) in the cue colour. fx.set(cf, scale) places the model ORIGIN at cf
 -- (MeshBuilder puts the largest piece there with its own offset, so the offset is kept and scaled here).
 function A.Fx(name, color, scale, parent)
@@ -100966,7 +101060,7 @@ function A.Fx(name, color, scale, parent)
 		p.CFrame = cf * CFrame.new(fx.off * fx.s)
 	end
 	function fx.alpha(a)
-		a = math.clamp(a, 0, 1)
+		a = math.clamp(math.max(a, .88 * occluded(p)), 0, 1)
 		p.Transparency = a
 		if fx.light then fx.light.Brightness = fx.lb * (1 - a) end
 		if fx.hl then fx.hl.OutlineTransparency = 0.15 + 0.85 * a; fx.hl.FillTransparency = 0.82 + 0.18 * a end
@@ -104845,11 +104939,14 @@ local center = group("Panels", Vector2.new(980, 690), Vector2.new(0.5, 0.5), UDi
 center.ZIndex = 5
 local trainingBar=group("TrainingControls",Vector2.new(350,88),Vector2.new(.5,1),UDim2.new(.5,0,1,-20))
 trainingBar.Visible=false
+-- the inventory bar: one slot per kind of ball along the bottom of the screen (hidden while SHOOT is up)
+local hotbar = group("Hotbar", Vector2.new(960, 124), Vector2.new(0.5, 1), UDim2.new(0.5, 0, 1, -10))
+hotbar.Visible = false
 local function rescale()
 	local v = workspace.CurrentCamera.ViewportSize
 	local portrait = v.Y > v.X
 	if portrait then
-		local widths = { 966, 920, 650, 580, 1005, 600 }
+		local widths = { 966, 920, 650, 580, 1005, 600, 980 }
 		for i, sc in scales do sc.Scale = math.min(.62, (v.X-20) / widths[i]) end
 		leftBar.Position = UDim2.new(0,10,.48,0)
 		cornerBar.Position = UDim2.new(1,-12,1,-190)
@@ -105151,6 +105248,61 @@ renderers.Inventory = function()
 		button({ Size = UDim2.fromOffset(152, 52), Position = UDim2.fromOffset(122, 184), Parent = c, Radius = 18 }, U.Action, "Sell $" .. C.Short(inc * 30), 20, function()
 			if call("Sell", i) then renderers.Inventory() end
 		end)
+	end
+end
+
+-- --- Inventory bar: the ball, how many of that kind (top right), the income of one (bottom); best first ---
+local hotList = new("ScrollingFrame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0,
+	ScrollingDirection = Enum.ScrollingDirection.X, AutomaticCanvasSize = Enum.AutomaticSize.X, CanvasSize = UDim2.new(), Parent = hotbar }, {
+	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center,
+		VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }),
+	new("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }),
+})
+local hotSig = ""
+local function renderHotbar()
+	if not state then return end
+	local groups, order = {}, {}
+	for _, it in state.d.inv do
+		local key = it.id .. "_" .. tostring(it.design or 0) .. "_" .. (it.v or 1)
+		local g = groups[key]
+		if not g then
+			g = { it = it, n = 0, on = false, inc = C.ItemIncome(it), key = key }
+			groups[key] = g
+			table.insert(order, g)
+		end
+		g.n += 1
+		if it.eq then g.on = true end
+	end
+	table.sort(order, function(a, b)
+		if a.inc ~= b.inc then return a.inc > b.inc end
+		return a.key < b.key
+	end)
+	local parts = {}
+	for i, g in order do
+		if i > 40 then break end
+		parts[i] = g.key .. "x" .. g.n .. (g.on and "e" or "")
+	end
+	local sig = table.concat(parts, ",")
+	if sig == hotSig then return end
+	hotSig = sig
+	for _, c in hotList:GetChildren() do
+		if c:IsA("GuiObject") then c:Destroy() end
+	end
+	for i, g in order do
+		if i > 40 then break end
+		local it = g.it
+		local rar = C.Rarities[C.Balls[it.id].rarity]
+		local slot = card({ Size = UDim2.fromOffset(100, 110), LayoutOrder = i, Parent = hotList }, 18)
+		new("Frame", { Size = UDim2.new(1, -20, 0, 6), Position = UDim2.new(0, 10, 1, -11), BackgroundColor3 = rar[2], BorderSizePixel = 0, Parent = slot }, { corner(3) })
+		viewport(slot, { Size = UDim2.fromOffset(72, 72), Position = UDim2.fromOffset(14, 4) }, "PrizeBall", C.BallOverrides(it), "ball" .. it.id .. "_" .. (it.v or 1), BALL_CAM, nil, it)
+		local pill = new("Frame", { Size = UDim2.fromOffset(46, 26), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -4, 0, 4), BackgroundColor3 = INK, ZIndex = 3, Parent = slot }, { corner(13), stroke(2, WHITE) })
+		text("x" .. g.n, 19, WHITE, { Size = UDim2.fromScale(1, 1), ZIndex = 4, Parent = pill, NoStroke = true })
+		if g.on then -- a kind that is on the table: a green dot
+			new("Frame", { Size = UDim2.fromOffset(14, 14), Position = UDim2.fromOffset(8, 8), BackgroundColor3 = GREEN[2], ZIndex = 3, Parent = slot }, { corner(7), stroke(2) })
+		end
+		text("$" .. C.Short(g.inc) .. "/s", 20, MONEY, { Size = UDim2.new(1, -10, 0, 22), Position = UDim2.fromOffset(5, 76), Parent = slot, TextScaled = true, NoStroke = true, ZIndex = 3 })
+		local hit = new("TextButton", { Text = "", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 6, Parent = slot })
+		hit.Activated:Connect(function() open("Inventory") end)
 	end
 end
 
@@ -105830,6 +105982,7 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 	local active = inZone and not sending and workspace:GetServerTimeNow() >= (_G.ShotReadyAt or 0)
 	shotBar.Visible = inZone == true
+	hotbar.Visible = not shotBar.Visible and not trainingBar.Visible and hotSig ~= ""
 	setShootEnabled(active == true)
 	shootLabel.Text = active and "SHOOT!" or "WAIT"
 	local input = UserInputService:GetLastInputType()
@@ -105895,6 +106048,7 @@ Fx.OnClientEvent:Connect(function(kind, a, b, c)
 		end
 		renderStats()
 		updateBadges()
+		renderHotbar()
 		updateTutorial()
 		updateKioskTag()
 		updateCapSign()
@@ -106818,6 +106972,7 @@ local function windup(start, mine, payload, shot)
 	local back, blend, charge, lift, swing, spin = 0, 0, 0, 0, 0, 0
 	local flip, tuck, fp, ex = 0, 0, 0, nil
 	local bodyP -- S.Body input of the current frame (kept through the follow-through)
+	local lockedCue -- the cue CFrame locked into the solved right hand (R15), from the last pose
 	local meta = ShotPose.Moves[style.move] or ShotPose.Moves[11] -- this cue's own move
 	local bodyPos
 	local hidden = false
@@ -106871,6 +107026,7 @@ local function windup(start, mine, payload, shot)
 	end
 	local function cleanup()
 		if conn then conn:Disconnect(); conn = nil end
+		if mine then ShotAura.Focus = nil end
 		if resetPose and char and char.Parent then resetPose() end
 		if not auraFx.released then auraFx.Stop(); moveFx.stop() end
 		if leaveVoid then leaveVoid() end
@@ -106887,7 +107043,20 @@ local function windup(start, mine, payload, shot)
 	shot.cleanPose = cleanup
 	if animate then
 		conn = RunService.PreSimulation:Connect(function()
-			if char.Parent and hum.Health > 0 and started then animate(back, blend, lift, swing, spin, flip, tuck, ex, bodyP) end
+			if not (char.Parent and hum.Health > 0 and started) then return end
+			local ok, res = pcall(animate, back, blend, lift, swing, spin, flip, tuck, ex, bodyP)
+			if ok then
+				lockedCue = typeof(res) == "CFrame" and res or nil -- the cue sits in the solved hand (place() uses it)
+			else -- never freeze in a broken pose: back to normal, the cue follows the timeline alone
+				warn("Shot pose failed:", res)
+				if conn then conn:Disconnect(); conn = nil end
+				lockedCue = nil
+				pcall(resetPose)
+			end
+		end)
+		-- watchdog: whatever happens, the avatar is released shortly after the shot's recovery
+		task.delay(math.max(0, payload.impactAt - workspace:GetServerTimeNow()) + ShotPose.Recovery + 1.5, function()
+			if conn then cleanup() end
 		end)
 	end
 	if mine then
@@ -106955,7 +107124,7 @@ local function windup(start, mine, payload, shot)
 	local function place(release)
 		if not appearance then return end
 		-- the cue rides with the body (the same jump + spin Delta as the avatar)
-		local cf = ShotPose.Delta(stanceCf, lift, spin, flip, ex) * ShotPose.CuePose(start, back, 0, swing)
+		local cf = lockedCue or ShotPose.Delta(stanceCf, lift, spin, flip, ex) * ShotPose.CuePose(start, back, 0, swing)
 		if ex and ex.hide then cf = CFrame.new(0, -500, 0) end -- vanished with the body (teleport, portal, shadow)
 		prop.CFrame=cf
 		drawEnergy(cf,workspace:GetServerTimeNow(),charge,release or 0)
@@ -106974,6 +107143,7 @@ local function windup(start, mine, payload, shot)
 		lift, swing, spin, flip, tuck, fp = lift or 0, swing or 0, spin or 0, flip or 0, tuck or 0, fp or 0
 		local u = ShotPose.Progress(t, W)
 		bodyPos = (ShotPose.Delta(stanceCf, lift, spin, flip, ex) * stanceCf).Position
+		if mine then ShotAura.Focus = bodyPos end
 		auraFx.Update(u, lift)
 		moveFx.update(u, os.clock(), { ex = ex, lift = lift })
 		if u >= .12 and not beats.jump then
