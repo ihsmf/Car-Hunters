@@ -71,8 +71,34 @@ function A.Fx(name, color, scale, parent)
 		if math.abs(sc - fx.s) > 1e-3 then fx.s = sc; p.Size = fx.base * sc end
 		p.CFrame = cf * CFrame.new(fx.off * fx.s)
 	end
-	function fx.alpha(a) p.Transparency = math.clamp(a, 0, 1) end
+	function fx.alpha(a)
+		a = math.clamp(a, 0, 1)
+		p.Transparency = a
+		if fx.light then fx.light.Brightness = fx.lb * (1 - a) end
+		if fx.hl then fx.hl.OutlineTransparency = 0.15 + 0.85 * a; fx.hl.FillTransparency = 0.82 + 0.18 * a end
+	end
+	-- it lights its surroundings: a point light in its glow colour that fades with it
+	function fx.glow(range, brightness)
+		if fx.light then return fx end
+		local l = Instance.new("PointLight")
+		l.Color, l.Range, l.Shadows, l.Brightness = color or WHITE, range or 12, false, 0
+		l.Parent = p
+		fx.light, fx.lb = l, brightness or 2.5
+		return fx
+	end
+	-- a crisp light outline (Highlight) around the whole prop
+	function fx.outline(c)
+		if fx.hl then return fx end
+		local h = Instance.new("Highlight")
+		h.Adornee, h.DepthMode = p, Enum.HighlightDepthMode.Occluded
+		h.OutlineColor, h.FillColor = c or WHITE, (color or WHITE):Lerp(WHITE, 0.3)
+		h.OutlineTransparency, h.FillTransparency = 1, 1
+		h.Parent = p
+		fx.hl = h
+		return fx
+	end
 	function fx.color(c) -- recolours the Glow slot (uploaded meshes keep one MeshPart per palette slot)
+		if fx.light then fx.light.Color = c end
 		if p:GetAttribute("Slot") == "Glow" then p.Color = c end
 		for _, d in p:GetChildren() do
 			if d:IsA("BasePart") and d:GetAttribute("Slot") == "Glow" then d.Color = c end
@@ -97,6 +123,7 @@ end
 function A.Pop(name, color, cf, s0, s1, dur, spin)
 	local fx = A.Fx(name, color, s0)
 	if not fx then return nil end
+	fx.glow(6 + 10 * s1, 3)
 	fx.set(cf, s0)
 	A.Animate(fx, dur, function(a)
 		local e = 1 - (1 - a) ^ 3
@@ -780,7 +807,20 @@ function A.MoveFx(o)
 	local fired, live = {}, {}
 	local function once(key, cond) if cond and not fired[key] then fired[key] = true; return true end return false end
 	local function fx(name, color, sc) return A.Fx(name, color, sc, folder) end
-	local function keep(f, upd) if f then live[#live + 1] = { fx = f, upd = upd } end return f end
+	local BIG = { ShotWings = 1, ShotDragon = 1, ShotPortal = 1, ShotRamp = 1, ShotWave = 1, ShotMoon = 1, ShotSun = 1,
+		ShotGeyser = 1, ShotFunnel = 1, ShotHelix = 1, ShotFlake = 1, ShotSlash = 1, ShotBurst = 1, ShotShock = 1 }
+	local lights = 0
+	local function keep(f, upd)
+		if not f then return f end
+		live[#live + 1] = { fx = f, upd = upd }
+		-- the big props light the scene and get a crisp outline (a few per shot: lights and Highlights are limited)
+		if f.glow and BIG[f.p.Name] and lights < (lite and 2 or 5) then
+			lights += 1
+			f.glow(f.p.Name == "ShotSun" and 40 or 22, f.p.Name == "ShotSun" and 5 or 3)
+			if not lite then f.outline(WHITE) end
+		end
+		return f
+	end
 	local ORANGE, GOLD, COPPER, ICE = rgb(255, 120, 30), rgb(255, 205, 70), rgb(230, 140, 90), rgb(170, 235, 255)
 	local M, B = {}, {} -- M: props made once at the start; B: beats checked every frame
 
@@ -1222,6 +1262,17 @@ function A.Start(o)
 	shell.Transparency = 1
 	local key = Instance.new("PointLight")
 	key.Color, key.Range, key.Brightness, key.Shadows, key.Parent = accent, 18, 0, false, body
+	-- stage lighting: a white-hot spot from high above follows the player (real shadows on the floor) and a rim light
+	-- in the cue colour behind them cuts their silhouette out of the dark
+	local stage = part(folder, V(0.2, 0.2, 0.2), WHITE)
+	stage.Transparency = 1
+	local spot = Instance.new("SpotLight")
+	spot.Face, spot.Angle, spot.Range, spot.Brightness, spot.Shadows, spot.Color = Enum.NormalId.Bottom, 46, 44, 0, not lite, hot
+	spot.Parent = stage
+	local rimPart = part(folder, V(0.2, 0.2, 0.2), WHITE)
+	rimPart.Transparency = 1
+	local rim = Instance.new("PointLight")
+	rim.Range, rim.Brightness, rim.Shadows, rim.Color, rim.Parent = 16, 0, false, accent, rimPart
 	-- the flight: a Blender double helix wraps the flipping body (two, counter-spinning, from tier 2 on) and a
 	-- Blender tornado funnel spins under it (all pre-built here, so nothing is created mid-flip)
 	local helices = {}
@@ -1316,6 +1367,12 @@ function A.Start(o)
 			funnel.alpha(1 - 0.42 * whirl * (0.5 + 0.5 * amp))
 		end
 		body.CFrame = cf
+		stage.CFrame = CFrame.new(cf.Position + V(0, 24, 0))
+		spot.Brightness = (1.2 + 1.6 * air + 2.4 * burn) * light
+		spot.Color = col:Lerp(WHITE, 0.6)
+		rimPart.CFrame = CFrame.new(cf.Position - o.dir * 3.2 + V(0, 1.5, 0))
+		rim.Brightness = (1 + 3 * air + 4 * burn) * light * (0.7 + 0.3 * amp)
+		rim.Color = col
 		trail.Enabled = air > 0.05
 		flames.Rate = (8 + 30 * air + 60 * burn) * amp * (1 + k) * pk
 		sparks.Rate = (10 + 25 * light + 30 * burn) * amp * pk
@@ -1389,6 +1446,9 @@ function A.Start(o)
 		if funnel then tween(funnel.p, 0.3, { Transparency = 1 }) end
 		if crystal then crystal.alpha(1) end
 		tween(key, 0.6, { Brightness = 0 })
+		spot.Brightness = 7 -- the strike flashes the stage light, then it dims
+		tween(spot, 0.9, { Brightness = 0 })
+		tween(rim, 0.6, { Brightness = 0 })
 		if hl then tween(hl, 0.7, { FillTransparency = 1, OutlineTransparency = 1 }) end
 		local t0 = os.clock()
 		local conn

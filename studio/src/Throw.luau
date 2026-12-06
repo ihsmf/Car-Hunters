@@ -340,8 +340,8 @@ local cameraTime = 0
 local activeShot
 RunService:BindToRenderStep("CinemaCam", Enum.RenderPriority.Camera.Value + 1, function(dt)
 	if not cinema or not camFn then return end
-	local goal, snap = camFn(dt)
-	cameraBase = (snap or not cameraBase) and goal or cameraBase:Lerp(goal, 1 - math.exp(-dt * 12))
+	local goal, snap, rate = camFn(dt) -- rate: how fast the camera glides to its goal (the shot's cinema is floatier)
+	cameraBase = (snap or not cameraBase) and goal or cameraBase:Lerp(goal, 1 - math.exp(-dt * (rate or 12)))
 	cameraTime += dt
 	cam.CFrame = cameraBase
 	if shake > .01 and (_G.ShakeScale or 1) > 0 then
@@ -797,6 +797,7 @@ local function windup(start, mine, payload, shot)
 		build.Stop()
 		if cueBall and cueBall.Parent then cueBall.LocalTransparencyModifier = 0 end
 		if shot.voidVeil and shot.voidVeil.Parent then shot.voidVeil:Destroy() end
+		if shot.cineFx then shot.cineFx(); shot.cineFx = nil end
 		revealReal()
 		if appearance and not appearance.Parent then appearance:Destroy() end
 		prop:Destroy()
@@ -809,35 +810,65 @@ local function windup(start, mine, payload, shot)
 		end)
 	end
 	if mine then
-		-- four calm framings, blended (no FOV below 50, no punch-ins): a 3/4 opening shot -> a wide side tracking shot
-		-- of the flips (it backs off with the jump height and rises with the body) -> a low 3/4 from behind that holds
-		-- the player and the ball for the wind-up -> a smooth dolly down to the cue tip and the ball for the strike
+		-- the shot's cinema: four framings blended by smoothsteps, a floaty glide between them (rate 5-8), never closer
+		-- than ~6 studs to the ball and never under FOV 50:
+		--   opening  3/4 front shot of the player lighting up
+		--   air      a wide tracking shot that slowly ARCS round the player (moves that circle pull it further round),
+		--            from a low hero angle that looks up more the higher they fly; a touch of handheld drift
+		--   wind-up  low 3/4 from behind, framing the player above and the ball below
+		--   strike   a slow low dolly to the cue tip and the ball, depth of field racks focus from the player to the ball
 		local function sm(x) x=math.clamp(x,0,1) return x*x*(3-2*x) end
 		local fromView = cam.CFrame -- the gameplay view: the cinema eases out of it, no cut
 		local jump = style.jump
+		local dof = Instance.new("DepthOfFieldEffect")
+		dof.FarIntensity, dof.NearIntensity, dof.InFocusRadius, dof.FocusDistance = 0, 0, 10, 12
+		dof.Parent = Lighting
+		local bloom = Lighting:FindFirstChildOfClass("BloomEffect")
+		local bloom0 = bloom and bloom.Intensity
+		local swingDir = meta.axis == "yaw" and 1 or -1
+		local t0 = os.clock()
+		shot.cineFx = function() -- restored when the shot ends
+			if dof.Parent then tween(dof, 0.5, { FarIntensity = 0 }); task.delay(0.6, dof.Destroy, dof) end
+			if bloom and bloom0 then tween(bloom, 0.6, { Intensity = bloom0 }) end
+		end
 		camFn = function()
 			local el = workspace:GetServerTimeNow() - payload.started
 			local u = ShotPose.Progress(el, W)
+			local ct = os.clock() - t0
 			-- the framing follows the body: moves that travel (dash, orbit, portal, ramp) stay in frame
 			local cl = math.max(lift, 0)
 			local bp = bodyPos or mid
-			local flat = mid:Lerp(Vector3.new(bp.X, mid.Y, bp.Z), 0.8)
+			local flat = mid:Lerp(Vector3.new(bp.X, mid.Y, bp.Z), 0.85)
 			local body = flat + Vector3.new(0, 1.2 + cl, 0)
-			local openEye, openAt = mid + Vector3.new(side * 7, 3.4, 6.4), mid + Vector3.new(0, 1.6, 1.6)
-			local airEye = flat + Vector3.new(side * (14 + 0.5 * jump), 2.6 + cl * 0.75, 1.8)
-			local airAt = flat + Vector3.new(0, 1.2 + cl * 0.9, 1.2)
-			local windEye = flat + Vector3.new(side * 6.2, 3.6 + cl * 0.5, -8.4)
+			local w1, w2, w3 = sm((u - .10) / .12), sm((u - .58) / .12), sm((u - .82) / .16)
+			local openEye, openAt = mid + Vector3.new(side * 7, 3, 6.4), mid + Vector3.new(0, 1.6, 1.6)
+			-- the arc: up to ~50 degrees round the player through the flight (more for the circling moves)
+			local arc = side * swingDir * (0.25 + 0.6 * sm((u - .12) / .5)) * (meta.axis == "yaw" and 1.5 or 1)
+			local r = 13 + 0.5 * jump
+			local airOff = CFrame.Angles(0, arc, 0):VectorToWorldSpace(Vector3.new(side * r, 0, 1.8))
+			local airEye = flat + airOff + Vector3.new(0, 1.8 + cl * 0.5, 0) -- below the body: looking up at the flight
+			local airAt = flat + Vector3.new(0, 1.4 + cl * 0.95, 1)
+			local windEye = flat + Vector3.new(side * 6.4, 2.6 + cl * 0.45, -8.6)
 			local windAt = (body + start) / 2
-			local strikeEye = start + Vector3.new(side * 3.3, 2.3, -4.6)
-			local strikeAt = start + Vector3.new(0, 0.35, -0.7)
-			local w1, w2, w3 = sm((u - .10) / .10), sm((u - .58) / .10), sm((u - .82) / .15)
+			local push = sm((u - .84) / .16)
+			local strikeEye = start + Vector3.new(side * (3.6 - 0.3 * push), 1.7, -5.0 + 0.4 * push)
+			local strikeAt = start + Vector3.new(0, 0.5, -0.9)
 			local eye = openEye:Lerp(airEye, w1):Lerp(windEye, w2):Lerp(strikeEye, w3)
 			local at = openAt:Lerp(airAt, w1):Lerp(windAt, w2):Lerp(strikeAt, w3)
-			cam.FieldOfView = 55 - 1 * w2 - 4 * w3
-			local roll = math.sin(spin or 0) * 0.04 * w1 * (1 - w2)
-			local shotView = CFrame.lookAt(eye, at) * CFrame.Angles(0, 0, roll)
-			local ease = sm(el / 0.7)
-			return ease >= 1 and shotView or fromView:Lerp(shotView, ease)
+			cam.FieldOfView = 56 - 1.5 * w2 - 4 * w3 + 2 * math.sin(math.clamp((u - .12) / .48, 0, 1) * math.pi)
+			-- handheld drift (very small) + a lean into the spins
+			local drift = CFrame.Angles(math.noise(ct * 0.6, 3) * 0.012, math.noise(ct * 0.5, 7) * 0.016, 0)
+			local roll = math.sin(spin or 0) * 0.035 * w1 * (1 - w2)
+			local shotView = CFrame.lookAt(eye, at) * drift * CFrame.Angles(0, 0, roll)
+			-- depth of field: the focus rides on the player, then racks to the ball for the strike
+			local focus = (eye - body).Magnitude + ((eye - start).Magnitude - (eye - body).Magnitude) * w3
+			dof.FocusDistance = focus
+			dof.InFocusRadius = 9 - 3 * w3
+			dof.FarIntensity = 0.32 * sm(el / 0.8)
+			if bloom and bloom0 then bloom.Intensity = bloom0 + 0.25 * sm((u - .1) / .2) + 0.35 * sm((u - .8) / .2) end
+			local ease = sm(el / 0.8)
+			local rate = 5 + 4 * w3 -- floaty in the air, firmer for the strike
+			return ease >= 1 and shotView or fromView:Lerp(shotView, ease), nil, rate
 		end
 	end
 	local function place(release)
@@ -975,6 +1006,7 @@ local function windup(start, mine, payload, shot)
 	end
 	auraFx.Release()
 	moveFx.release()
+	if shot.cineFx then local f = shot.cineFx; shot.cineFx = nil; task.delay(0.3, f) end -- focus pulls back for the chase
 	if mine then -- impact frame (stark black-and-white), the white flash covers leaving the void, colour snaps back
 		cc.Saturation, cc.Contrast, cc.Brightness, cc.TintColor = -1, 1.2, 0.15, WHITE
 		doFlash(WHITE, .65, .32)
