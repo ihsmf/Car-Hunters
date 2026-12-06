@@ -314,6 +314,57 @@ local function showBanner(text, color)
 	end)
 end
 
+-- Skip during the roll = fast-forward ×8: dark edges, speed streaks, blur, a pulsing "»» ×8"; returns stop()
+local function fastForward()
+	local root = frame({ Name = "FastForward", BackgroundTransparency = 1, ZIndex = 4 })
+	for _, e in { { UDim2.fromScale(1, .34), UDim2.fromScale(0, 0), 90 }, { UDim2.fromScale(1, .34), UDim2.fromScale(0, .66), -90 },
+		{ UDim2.fromScale(.28, 1), UDim2.fromScale(0, 0), 0 }, { UDim2.fromScale(.28, 1), UDim2.fromScale(.72, 0), 180 } } do
+		local f = frame({ Parent = root, Size = e[1], Position = e[2], BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 1, ZIndex = 4 })
+		local g = Instance.new("UIGradient")
+		g.Rotation, g.Transparency = e[3], NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1) })
+		g.Parent = f
+		tween(f, .25, { BackgroundTransparency = 0 })
+	end
+	local tag, tagScale = label(root, "»» ×8", UDim2.fromScale(.2, .07), WHITE, UDim2.fromScale(.85, .14))
+	tag.ZIndex, tag.Rotation = 6, -4
+	local grad = Instance.new("UIGradient")
+	grad.Color, grad.Parent = RAINBOW, tag
+	tween(blur, .2, { Size = 9 })
+	tween(cc, .2, { Contrast = .28, Saturation = -.25, Brightness = -.04 })
+	tween(cam, .25, { FieldOfView = math.min(cam.FieldOfView + 14, 100) }, Enum.EasingStyle.Quart)
+	sfx("Spin")
+	task.delay(.12, sfx, "Spin")
+	local alive = true
+	task.spawn(function() -- speed streaks rushing out of the centre + the tag's pulse
+		local n = 0
+		while alive and root.Parent do
+			n += 1
+			if n % 6 == 0 then pop(tagScale, 1.25) end
+			grad.Offset = Vector2.new(math.sin(os.clock() * 4) * .5, 0)
+			for _ = 1, 3 do
+				local a = math.random() * math.pi * 2
+				local d0 = .18 + math.random() * .12
+				local s = frame({ Parent = root, Size = UDim2.fromScale(.004, .09 + math.random() * .1), AnchorPoint = Vector2.new(.5, .5),
+					Position = UDim2.fromScale(.5 + math.cos(a) * d0, .5 + math.sin(a) * d0 * 1.6), Rotation = math.deg(a) + 90,
+					BackgroundColor3 = WHITE, BackgroundTransparency = .35, ZIndex = 5 })
+				tween(s, .22, { Position = UDim2.fromScale(.5 + math.cos(a) * .75, .5 + math.sin(a) * 1.2), BackgroundTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+				task.delay(.25, s.Destroy, s)
+			end
+			task.wait(.04)
+		end
+	end)
+	return function()
+		if not alive then return end
+		alive = false
+		for _, f in root:GetDescendants() do
+			if f:IsA("Frame") then tween(f, .25, { BackgroundTransparency = 1 }) end
+			if f:IsA("TextLabel") then tween(f, .25, { TextTransparency = 1 }); tween(f.UIStroke, .25, { Transparency = 1 }) end
+		end
+		tween(cc, .3, { Contrast = 0, Saturation = 0, Brightness = 0 })
+		task.delay(.3, root.Destroy, root)
+	end
+end
+
 -- Skip button (bottom-right, only during your own cinematic)
 local skip = false
 local skipBtn = Instance.new("TextButton")
@@ -485,7 +536,7 @@ end
 -- ===== Void Strike helpers =====
 -- The void: everything near the shot spot is switched off for the shooter (LocalTransparencyModifier) and an
 -- inside-out black neon dome surrounds them, so only the glowing player is left on screen.
-local VOID_R = 24 -- room for the 6.5-stud jump and the pulled-back side camera
+local VOID_R = 42 -- the whole shot happens inside: the highest jumps (+off), the arcing camera at 13 + J/2 studs
 local voidParts
 task.defer(function() -- one pass over the world in the background: the parts around the (fixed) shot spot
 	local spot = ShotPose.Ball(1)
@@ -501,7 +552,7 @@ task.defer(function() -- one pass over the world in the background: the parts ar
 end)
 
 local function enterVoid(center, char, extra)
-	local undo, guis = {}, {}
+	local undo, guis, names = {}, {}, {}
 	local open = true
 	local dome = MeshBuilder.Create("ShotVoid", CFrame.new(center), nil, VOID_R * 2)
 	if dome then -- fades in like the world dimming around the player
@@ -528,10 +579,22 @@ local function enterVoid(center, char, extra)
 			local c = pl.Character
 			if c and c ~= char then
 				for _, d in c:GetDescendants() do if d:IsA("BasePart") then hide(d) end end
+				local h = c:FindFirstChildOfClass("Humanoid") -- no name tags floating in the dark
+				if h and h.DisplayDistanceType ~= Enum.HumanoidDisplayDistanceType.None then
+					names[#names + 1] = { h, h.DisplayDistanceType }
+					h.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+				end
 			end
 		end
 		for _, p in extra or {} do if p and p.Parent then hide(p) end end
+		-- every billboard that draws on top of the dome (signs, labels) goes dark too
+		for _, g in workspace:GetDescendants() do
+			if g:IsA("BillboardGui") and g.Enabled and g.AlwaysOnTop and not (char and g:IsDescendantOf(char)) then guis[#guis + 1] = g; g.Enabled = false end
+		end
 	end)
+	-- black fog just outside the dome: nothing of the world shows even at the edges of the frame
+	local fog = { Lighting.FogColor, Lighting.FogStart, Lighting.FogEnd }
+	Lighting.FogColor, Lighting.FogStart, Lighting.FogEnd = Color3.new(0, 0, 0), VOID_R * 1.1, VOID_R * 1.5
 	return function() -- leave the void (under the impact flash)
 		if not open then return end
 		open = false
@@ -541,6 +604,8 @@ local function enterVoid(center, char, extra)
 		end
 		for _, e in undo do if e[1].Parent then e[1].LocalTransparencyModifier = e[2] end end
 		for _, g in guis do if g.Parent then g.Enabled = true end end
+		for _, e in names do if e[1].Parent then e[1].DisplayDistanceType = e[2] end end
+		Lighting.FogColor, Lighting.FogStart, Lighting.FogEnd = fog[1], fog[2], fog[3]
 	end
 end
 
@@ -737,6 +802,7 @@ local function windup(start, mine, payload, shot)
 	local built = false
 	local back, blend, charge, lift, swing, spin = 0, 0, 0, 0, 0, 0
 	local flip, tuck, fp, ex = 0, 0, 0, nil
+	local bodyP -- S.Body input of the current frame (kept through the follow-through)
 	local meta = ShotPose.Moves[style.move] or ShotPose.Moves[11] -- this cue's own move
 	local bodyPos
 	local hidden = false
@@ -806,7 +872,7 @@ local function windup(start, mine, payload, shot)
 	shot.cleanPose = cleanup
 	if animate then
 		conn = RunService.PreSimulation:Connect(function()
-			if char.Parent and hum.Health > 0 and started then animate(back, blend, lift, swing, spin, flip, tuck, ex) end
+			if char.Parent and hum.Health > 0 and started then animate(back, blend, lift, swing, spin, flip, tuck, ex, bodyP) end
 		end)
 	end
 	if mine then
@@ -889,7 +955,7 @@ local function windup(start, mine, payload, shot)
 	if appearance then appearance.Parent = nil end
 	while not shot.cancelled and workspace:GetServerTimeNow() < payload.impactAt do
 		local t = workspace:GetServerTimeNow() - payload.started
-		back, blend, charge, lift, swing, spin, flip, tuck, fp, ex = ShotPose.Timeline(t,W,power,style)
+		back, blend, charge, lift, swing, spin, flip, tuck, fp, ex, bodyP = ShotPose.Timeline(t,W,power,style)
 		lift, swing, spin, flip, tuck, fp = lift or 0, swing or 0, spin or 0, flip or 0, tuck or 0, fp or 0
 		local u = ShotPose.Progress(t, W)
 		bodyPos = (ShotPose.Delta(stanceCf, lift, spin, flip, ex) * stanceCf).Position
@@ -1170,10 +1236,25 @@ local function playThrow(p, context)
 	local broke, lastZone = false, 1
 	local escort
 	local rot, lastX, lastZ = CFrame.new(), x, start.Z
+	-- the roll and the slide run on this clock: the server's, or ×8 once Skip is pressed (own shot)
+	local clock, clockAt, rate, ff = workspace:GetServerTimeNow() - p.impactAt, os.clock(), 1, nil
+	local function tick()
+		local now = os.clock()
+		local dt = math.min(.1, now - clockAt)
+		clockAt = now
+		if mine and skip and not context.cancelled then
+			if not ff then ff = fastForward(); context.ff = ff end
+			rate = math.min(8, rate + dt * 50)
+			clock += dt * rate
+		else
+			clock = workspace:GetServerTimeNow() - p.impactAt
+		end
+		return clock, dt
+	end
 	if mine then
 		camFn = function()
 			local bp = b.Position
-			local elapsed=workspace:GetServerTimeNow()-p.impactAt
+			local elapsed=clock
             local mix=math.clamp((elapsed-.38)/.74,0,1)
             local offset=Vector3.new(0,13,-14):Lerp(Vector3.new(0,6,-13),mix)
             local pursuit=CFrame.lookAt(bp+offset,bp+Vector3.new(0,0,11))
@@ -1187,7 +1268,8 @@ local function playThrow(p, context)
 		end
 	end
 	repeat
-		local t = mine and skip and 1 or math.clamp((workspace:GetServerTimeNow() - p.impactAt) / roll, 0, 1)
+		local el, dt = tick()
+		local t = math.clamp(el / roll, 0, 1)
 		local seconds=t*roll
         local approachEnd=math.min(endZ,impactZ+1)
         local z
@@ -1216,7 +1298,7 @@ local function playThrow(p, context)
 		if escort then escort.Update(t, z) end
 		if mine then -- live luck: grows smoothly between the server's per-table values as the ball moves
 			luckTarget = math.max(luckTarget, C.LuckAt(1, math.min(z - T.StartZ, dist))) -- the tables' fixed ranges
-			luckStep(skip and 99 or nil)
+			luckStep(ff and dt * rate or nil)
 		end
 		local zn = zoneAt(z)
 		if zn ~= lastZone then -- entering a new table: the luck of the table just crossed is added
@@ -1229,9 +1311,11 @@ local function playThrow(p, context)
             trail.Lifetime=.28+zn*.006
 			if mine and p.track[crossed] then pop(luckScale, 1.25) end
 			if mine and (full or zn == zone) then -- the short version only announces the final table
-				doFlash(tbl[2], 0.35, 0.35)
-				cam.FieldOfView = 90
-				tween(cam, 0.5, { FieldOfView = 80 }, Enum.EasingStyle.Quart)
+				doFlash(tbl[2], ff and 0.18 or 0.35, ff and 0.15 or 0.35)
+				if not ff then
+					cam.FieldOfView = 90
+					tween(cam, 0.5, { FieldOfView = 80 }, Enum.EasingStyle.Quart)
+				end
 				tween(cc, 0.3, { TintColor = tbl[2]:Lerp(WHITE, 0.75) })
 				showBanner("TABLE " .. zn .. "  " .. string.upper(tbl[1]) .. "  LUCK ×" .. string.format("%.2g", C.TableGain(zn)), tbl[2])
 				sfx("Click")
@@ -1264,7 +1348,8 @@ local function playThrow(p, context)
 	end
 	local from = b.Position
 	repeat
-		local t = mine and skip and 1 or math.clamp((workspace:GetServerTimeNow() - p.impactAt - roll) / A.Slide, 0, 1)
+		local el = tick()
+		local t = math.clamp((el - roll) / A.Slide, 0, 1)
 		b.CFrame = CFrame.new(from:Lerp(pocket, t * t * (3 - 2 * t))) * rot
 		RunService.RenderStepped:Wait()
 	until t >= 1 or context.cancelled
@@ -1284,7 +1369,13 @@ local function playThrow(p, context)
 		local hold = os.clock()
 		while os.clock() - hold < (full and 0.9 or 0.55) and not skip and not context.cancelled do RunService.RenderStepped:Wait() end
 		tween(cut, 0.22, { BackgroundTransparency = 0 }).Completed:Wait()
+	elseif ff then -- fast-forwarded: a beat on the drop in the rarity colour, then a quick fade to black
+		doFlash(rcol, .45, .4)
+		task.wait(.32)
+		ff()
+		if not context.cancelled then tween(cut, 0.16, { BackgroundTransparency = 0 }).Completed:Wait() end
 	end
+	if context.ff then context.ff(); context.ff = nil end
 	clearShotEffects()
 	task.delay(0.12, function() if cut.Parent then tween(cut, 0.35, { BackgroundTransparency = 1 }) end end)
 	task.delay(1.2, function() if cut.Parent then cut:Destroy() end end)
@@ -1316,6 +1407,7 @@ local function clearShot(context)
 	if context.card then context.card:Destroy() end
 	if context.stage then context.stage:Destroy() end
     if context.returnVeil then context.returnVeil:Destroy() end
+	if context.ff then context.ff(); context.ff = nil end
 	if context.sceneCut and context.sceneCut.Parent then context.sceneCut:Destroy() end
 	if activeShot == context then
 		setCinema(false,context.homeFov)

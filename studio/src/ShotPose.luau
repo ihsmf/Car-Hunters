@@ -139,39 +139,69 @@ function S.Animator(char, slot, origin)
 			local arm = CFrame.fromMatrix(joint.Position + down * motor.Part1.Size.Y / 2, sideways.Unit, up)
 			motor.Transform = CFrame.identity:Lerp(joint:ToObjectSpace(arm * motor.C1), blend)
 		end
-		return function(back, blend, lift, swing, spin, flip, _, ex)
+		local rh = torso and torso:FindFirstChild("Right Hip")
+		local lh = torso and torso:FindFirstChild("Left Hip")
+		return function(back, blend, lift, swing, spin, flip, tuck, ex, bp)
 			local d = S.Delta(stance, lift, spin, flip, ex)
 			carry(d)
 			hide(ex and ex.hide)
 			local ball = S.Ball(slot)
 			local cueCf, grip = S.CuePose(ball, back, 0, swing)
 			local both = S.Both(swing)
+			local B = bp and S.Body(bp.m, bp.u, bp.J, lift, tuck, S.BaseR6)
+			local leftHand = (ball - DIR * (R+1.45) + Vector3.new(.18,.18,0)):Lerp(grip + cueCf.UpVector * 0.55, both)
+			if B then leftHand = leftHand:Lerp(stance:PointToWorldSpace(B.hand), B.free) end
 			aim(r, d * grip, blend)
-			aim(l, d * ((ball - DIR * (R+1.45) + Vector3.new(.18,.18,0)):Lerp(grip + cueCf.UpVector * 0.55, both)), blend)
+			aim(l, d * leftHand, blend)
+			if B then -- the legs follow the choreography (R6: straight legs aimed at the feet)
+				aim(rh, d * stance:PointToWorldSpace(B.rf), blend)
+				aim(lh, d * stance:PointToWorldSpace(B.lf), blend)
+			end
 		end, function()
 			if r and r.Parent then r.Transform = CFrame.identity end
 			if l and l.Parent then l.Transform = CFrame.identity end
+			if rh and rh.Parent then rh.Transform = CFrame.identity end
+			if lh and lh.Parent then lh.Transform = CFrame.identity end
 			hide(false)
 			carry(CFrame.identity)
 		end
 	end
 	local ball = S.Ball(slot)
-	return function(back, blend, lift, swing, spin, flip, tuck, ex)
+	local base = { rf = stance:PointToObjectSpace(right), lf = stance:PointToObjectSpace(left) }
+	local function E(v) return CFrame.Angles(v.X, v.Y, v.Z) end
+	return function(back, blend, lift, swing, spin, flip, tuck, ex, bp)
 		lift, swing, spin, tuck = lift or 0, swing or 0, spin or 0, tuck or 0
 		local d = S.Delta(stance, lift, spin, flip, ex)
 		carry(d)
 		hide(ex and ex.hide)
 		local cueCf, grip = S.CuePose(ball, back, 0, swing)
 		local both = S.Both(swing)
-		-- airborne: knees pulled up; two-handed grip (the left hand just above the right on the butt of the cue)
-		-- the somersault: knees pulled hard to the chest (feet up and in toward the hips); legs stretch for the strike
-		local hips = stance.Position - Vector3.new(0, 0.6, 0)
-		local function foot(f) return (f + Vector3.new(0, 2.4 * tuck, 0)):Lerp(hips, 0.3 * tuck) end
+		-- the right hand always holds the grip; the left hand is on the cue unless the choreography frees it
 		local leftHand = bridge:Lerp(grip + cueCf.UpVector * 0.55, both)
+		local rootR = rootAngle:Lerp(CFrame.Angles(0.15, 0, 0), both)
+		local waistR = waist:Lerp(CFrame.Angles(-0.25, 0, 0), both)
+		local neckR = neck:Lerp(CFrame.Angles(0.2, 0, 0), both)
+		local rf, lf
+		local B = bp and S.Body(bp.m, bp.u, bp.J, lift, tuck, base)
+		if B then
+			leftHand = leftHand:Lerp(stance:PointToWorldSpace(B.hand), B.free)
+			rf, lf = stance:PointToWorldSpace(B.rf), stance:PointToWorldSpace(B.lf)
+			rootR, waistR = rootR * E(B.root), waistR * E(B.waist)
+			-- the head tracks the ball through every rotation (clamped to what a neck can do)
+			local _, ut = Rig.Torso(joints, d * stance, rootR, waistR)
+			local head = (ut * joints.Neck.C0).Position
+			local v = ut:VectorToObjectSpace(ball - head)
+			local yaw = math.clamp(math.atan2(-v.X, -v.Z), -1.1, 1.1)
+			local pitch = math.clamp(math.atan2(v.Y, math.sqrt(v.X * v.X + v.Z * v.Z)), -.7, .6)
+			neckR = (neckR * E(B.neck)):Lerp(CFrame.Angles(pitch, yaw, 0), .7)
+		else
+			local hips = stance.Position - Vector3.new(0, 0.6, 0)
+			local function foot(f) return (f + Vector3.new(0, 2.4 * tuck, 0)):Lerp(hips, 0.3 * tuck) end
+			rf, lf = foot(right), foot(left)
+		end
 		local pose = Rig.Solve(joints, d * stance, {
-			root = rootAngle:Lerp(CFrame.Angles(0.15, 0, 0), both), waist = waist:Lerp(CFrame.Angles(-0.25, 0, 0), both),
-			neck = neck:Lerp(CFrame.Angles(0.2, 0, 0), both), rightHand = d * grip, leftHand = d * leftHand,
-			rightFoot = d * foot(right), leftFoot = d * foot(left),
+			root = rootR, waist = waistR, neck = neckR, rightHand = d * grip, leftHand = d * leftHand,
+			rightFoot = d * rf, leftFoot = d * lf,
 			rightPole = d:VectorToWorldSpace(Vector3.new(-.4,.2,-1).Unit), leftPole = d:VectorToWorldSpace(Vector3.new(1,.6,0).Unit),
 		})
 		for name, transform in pose do pose[name] = CFrame.identity:Lerp(transform, blend) end
@@ -401,7 +431,112 @@ M[31] = { name = "Dragon", axis = "yaw", turns = 1, win = { .16, .56 }, fn = fun
 end }
 S.Moves = M
 
--- Returns back, blend, charge, lift, swing, spin, flip, tuck, fp, ex (ex: roll, yaw, orbit, center(Ball), off, hide).
+-- ===== The whole body (S.Body): shared phases + the air shape of the move + its signature, in stance space =====
+-- Stance space: the HumanoidRootPart of the stance is the origin, +X right, +Y up, +Z back (away from the ball).
+-- base = { rf, lf }: the planted feet of the stance. Returns { root, waist, neck (Euler angles added to the
+-- stance pose), rf, lf (feet), hand (the free left hand), free (0..1: the left hand leaves the cue) }.
+-- Everything is a smooth function of u: each phase is a bump weight that blends towards its pose.
+S.BaseR15 = { rf = V3(1.61, -2.84, .43), lf = V3(-.77, -2.84, -.44) }
+S.BaseR6 = { rf = V3(.5, -3, 0), lf = V3(-.5, -3, 0) }
+local AIR = {
+	-- layout somersault: straight body, slight arch, the free arm out for the line
+	flip = function(u) return { rf = V3(.25, -2.9, .45), lf = V3(-.25, -2.9, .45), waist = V3(.3, 0, 0), root = V3(.1, 0, 0),
+		hand = V3(-1.9, .9, .3), free = .9 } end,
+	-- pencil: legs together and long, the free arm across the chest (spins fast)
+	spin = function(u) return { rf = V3(.08, -3.05, .05), lf = V3(-.08, -3.05, .1), waist = V3(.05, 0, 0),
+		hand = V3(.35, .3, -.75), free = 1 } end,
+	-- star: legs in a wide split, the free arm stretched out (cartwheels)
+	roll = function(u) return { rf = V3(1.35, -2.55, 0), lf = V3(-1.35, -2.55, 0), waist = V3(0, 0, .15),
+		hand = V3(-2.5, .9, 0), free = 1 } end,
+	-- scissor kicks: the legs run in the air, the free arm sweeps, the waist counter-twists
+	yaw = function(u)
+		local s, c = math.sin(u * 30), math.cos(u * 15)
+		return { rf = V3(.4, -2.6 + .35 * math.max(s, 0), -1.15 * s), lf = V3(-.4, -2.6 + .35 * math.max(-s, 0), 1.15 * s),
+			waist = V3(0, .4 * s, 0), hand = V3(-1.9 - .3 * c, 1 + .5 * math.sin(u * 15), 1.1 * c), free = 1 }
+	end,
+	-- pike / hang: legs forward, the free arm reaching up
+	none = function(u) return { rf = V3(.3, -1.7, -1.8), lf = V3(-.3, -1.7, -1.8), waist = V3(-.35, 0, 0),
+		hand = V3(-.6, 3, -.2), free = 1 } end,
+}
+local TUCK = { rf = V3(.42, -1.7, -.25), lf = V3(-.42, -1.7, -.25), waist = V3(-.5, 0, 0), neck = V3(-.3, 0, 0),
+	hand = V3(-.35, -1.25, -1.05), free = .9 }
+local WINGS = { waist = V3(.45, 0, 0), neck = V3(.35, 0, 0), rf = V3(.2, -2.95, .55), lf = V3(-.2, -2.95, .55), hand = V3(-2.3, 1.5, .5), free = 1 }
+local SURF = { rf = V3(.25, -2.35, -1.05), lf = V3(-.25, -2.35, 1.05), waist = V3(-.2, .6, 0), root = V3(0, .4, 0), hand = V3(-2.2, .6, .6), free = 1 }
+local function run(u, a, b) -- running up steps / along the ice: alternating knees
+	local s = math.sin(u * 46)
+	return { rf = V3(.4, -2.5 + .6 * math.max(s, 0), -.9 * s), lf = V3(-.4, -2.5 + .6 * math.max(-s, 0), .9 * s),
+		waist = V3(-.3, .25 * s, 0), hand = V3(-1, -.4 + .8 * math.max(-s, 0), .9 * s), free = 1 }, bump(u, a, a + .03, b - .03, b)
+end
+-- per-move signature poses: (pose, weight)
+local SIG = {
+	[3] = function(u) return { waist = V3(.2, 0, .3 * math.sin(u * 20)), hand = V3(-2.2, .4 + .6 * math.sin(u * 20), .5), free = 1 }, bump(u, .3, .4, .62, .74) end,
+	[8] = function(u) return { rf = V3(.4, -1.6, -.4), lf = V3(-.4, -1.6, -.4), hand = V3(-.5, -1.6, -1), free = 1, waist = V3(-.4, 0, 0) }, bump(u, .5, .54, .62, .7) end,
+	[9] = function(u) local s = math.sin(u * 42); return { rf = V3(.3, -2.4, -1.4 * s), lf = V3(-.3, -2.4, 1.4 * s), waist = V3(-.2, .5 * s, 0) }, bump(u, .18, .24, .5, .56) end,
+	[10] = function(u) return WINGS, bump(u, .2, .26, .5, .56) end,
+	[12] = function(u) return SURF, bump(u, .12, .2, .3, .38) end,
+	[13] = function(u) -- pirouettes on one foot (passé), the arm overhead; then a split leap
+		if u < .33 then return { rf = V3(.35, -1.75, -.4), lf = V3(-.1, -3.05, 0), hand = V3(-.3, 2.7, -.1), free = 1, waist = V3(.1, 0, 0) }, bump(u, .03, .07, .29, .33) end
+		return { rf = V3(.3, -2.4, -1.6), lf = V3(-.3, -2.4, 1.6), hand = V3(-2.3, 1.2, 0), free = 1, waist = V3(.3, 0, 0) }, bump(u, .36, .42, .54, .6)
+	end,
+	[15] = function(u) return { rf = V3(.4, -1.6, -.4), lf = V3(-.4, -1.6, -.4), hand = V3(-.5, -1.6, -1), free = 1, waist = V3(-.4, 0, 0) }, bump(u, .48, .52, .6, .66) end,
+	[16] = function(u) return run(u, .1, .47) end,
+	[17] = function(u) return SURF, bump(u, .12, .18, .4, .45) end,
+	[18] = function(u) return WINGS, bump(u, .16, .22, .3, .36) end,
+	[21] = function(u) return { rf = V3(1.2, -2.6, .2), lf = V3(-1.2, -2.6, .2), hand = V3(-2.4, .6, 0), free = 1, waist = V3(.3, 0, 0) }, bump(u, .36, .42, .6, .66) end,
+	[23] = function(u) return { rf = V3(.2, -2.95, .4), lf = V3(-.2, -2.95, .4), hand = V3(-.4, 3.1, -.4), free = 1, waist = V3(.35, 0, 0) }, bump(u, .2, .28, .44, .5) end,
+	[24] = function(u) return { rf = V3(.2, -2.95, .6), lf = V3(-.2, -2.95, .6), hand = V3(-.3, 3, -.6), free = 1, waist = V3(.2, 0, 0) }, bump(u, .36, .4, .44, .48) end,
+	[25] = function(u) -- zero gravity: slow drifting limbs
+		local a, b = math.sin(u * 9), math.cos(u * 7)
+		return { rf = V3(.9 + .4 * a, -2.4, .8 * b), lf = V3(-.9 - .4 * b, -2.4, -.8 * a), hand = V3(-2.1, .8 + .8 * a, .6 * b), free = 1, waist = V3(.2 * b, .3 * a, 0) }, bump(u, .16, .24, .54, .62)
+	end,
+	[26] = function(u) return WINGS, bump(u, .14, .22, .52, .6) end,
+	[28] = function(u) return SURF, bump(u, .18, .26, .5, .58) end,
+	[29] = function(u) return WINGS, bump(u, .5, .54, .6, .66) end,
+	[30] = function(u) return WINGS, bump(u, .17, .22, .26, .3) end,
+	[31] = function(u) return { rf = V3(1, -2, -.5), lf = V3(-1, -2, -.5), waist = V3(-.15, 0, 0), hand = V3(-1.2, 2.4 + .3 * math.sin(u * 30), .3), free = 1 }, bump(u, .14, .2, .52, .58) end,
+}
+function S.Body(m, u, J, lift, tuck, base)
+	base = base or S.BaseR15
+	local B = { root = V3(0, 0, 0), waist = V3(0, 0, 0), neck = V3(0, 0, 0), rf = base.rf, lf = base.lf, hand = V3(-.9, -1.4, 1.6), free = 0 }
+	local function to(w, P)
+		if w <= 0 then return end
+		for _, k in { "root", "waist", "neck", "rf", "lf", "hand" } do
+			if P[k] then B[k] = B[k]:Lerp(P[k], w) end
+		end
+		if P.free then B.free += (P.free - B.free) * w end
+	end
+	-- 1 anticipation: arms swing back, the chest folds over the knees
+	to(bump(u, .02, .08, .11, .15), { root = V3(-.25, 0, 0), waist = V3(-.45, .2, 0), neck = V3(.35, 0, 0), hand = V3(-.9, -1.4, 1.6), free = 1 })
+	-- 2 take-off: explosive extension, the free arm drives up, toes pointed
+	to(bump(u, .11, .15, .19, .27), { root = V3(.2, 0, 0), waist = V3(.3, 0, 0), neck = V3(.3, 0, 0),
+		rf = V3(.35, -3.1, .35), lf = V3(-.35, -3.1, .35), hand = V3(-.8, 2.6, -.4), free = 1 })
+	-- 3 the air shape of the move (+ breathing), the tuck of the move on top
+	local a = bump(u, .17, .25, .55, .64)
+	if a > 0 then
+		local P = AIR[m.axis or "none"](u)
+		P.waist = (P.waist or V3(0, 0, 0)) + V3(.05 * math.sin(u * 25), 0, 0)
+		to(a, P)
+	end
+	to(math.clamp(tuck or 0, 0, 1), TUCK)
+	local sig = SIG[table.find(M, m) or 0]
+	if sig then local P, w = sig(u); to(w, P) end
+	-- 4 wind-up: the back arches, the cue loads overhead, legs split front/back for the drive
+	to(bump(u, .58, .68, .84, .9), { root = V3(.1, -.3, 0), waist = V3(.5, -.25, 0), neck = V3(-.35, 0, 0),
+		rf = V3(.45, -2.6, -1.2), lf = V3(-.45, -2.3, 1.3), free = 0 })
+	-- 5 strike: a lunge, the torso whips forward through the ball
+	to(smooth(seg(u, .85, .97)), { root = V3(-.3, .3, 0), waist = V3(-.55, .25, 0), neck = V3(.45, 0, 0),
+		rf = base.rf + V3(.15, 0, .9), lf = base.lf + V3(-.35, 0, -.8), free = 0 })
+	-- the feet stay on the floor before the take-off and reach for it in the fall
+	local plant = (1 - smooth(seg(u, .12, .17))) + smooth(seg(u, .9, 1))
+	if plant > 0 and lift then
+		local dy = V3(0, -lift * math.min(plant, 1), 0)
+		B.rf, B.lf = B.rf + dy, B.lf + dy
+	end
+	return B
+end
+
+-- Returns back, blend, charge, lift, swing, spin, flip, tuck, fp, ex, bp (ex: roll, yaw, orbit, center(Ball), off, hide;
+-- bp: { m, u, J } for S.Body).
 function S.Timeline(elapsed, windup, power, style)
 	local J = style and style.jump or 6.5
 	local m = M[style and style.move or 11] or M[11]
@@ -440,7 +575,7 @@ function S.Timeline(elapsed, windup, power, style)
 		back = 1.6 + (-.30 - 1.6) * whip
 	end
 	local charge = smooth((u - .40) / .46) * (1 - strike * .42)
-	return back, blend, charge, lift, swing, spin, flip, tuck, fp, ex
+	return back, blend, charge, lift, swing, spin, flip, tuck, fp, ex, { m = m, u = u, J = J }
 end
 
 function S.FollowThrough(elapsed)
