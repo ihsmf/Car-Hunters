@@ -999,7 +999,7 @@ local function windup(start, mine, payload, shot)
 		-- turn a Blender blade of light cuts the plane of the rotation
 		local turns = math.abs(meta.turns or 0)
 		local airborne = fp > 0.001 and fp < 0.999 and not (ex and ex.hide)
-		cueTrail.Enabled = ((u > .16 and u < .60) or u > .86) and not (ex and ex.hide)
+		cueTrail.Enabled = ((u > .12 and u < ShotPose.AirEnd - .08) or u > .97) and not (ex and ex.hide) -- not on the practice strokes
 		local body = bodyPos
 		if mine and airborne and (meta.ghosts or (style.k >= .1 and turns > 0)) then -- afterimages every 1/6 turn
 			local n = math.floor(fp * 6 * math.max(turns, 1))
@@ -1016,7 +1016,7 @@ local function windup(start, mine, payload, shot)
 			if mine then hardShake(.05 + .08 * style.k) end
 		end
 		-- the strike: the whoosh of the cue's whip down to the ball
-		if u >= .87 and not beats.slash then
+		if u >= .975 and not beats.slash then
 			beats.slash = true
 			sfx("Spin")
 		end

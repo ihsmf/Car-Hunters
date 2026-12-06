@@ -322,7 +322,7 @@ end
 
 -- The server and every client share the same approach, finish-pose hold and recovery time.
 S.Recovery = .52
-S.Hold = 1.0
+S.Hold = 1.25 -- the follow-through (S.Through) + about a second in the finish pose
 
 function S.ApproachTime(windup)
 	return math.min(.42,windup*.25)
@@ -658,19 +658,45 @@ function S.Finish(m, t, base)
 end
 -- After the hit: back, blend, release (the cue's energy), finish weight (overshoots, then settles), lift.
 local function backOut(x) x = math.clamp(x, 0, 1); local c = 1.9; return 1 + (c + 1) * (x - 1) ^ 3 + c * (x - 1) ^ 2 end
+S.Through = .25 -- the cue goes on through the ball, the body frozen in the stance, before the finish pose
 function S.After(el, m, base)
-	local back, _, release = S.FollowThrough(math.min(el, S.Recovery))
-	local fin = backOut(el / .32)
+	local _, _, release = S.FollowThrough(math.min(el, S.Recovery))
+	local back = -.30 - .6 * smooth(el / .12)
+	local fin = backOut((el - S.Through) / .32)
 	local blend = 1 - smooth((el - S.Hold) / S.Recovery)
 	local _, lift = S.Finish(m, el, base)
 	return back, blend, release, fin, lift * math.min(fin, 1) * blend
 end
 
+-- The shot in three acts (u = Progress):
+--   0 .. AIR_END     the move of the cue in the air (its own fn, played on um = u / AIR_END * .84)
+--   AIR_END .. .70   the landing: the body drops, the knees absorb it, the left hand reaches for the felt
+--   .70 .. 1         the billiard stance: bent over the table, the bridge on the felt, two practice strokes,
+--                    a slow backswing, a pause, the stroke (the tip meets the ball at u = 1)
+local AIR_END = .62
+S.AirEnd = AIR_END
+function S.MoveU(u) return math.min(u / AIR_END * .84, .84) end
+-- the cue along its line (studs behind the address), stance phase: x = 0 .. 1 over u .74 .. 1
+local STROKE = { { 0, .2 }, { .12, 1.0 }, { .24, .15 }, { .36, 1.1 }, { .48, .15 }, { .80, 1.9 }, { .88, 1.9 } }
+local function strokeBack(u)
+	if u < .70 then return 0 end
+	if u < .74 then return .2 * smooth(seg(u, .70, .74)) end
+	local x = seg(u, .74, 1)
+	if x >= .88 then return 1.9 + (-.30 - 1.9) * ((x - .88) / .12) ^ 2 end -- the stroke: accelerates through the ball
+	for i = 1, #STROKE - 1 do
+		local p0, p1 = STROKE[i], STROKE[i + 1]
+		if x <= p1[1] then return p0[2] + (p1[2] - p0[2]) * smooth((x - p0[1]) / (p1[1] - p0[1])) end
+	end
+	return 1.9
+end
+
 function S.Body(m, u, J, lift, tuck, base, fin, ft)
 	base = base or S.BaseR15
+	local um = S.MoveU(u)
+	local onFloor = smooth(seg(u, AIR_END - .02, AIR_END + .04)) -- landed
 	local B = { root = V3(0, 0, 0), waist = V3(0, 0, 0), neck = V3(0, 0, 0), rf = base.rf, lf = base.lf, hand = V3(-.9, -1.4, 1.6), free = 0,
 		rhand = V3(1.4, .4, -.4), cue = V3(0, 1, 0), rfree = 0, mid = 0, two = 0, up = 0,
-		air = bump(u, .14, .22, .84, .93) } -- air: toes pointed
+		air = bump(um, .14, .22, .84, .93) * (1 - onFloor) } -- air: toes pointed
 	local function to(w, P)
 		if w <= 0 then return end
 		for _, k in { "root", "waist", "neck", "rf", "lf", "hand", "rhand", "cue" } do
@@ -680,22 +706,25 @@ function S.Body(m, u, J, lift, tuck, base, fin, ft)
 			if P[k] then B[k] += (P[k] - B[k]) * w end
 		end
 	end
+	-- 0 out of the stance: the player stands up straight, the cue comes off the table into the right hand at the hip
+	to(bump(u, 0, .05, AIR_END + .02, .72), { up = 1 })
+	to(bump(um, 0, .06, .14, .2), { rhand = V3(1.25, -.55, .15), cue = V3(.15, -.45, 1), rfree = 1, mid = 0 })
 	-- 1 anticipation: arms swing back, the chest folds over the knees
-	to(bump(u, .02, .08, .11, .15), { root = V3(-.25, 0, 0), waist = V3(-.45, .2, 0), neck = V3(.35, 0, 0), hand = V3(-.9, -1.4, 1.6), free = 1 })
+	to(bump(um, .02, .08, .11, .15), { root = V3(-.25, 0, 0), waist = V3(-.45, .2, 0), neck = V3(.35, 0, 0), hand = V3(-.9, -1.4, 1.6), free = 1 })
 	-- 2 take-off: explosive extension, the free arm drives up, toes pointed
-	to(bump(u, .11, .15, .19, .27), { root = V3(.2, 0, 0), waist = V3(.3, 0, 0), neck = V3(.3, 0, 0),
+	to(bump(um, .11, .15, .19, .27), { root = V3(.2, 0, 0), waist = V3(.3, 0, 0), neck = V3(.3, 0, 0),
 		rf = V3(.35, -3.1, .35), lf = V3(-.35, -3.1, .35), hand = V3(-.8, 2.6, -.4), free = 1 })
 	-- 3 the air shape of the move (+ breathing), the tuck of the move on top
-	local a = bump(u, .17, .25, .55, .64)
+	local a = bump(um, .17, .25, .55, .64)
 	if a > 0 then
-		local P = AIR[m.axis or "none"](u)
-		P.waist = (P.waist or V3(0, 0, 0)) + V3(.05 * math.sin(u * 25), 0, 0)
+		local P = AIR[m.axis or "none"](um)
+		P.waist = (P.waist or V3(0, 0, 0)) + V3(.05 * math.sin(um * 25), 0, 0)
 		to(a, P)
 	end
 	to(math.clamp(tuck or 0, 0, 1), TUCK)
 	-- the torso counter-twists against the spin and the arms trail it (from the move's own spin speed)
-	if a > 0 and u < .84 then
-		local s0, s1 = m.fn(u, J).spin or 0, m.fn(math.min(u + .01, .84), J).spin or 0
+	if a > 0 and um < .84 then
+		local s0, s1 = m.fn(um, J).spin or 0, m.fn(math.min(um + .01, .84), J).spin or 0
 		local ds = s1 - s0
 		if math.abs(ds) > 2.5 then ds = 0 end -- a teleport (Glitch: a half turn in one step), not a spin
 		local w = math.clamp(ds / .01 * .006, -.4, .4) * a
@@ -703,25 +732,32 @@ function S.Body(m, u, J, lift, tuck, base, fin, ft)
 		B.root += V3(0, w * .5, 0)
 	end
 	local sig = SIG[table.find(M, m) or 0]
-	if sig then local P, w = sig(u); to(w, P) end
-	-- the cue is a staff in the air: twirled in the right hand at the side (in the body's plane), caught in both
-	-- hands for the wind-up
-	local tw = bump(u, .17, .25, .64, .72)
+	if sig then local P, w = sig(um); to(w, P) end
+	-- the cue is a staff in the air: twirled in the right hand at the side (in the body's plane), then caught: both
+	-- hands bring it down level, the way it will lie on the table
+	local tw = bump(um, .17, .25, .64, .72)
 	if tw > 0 then
 		local dirn = (m.turns or 1) < 0 and -1 or 1
-		local ang = dirn * TAU * (3 + math.abs(m.turns or 0)) * seg(u, .17, .72)
+		local ang = dirn * TAU * (3 + math.abs(m.turns or 0)) * seg(um, .17, .72)
 		to(tw, { rhand = V3(1.6, .55 + .2 * math.sin(ang * .5), -.3), cue = V3(0, math.cos(ang), -math.sin(ang)), rfree = 1, mid = 1 })
 	end
-	-- 4 wind-up: the back arches, the cue loads overhead, legs split front/back for the drive
-	to(bump(u, .58, .68, .84, .9), { root = V3(.1, -.3, 0), waist = V3(.5, -.25, 0), neck = V3(-.35, 0, 0),
-		rf = V3(.45, -2.6, -1.2), lf = V3(-.45, -2.3, 1.3), free = 0 })
-	-- 5 strike: a lunge, the torso whips forward through the ball
-	to(smooth(seg(u, .85, .97)), { root = V3(-.3, .3, 0), waist = V3(-.55, .25, 0), neck = V3(.45, 0, 0),
-		rf = base.rf + V3(.15, 0, .9), lf = base.lf + V3(-.35, 0, -.8), free = 0 })
-	-- the finish pose (after the hit): overshoots into it, then holds
+	-- 4 the landing: the knees absorb it, the free arm out for balance, the chest goes down towards the table
+	to(bump(u, AIR_END - .01, AIR_END + .02, .68, .73), { root = V3(-.2, 0, 0), waist = V3(-.35, 0, 0), neck = V3(.35, 0, 0),
+		hand = V3(-1.9, .2, -.6), free = .7 })
+	-- 5 the billiard stance: every offset back to zero = the animator's stance (bent over the table, bridge on the felt)
+	to(smooth(seg(u, .66, .74)), { root = V3(0, 0, 0), waist = V3(0, 0, 0), neck = V3(0, 0, 0), rf = base.rf, lf = base.lf,
+		free = 0, rfree = 0, mid = 0, two = 0, up = 0 })
+	if u > .70 then -- the strokes: the head stays still; the shoulders rise a touch with the backswing, the chest
+		-- follows the stroke through
+		local back = strokeBack(u)
+		B.waist += V3(.035 * back, 0, 0)
+		B.neck += V3(-.03 * back, 0, 0)
+		B.root += V3(-.05 * smooth(seg(u, .97, 1)), 0, 0)
+	end
+	-- the finish pose (after the hit and the follow-through): overshoots into it, then holds
 	if fin and fin > 0 then to(math.min(fin, 1.12), (S.Finish(m, ft or 0, base))) end
-	-- the feet stay on the floor before the take-off and reach for it in the fall
-	local plant = (1 - smooth(seg(u, .12, .17))) + smooth(seg(u, .9, 1))
+	-- the feet stay on the floor before the take-off and from the landing on
+	local plant = (1 - smooth(seg(um, .12, .17))) + onFloor
 	if plant > 0 and lift then
 		local dy = V3(0, -lift * math.min(plant, 1), 0)
 		B.rf, B.lf = B.rf + dy, B.lf + dy
@@ -737,41 +773,29 @@ function S.Timeline(elapsed, windup, power, style)
 	local approach = S.ApproachTime(windup)
 	local blend = smooth(elapsed / approach)
 	local u = S.Progress(elapsed, windup)
+	local um = S.MoveU(u)
 	-- anime timing through the air: a burst, then a hang in the pose, twice (same start and end, never backwards)
-	if u > .17 and u < .64 then u += .6 * .47 / (TAU * 2) * (1 - math.cos(TAU * 2 * (u - .17) / .47)) end
-	local P = m.fn(math.min(u, .84), J)
+	if um > .17 and um < .64 then um += .6 * .47 / (TAU * 2) * (1 - math.cos(TAU * 2 * (um - .17) / .47)) end
+	local P = m.fn(um, J)
 	local lift = P.lift or 0
 	local flip, spin = P.flip or 0, P.spin or 0
 	local ex = { roll = P.roll or 0, yaw = P.yaw or 0, orbit = P.orbit or 0, center = P.center, centerBall = P.centerBall, off = P.off, hide = P.hide }
-	if u > .84 then -- the shared strike: fall into the stance
-		local f = (u - .84) / .16
+	if u >= AIR_END then -- the landing: the whole turns are done, the body drops onto the floor and the knees give
+		local f = math.clamp((u - AIR_END) / .06, 0, 1)
 		lift *= 1 - f * f
+		lift -= .55 * bump(u, AIR_END + .04, AIR_END + .06, .68, .73)
 		flip, spin, ex = 0, 0, nil
 	else
 		flip, spin = flip % TAU, spin % TAU
 		ex.roll, ex.yaw, ex.orbit = ex.roll % TAU, ex.yaw % TAU, ex.orbit % TAU
 	end
-	local tuck = P.tuck or tucked(u)
-	if u > .84 then tuck = 0 end
-	local fp = smooth(seg(u, m.win[1], m.win[2]))
-	-- the cue: in both hands through the air, raised far behind the head in the hang, whipped down at the end
-	local strike = math.clamp((u - .86) / .14, 0, 1)
-	local whip = strike ^ 2.2
-	local swing, back
-	if u < .60 then
-		swing = math.min(P.swing or 1.3, 1.3 + 1.1) * smooth((u - .08) / .1)
-		back = 0
-	elseif u < .86 then
-		local s0 = m.fn(.6, J).swing or 1.3
-		local w = smooth((u - .60) / .2)
-		swing = s0 + (2.8 - s0) * w
-		back = 1.6 * w
-	else
-		swing = 2.8 * (1 - whip)
-		back = 1.6 + (-.30 - 1.6) * whip
-	end
-	local charge = smooth((u - .40) / .46) * (1 - strike * .42)
-	return back, blend, charge, lift, swing, spin, flip, tuck, fp, ex, { m = m, u = u, J = J }
+	local tuck = (P.tuck or tucked(um)) * (1 - smooth(seg(u, AIR_END - .02, AIR_END + .02)))
+	local fp = smooth(seg(um, m.win[1], m.win[2]))
+	-- the cue lies level along its line (held in the stance hands, carried by the body); the strokes slide it on the
+	-- bridge. swing stays 0: no more arms over the head
+	local back = strokeBack(u)
+	local charge = smooth(seg(u, .40, .74)) * .5 + smooth(seg(u, .84, .97)) * .5
+	return back, blend, charge, lift, 0, spin, flip, tuck, fp, ex, { m = m, u = u, J = J }
 end
 
 function S.FollowThrough(elapsed)
