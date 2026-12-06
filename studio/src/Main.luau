@@ -42,9 +42,32 @@ local DATA_VERSION = 8
 local function default()
 	return {
 		version = DATA_VERSION, cash = 0, totalEarned = 0, playedSeconds = 0, strength = 0, dumbLevel = 1, cue = 1, tableLvl = 0,
-		decks = {}, inv = {}, found = {}, best = 0, daily = { day = 0, streak = 0 }, receipts = {}, tutorial = 1,
+		decks = {}, inv = {}, hotbar = { "", "", "", "", "", "", "", "" }, found = {}, best = 0, daily = { day = 0, streak = 0 }, receipts = {}, tutorial = 1,
 		settings = { music = 0.5, sfx = 0.7, shake = true, short = false },
 	}
+end
+
+-- Hotbar: 8 pinned ball kinds, filled in drop order; extra kinds stay in the backpack only
+local HOT_SLOTS = 8
+local function kindKey(it) return tostring(it.id) .. "_" .. tostring(it.design or 0) .. "_" .. tostring(it.v or 1) end
+local function hotPrune(d)
+	local have = {}
+	for _, it in d.inv do have[kindKey(it)] = true end
+	for k = 1, HOT_SLOTS do
+		local key = d.hotbar[k]
+		if type(key) ~= "string" or not have[key] then d.hotbar[k] = "" end
+	end
+end
+local function hotAdd(d, it)
+	local key = kindKey(it)
+	for k = 1, HOT_SLOTS do if d.hotbar[k] == key then return end end
+	for k = 1, HOT_SLOTS do
+		if d.hotbar[k] == "" then d.hotbar[k] = key; return end
+	end
+end
+local function hotFill(d)
+	hotPrune(d)
+	for _, it in d.inv do hotAdd(d, it) end
 end
 
 -- Accept only known fields with sane values (old saves, edited saves, removed items)
@@ -137,6 +160,15 @@ local function sanitize(saved)
                 d.found[C.DiscoveryKey(entry)]=true
 			end
 		end
+	end
+	if type(saved.hotbar) == "table" then
+		for k = 1, HOT_SLOTS do
+			local key = saved.hotbar[k]
+			d.hotbar[k] = type(key) == "string" and #key < 40 and key or ""
+		end
+		hotPrune(d)
+	else
+		hotFill(d) -- old save: pin the first 8 kinds
 	end
 	return d
 end
@@ -424,6 +456,7 @@ local function godCatalog(s)
   table.insert(inventory,item)
  end
  s.d.inv=inventory
+ hotFill(s.d)
 end
 
 function actions.GodMode(plr,s,on)
@@ -569,6 +602,7 @@ function actions.Throw(plr, s, power)
 	it.eq = false -- the player places new balls on the base from the inventory
 	it.tid = nil
 	table.insert(s.d.inv, it)
+	hotAdd(s.d, it)
 	s.d.found[C.DiscoveryKey(it)] = true
 	if zone == #C.Tables then s.auraAt = os.clock() + 30 end -- the super aura lights up once the grand finale has played
 	local luckyList = {}
@@ -727,6 +761,7 @@ function actions.Sell(plr, s, i)
 	local price = C.ItemIncome(it) * 30
 	earn(s,price)
 	table.remove(s.d.inv, i)
+	hotPrune(s.d)
 	if it.eq then refreshBase(plr) end
 	return true, "Sold for $" .. C.Short(price)
 end
@@ -758,6 +793,7 @@ function actions.SellRarity(_, s, rarity)
 	end
 	if n == 0 then return false, "Nothing to sell" end
 	s.d.inv = kept
+	hotPrune(s.d)
 	earn(s,total)
 	return true, "Sold " .. n .. " for $" .. C.Short(total)
 end
@@ -856,6 +892,7 @@ local function persist(plr, s, release)
  copy.playedSeconds = secondsPlayed(s)
 	copy.inv, copy.found, copy.receipts = {}, table.clone(profile.d.found), table.clone(profile.d.receipts)
 	for i, it in profile.d.inv do copy.inv[i] = { id = it.id, section=it.section, design=it.design, v = it.v, eq = it.eq } end
+	copy.hotbar = table.clone(profile.d.hotbar)
 	copy.settings, copy.daily = table.clone(profile.d.settings), table.clone(profile.d.daily)
 	copy.version, copy.savedAt, copy.savedIncome = DATA_VERSION, os.time(), incomeFor(profile.d,profile.passes)
 	local committed = false

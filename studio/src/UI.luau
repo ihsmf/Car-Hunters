@@ -742,51 +742,54 @@ renderers.Inventory = function()
 	end
 end
 
--- --- Inventory bar: the ball, how many of that kind (top right), the income of one (bottom); best first ---
-local hotList = new("ScrollingFrame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0,
-	ScrollingDirection = Enum.ScrollingDirection.X, AutomaticCanvasSize = Enum.AutomaticSize.X, CanvasSize = UDim2.new(), Parent = hotbar }, {
+-- --- Inventory bar: 8 pinned kinds (server keeps d.hotbar), the rest live in the backpack ---
+local HOT_SLOTS, HOT_W = 8, 96
+local hotList = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = hotbar }, {
 	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center,
 		VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }),
-	new("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }),
 })
 local hotSig = ""
 local function renderHotbar()
 	if not state then return end
-	local groups, order = {}, {}
+	local groups, total = {}, 0
 	for _, it in state.d.inv do
 		local key = it.id .. "_" .. tostring(it.design or 0) .. "_" .. (it.v or 1)
 		local g = groups[key]
 		if not g then
-			g = { it = it, n = 0, on = false, inc = C.ItemIncome(it), key = key }
+			g = { it = it, n = 0, on = false, inc = C.ItemIncome(it) }
 			groups[key] = g
-			table.insert(order, g)
 		end
 		g.n += 1
+		total += 1
 		if it.eq then g.on = true end
 	end
-	table.sort(order, function(a, b)
-		if a.inc ~= b.inc then return a.inc > b.inc end
-		return a.key < b.key
-	end)
-	local parts = {}
-	for i, g in order do
-		if i > 40 then break end
-		parts[i] = g.key .. "x" .. g.n .. (g.on and "e" or "")
+	local pinned = state.d.hotbar or {}
+	local parts = { tostring(total) }
+	for k = 1, HOT_SLOTS do
+		local g = groups[pinned[k] or ""]
+		parts[k + 1] = g and (pinned[k] .. "x" .. g.n .. (g.on and "e" or "")) or "-"
 	end
-	local sig = table.concat(parts, ",")
+	local sig = total > 0 and table.concat(parts, ",") or ""
 	if sig == hotSig then return end
 	hotSig = sig
 	for _, c in hotList:GetChildren() do
 		if c:IsA("GuiObject") then c:Destroy() end
 	end
-	for i, g in order do
-		if i > 40 then break end
+	if sig == "" then return end
+	for k = 1, HOT_SLOTS do
+		local g = groups[pinned[k] or ""]
+		if not g then -- empty slot: waits for the next new kind
+			local slot = card({ Size = UDim2.fromOffset(HOT_W, 110), LayoutOrder = k, Parent = hotList }, 18, rgb(206, 212, 226))
+			slot.BackgroundTransparency = .35
+			text(tostring(k), 30, rgb(150, 158, 178), { Size = UDim2.fromScale(1, 1), Parent = slot, NoStroke = true })
+			continue
+		end
 		local it = g.it
 		local rar = C.Rarities[C.Balls[it.id].rarity]
-		local slot = card({ Size = UDim2.fromOffset(100, 110), LayoutOrder = i, Parent = hotList }, 18)
+		local slot = card({ Size = UDim2.fromOffset(HOT_W, 110), LayoutOrder = k, Parent = hotList }, 18)
 		new("Frame", { Size = UDim2.new(1, -20, 0, 6), Position = UDim2.new(0, 10, 1, -11), BackgroundColor3 = rar[2], BorderSizePixel = 0, Parent = slot }, { corner(3) })
-		viewport(slot, { Size = UDim2.fromOffset(72, 72), Position = UDim2.fromOffset(14, 4) }, "PrizeBall", C.BallOverrides(it), "ball" .. it.id .. "_" .. (it.v or 1), BALL_CAM, nil, it)
-		local pill = new("Frame", { Size = UDim2.fromOffset(46, 26), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -4, 0, 4), BackgroundColor3 = INK, ZIndex = 3, Parent = slot }, { corner(13), stroke(2, WHITE) })
+		viewport(slot, { Size = UDim2.fromOffset(70, 70), Position = UDim2.fromOffset(13, 5) }, "PrizeBall", C.BallOverrides(it), "ball" .. it.id .. "_" .. (it.v or 1), BALL_CAM, nil, it)
+		local pill = new("Frame", { Size = UDim2.fromOffset(44, 26), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -4, 0, 4), BackgroundColor3 = INK, ZIndex = 3, Parent = slot }, { corner(13), stroke(2, WHITE) })
 		text("x" .. g.n, 19, WHITE, { Size = UDim2.fromScale(1, 1), ZIndex = 4, Parent = pill, NoStroke = true })
 		if g.on then -- a kind that is on the table: a green dot
 			new("Frame", { Size = UDim2.fromOffset(14, 14), Position = UDim2.fromOffset(8, 8), BackgroundColor3 = GREEN[2], ZIndex = 3, Parent = slot }, { corner(7), stroke(2) })
@@ -795,6 +798,12 @@ local function renderHotbar()
 		local hit = new("TextButton", { Text = "", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 6, Parent = slot })
 		hit.Activated:Connect(function() open("Inventory") end)
 	end
+	-- the backpack: every ball, including kinds that are not pinned
+	local bag = card({ Size = UDim2.fromOffset(HOT_W, 110), LayoutOrder = HOT_SLOTS + 1, Parent = hotList }, 18, rgb(255, 214, 120))
+	text("🎒", 44, INK, { Size = UDim2.new(1, 0, 0, 62), Position = UDim2.fromOffset(0, 6), Parent = bag, NoStroke = true })
+	text(tostring(total), 24, INK, { Size = UDim2.new(1, 0, 0, 30), Position = UDim2.fromOffset(0, 72), Parent = bag, NoStroke = true })
+	local hit = new("TextButton", { Text = "", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 6, Parent = bag })
+	hit.Activated:Connect(function() open("Inventory") end)
 end
 
 -- --- Bonuses ---
