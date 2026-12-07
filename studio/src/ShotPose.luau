@@ -775,7 +775,10 @@ function S.Body(m, u, J, lift, tuck, base, fin, ft)
 	-- the feet stay on the floor before the take-off and from the landing on
 	local plant = (1 - smooth(seg(um, .12, .17))) + onFloor
 	if plant > 0 and lift then
-		local dy = V3(0, -lift * math.min(plant, 1), 0)
+		local drop = lift * math.min(plant, 1)
+		-- on the way down the legs only reach for the floor (no longer than they are); the feet land with the body
+		if u > .5 then drop = math.min(drop, .35) end
+		local dy = V3(0, -drop, 0)
 		B.rf, B.lf = B.rf + dy, B.lf + dy
 	end
 	return B
