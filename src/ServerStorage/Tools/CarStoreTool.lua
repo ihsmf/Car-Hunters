@@ -842,7 +842,9 @@ local FRONT_YAW = {
 -- Keyed by CAR id, applied on top of the automatic front (seat / vote), so whichever candidate installs keeps the
 -- fix. Checked by eye with tools/orient_audit.luau + tools/orient_view.py (build/orient/<carId>.png).
 -- Tool.Flip prints the line to paste here.
-local FRONT_YAW_BY_CAR = {}
+local FRONT_YAW_BY_CAR = {
+	bugati_tsentodieci = 180, -- weak vote; the front render showed the tail light bar and exhausts
+}
 Tool.FrontYaw, Tool.FrontYawByCar = FRONT_YAW, FRONT_YAW_BY_CAR
 function Tool.Install(carId, assetId, yaw)
 	local def = CarConfig.ById[carId]
