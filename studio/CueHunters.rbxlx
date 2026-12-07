@@ -100861,29 +100861,52 @@ function Showcase.Show(options)
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets, ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	})
 	options.onGui(gui)
-	local h = math.max(320, gui.AbsoluteSize.Y)
-	local w = math.max(320, gui.AbsoluteSize.X)
+	local vs = workspace.CurrentCamera.ViewportSize
+	local h = math.max(320, gui.AbsoluteSize.Y > 0 and gui.AbsoluteSize.Y or vs.Y)
+	local w = math.max(320, gui.AbsoluteSize.X > 0 and gui.AbsoluteSize.X or vs.X)
 	local root = make("Frame", gui, { Name = "Words", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 3 })
+	local world = options.worldPrize
+	-- without the 3D scene (Skip): the game blurs (Throw), a deep tint of the rarity colour fades over it, light rays
+	-- turn behind a big ball on a glowing halo
+	local dim, halo, haloRays
+	if not world then
+		dim = make("Frame", root, { Name = "Dim", Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 1 })
+		make("UIGradient", dim, { Rotation = 90, Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, rgb(12, 6, 30)),
+			ColorSequenceKeypoint.new(0.45, accent:Lerp(rgb(12, 6, 30), 0.55)), ColorSequenceKeypoint.new(1, rgb(8, 4, 20)) }) })
+		haloRays = make("Frame", root, { Name = "Rays", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.345), Size = UDim2.fromOffset(h * 1.3, h * 1.3), BackgroundTransparency = 1, ZIndex = 1 })
+		for i = 1, 12 do
+			local ray = make("Frame", haloRays, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(0, h * 0.07, 1, 0),
+				Rotation = i * 15, BackgroundColor3 = i % 2 == 0 and accent or accent:Lerp(WHITE, 0.5), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 1 })
+			make("UIGradient", ray, { Rotation = 90, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(1, 1) }) })
+		end
+		halo = {}
+		for k, r in { { 0.62, 0.8 }, { 0.48, 0.65 }, { 0.36, 0.5 } } do
+			halo[k] = { f = make("Frame", root, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.345), Size = UDim2.fromOffset(h * r[1], h * r[1]),
+				BackgroundColor3 = accent:Lerp(WHITE, 0.2 * k), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 1 }), t = r[2] }
+			make("UICorner", halo[k].f, { CornerRadius = UDim.new(1, 0) })
+		end
+	end
 
 	-- variant (if any), rarity, name, stats, tap prompt: from the middle of the screen downwards
 	local variantLabel
 	if variant.name ~= "Normal" then
-		variantLabel = label(root, C, string.upper(variant.name), { Position = UDim2.fromScale(0.5, 0.485), Size = UDim2.fromScale(0.5, 0.055), ZIndex = 5, TextTransparency = 1 })
-		make("UIGradient", variantLabel, { Color = ColorSequence.new(rgb(255, 120, 230), rgb(150, 110, 255)) })
-		stroke(variantLabel, 3)
+		variantLabel = label(root, C, string.upper(variant.name) .. "  x" .. variant.mult, { Position = UDim2.fromScale(0.5, world and 0.485 or 0.575), Size = UDim2.fromScale(0.5, 0.075), ZIndex = 8, TextTransparency = 1 })
+		make("UIGradient", variantLabel, { Rotation = 90, Color = ColorSequence.new(rgb(255, 170, 240), rgb(190, 120, 255)) })
+		stroke(variantLabel, 5)
 	end
-	local rarityLabel = label(root, C, string.upper(rarity[1]), { Position = UDim2.fromScale(0.5, 0.565), Size = UDim2.fromScale(0.95, 0.11), ZIndex = 6, TextTransparency = 1 })
+	local rarityLabel = label(root, C, string.upper(rarity[1]), { Position = UDim2.fromScale(0.5, (world and 0.565 or 0.665)), Size = UDim2.fromScale(0.95, world and 0.11 or 0.13), ZIndex = 6, TextTransparency = 1 })
 	local rarityGrad = make("UIGradient", rarityLabel, { Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, accent), ColorSequenceKeypoint.new(0.5, WHITE), ColorSequenceKeypoint.new(1, accent) }) })
-	stroke(rarityLabel, 5)
+	stroke(rarityLabel, 7)
 	local rarityScale = make("UIScale", rarityLabel, { Scale = 0.2 })
-	local flash = label(root, C, string.upper(rarity[1]), { Position = UDim2.fromScale(0.5, 0.565), Size = UDim2.fromScale(0.95, 0.11), TextColor3 = accent:Lerp(WHITE, 0.5), TextTransparency = 1, ZIndex = 5 })
+	local flash = label(root, C, string.upper(rarity[1]), { Position = UDim2.fromScale(0.5, (world and 0.565 or 0.665)), Size = UDim2.fromScale(0.95, world and 0.11 or 0.13), TextColor3 = accent:Lerp(WHITE, 0.5), TextTransparency = 1, ZIndex = 5 })
 	local flashScale = make("UIScale", flash, { Scale = 1 })
 
-	local nameSize = math.floor(math.min(h * 0.08, w * 0.92 / math.max(6, #C.DesignName(it) * 0.62)))
+	local nameSize = math.floor(math.min(h * 0.095, w * 0.92 / math.max(6, #C.DesignName(it) * 0.62)))
 	local nameRow, nameLetters = letters(root, C, string.upper(C.DesignName(it)), nameSize, 7)
-	nameRow.Position = UDim2.fromScale(0.5, 0.665)
+	local NAME_Y = world and 0.665 or 0.77
+	nameRow.Position = UDim2.fromScale(0.5, NAME_Y)
 	local glowRow, glowLetters = letters(root, C, string.upper(C.DesignName(it)), nameSize, 6)
-	glowRow.Position = UDim2.new(0.5, 0, 0.665, 3)
+	glowRow.Position = UDim2.new(0.5, 0, NAME_Y, 3)
 	for _, g in glowLetters do
 		g.l.TextColor3 = accent
 		local gr = g.l:FindFirstChildOfClass("UIGradient")
@@ -100893,8 +100916,8 @@ function Showcase.Show(options)
 	end
 
 	-- the odds: huge on top of the screen. A small "CHANCE" caption, the counter, a glow copy and a burst copy
-	local ODDS_Y = 0.105
-	local oddsCaption = label(root, C, "CHANCE", { Position = UDim2.fromScale(0.5, 0.03), Size = UDim2.fromScale(0.4, 0.035), TextColor3 = rgb(200, 240, 255), TextTransparency = 1, ZIndex = 6 })
+	local ODDS_Y = world and 0.105 or 0.09
+	local oddsCaption = label(root, C, "CHANCE", { Position = UDim2.fromScale(0.5, 0.025), Size = UDim2.fromScale(0.4, 0.045), TextColor3 = rgb(200, 240, 255), TextTransparency = 1, ZIndex = 6 })
 	stroke(oddsCaption, 2)
 	local oddsGlow = label(root, C, "", { Position = UDim2.new(0.5, 0, ODDS_Y, 5), Size = UDim2.fromScale(0.96, 0.12), TextColor3 = rgb(60, 170, 255), TextTransparency = 1, ZIndex = 5 })
 	local odds = label(root, C, "", { Position = UDim2.fromScale(0.5, ODDS_Y), Size = UDim2.fromScale(0.96, 0.12), TextColor3 = WHITE, TextTransparency = 1, ZIndex = 7 })
@@ -100908,11 +100931,12 @@ function Showcase.Show(options)
 	local oddsBurstScale = make("UIScale", oddsBurst, { Scale = 1 })
 	-- the income: big under the name, counts up, then pulses with a shine
 	local incomeValue = C.ItemIncome(it)
-	local income = label(root, C, "", { Position = UDim2.fromScale(0.5, 0.775), Size = UDim2.fromScale(0.8, 0.095), TextColor3 = WHITE, TextTransparency = 1, ZIndex = 6 })
+	local INCOME_Y = world and 0.775 or 0.875
+	local income = label(root, C, "", { Position = UDim2.fromScale(0.5, INCOME_Y), Size = UDim2.fromScale(0.8, world and 0.095 or 0.1), TextColor3 = WHITE, TextTransparency = 1, ZIndex = 6 })
 	local incomeGrad = make("UIGradient", income, { Rotation = 90, Color = ColorSequence.new(rgb(190, 255, 170), rgb(60, 220, 110)) })
 	stroke(income, 5)
 	local incomeScale = make("UIScale", income, { Scale = 1 })
-	local tap = label(root, C, "TAP TO CONTINUE", { Position = UDim2.fromScale(0.5, 0.925), Size = UDim2.fromScale(0.6, 0.045), TextTransparency = 1, ZIndex = 6 })
+	local tap = label(root, C, "TAP TO CONTINUE", { Position = UDim2.fromScale(0.5, world and 0.925 or 0.955), Size = UDim2.fromScale(0.6, 0.05), TextTransparency = 1, ZIndex = 6 })
 	stroke(tap, 3)
 	local stars = {}
 	for i = 1, 16 do
@@ -100923,12 +100947,11 @@ function Showcase.Show(options)
 	local button = make("TextButton", root, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, Selectable = true, ZIndex = 10 })
 
 	-- viewport fallback when there is no world prize
-	local world = options.worldPrize
 	local cam = workspace.CurrentCamera
 	local viewport, viewportCamera, shown, center, half
 	if not world then
-		viewport = make("ViewportFrame", gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0.17), Size = UDim2.fromScale(0.5, 0.3),
-			BackgroundTransparency = 1, ZIndex = 2, Ambient = rgb(205, 211, 224), LightColor = rgb(255, 234, 203), LightDirection = V(-0.55, -0.82, -1) })
+		viewport = make("ViewportFrame", gui, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.345), Size = UDim2.fromScale(0.46, 0.46),
+			SizeConstraint = Enum.SizeConstraint.RelativeYY, BackgroundTransparency = 1, ZIndex = 4, Ambient = rgb(205, 211, 224), LightColor = rgb(255, 234, 203), LightDirection = V(-0.55, -0.82, -1) })
 		viewportCamera = make("Camera", viewport, { FieldOfView = 32 })
 		viewport.CurrentCamera = viewportCamera
 		pcall(function() shown = options.ballArt.Make(it, 1) end)
@@ -100969,7 +100992,7 @@ function Showcase.Show(options)
 	local confetti, confettiFired = {}, false
 	local fitted = 5
 	if viewport then
-		for i = 0, 12 do fitted = math.max(fitted, fitReward(half, CFrame.Angles(0.055, -0.62 + 1.24 * i / 12, 0), 1.4, math.tan(math.rad(16)) * 0.91)) end
+		for i = 0, 12 do fitted = math.max(fitted, fitReward(half, CFrame.Angles(0.055, -0.62 + 1.24 * i / 12, 0), 1, math.tan(math.rad(16)) * 0.86)) end
 	end
 
 	local done = false
@@ -101003,8 +101026,21 @@ function Showcase.Show(options)
 			cam.CFrame = startCam:Lerp(CFrame.lookAt(eye, target - V(0, worldRadius * 0.55, 0)), settle)
 			cam.FieldOfView = startFov + (46 - startFov) * settle
 		elseif viewport then
-			shown:PivotTo(CFrame.Angles(0.055, math.sin(time * 0.55) * 0.52, 0) * CFrame.new(-center))
-			viewportCamera.CFrame = CFrame.new(0, 0, fitted)
+			shown:PivotTo(CFrame.Angles(0.055, time * 0.9, 0) * CFrame.new(-center))
+			local pop = back(time / 0.5)
+			viewportCamera.CFrame = CFrame.new(0, 0.04 * math.sin(time * 2) * fitted, fitted / math.max(0.05, pop))
+			viewport.ImageTransparency = 1 - ease(time / 0.25)
+		end
+		if dim then
+			local fade = ease(time / 0.5)
+			dim.BackgroundTransparency = 1 - 0.62 * fade
+			haloRays.Rotation = time * 12
+			for _, ray in haloRays:GetChildren() do ray.BackgroundTransparency = 1 - 0.32 * fade * (0.8 + 0.2 * math.sin(time * 2)) end
+			for k, g in halo do
+				local pulse = 1 + 0.04 * math.sin(time * 3 + k)
+				g.f.Size = UDim2.fromOffset(h * (0.36 + 0.13 * (3 - k)) * pulse * (0.4 + 0.6 * back(time / 0.5)), h * (0.36 + 0.13 * (3 - k)) * pulse * (0.4 + 0.6 * back(time / 0.5)))
+				g.f.BackgroundTransparency = 1 - (1 - g.t) * fade
+			end
 		end
 		-- variant + rarity: pop in with an overshoot and a flash behind
 		if variantLabel then
@@ -101045,7 +101081,7 @@ function Showcase.Show(options)
 		local ct = math.clamp((time - o0 - 0.25) / OD, 0, 1)
 		local ce = 1 - (1 - ct) ^ 3
 		local shownOdds = ct >= 1 and finalOdds or math.max(1, finalOdds ^ ce)
-		local value = "1 IN " .. grouped(C.FullNumber(shownOdds))
+		local value = "1 IN " .. (shownOdds < 1e6 and grouped(C.FullNumber(shownOdds)) or string.upper(C.Short(shownOdds)))
 		if odds.Text ~= value then
 			odds.Text, oddsGlow.Text, oddsBurst.Text = value, value, value
 			if ct < 1 then oddsScale.Scale = 1.06 end
@@ -101103,7 +101139,7 @@ function Showcase.Show(options)
 		-- the income under the name: rises in, counts up, then a steady heartbeat pulse
 		local s0 = 0.45 + #nameLetters * 0.04 + 0.15
 		local rise = back((time - s0) / 0.4)
-		income.Position = UDim2.new(0.5, 0, 0.775, (1 - rise) * h * 0.06)
+		income.Position = UDim2.new(0.5, 0, INCOME_Y, (1 - rise) * h * 0.06)
 		income.TextTransparency = 1 - ease((time - s0) / 0.25)
 		income:FindFirstChildOfClass("UIStroke").Transparency = income.TextTransparency
 		local it2 = math.clamp((time - s0) / 1.2, 0, 1)
@@ -107183,7 +107219,7 @@ local function presentReward(it, context, stagePrize, restoreLighting)
 	skipBtn.Visible = false
 	local worldPrize = stagePrize and stagePrize.Parent and stagePrize or nil
 	-- the prize stays in the lit 3D scene (no blur on it); only the viewport fallback gets the soft blur
-	if not worldPrize then tween(blur, .36, {Size=7}) end
+	if not worldPrize then tween(blur, .6, {Size=24}, Enum.EasingStyle.Sine) end
 	Showcase.Show({
 		worldPrize=worldPrize,
 		config=C, item=it, ballArt=BallArt, renderStep=RunService.RenderStepped,

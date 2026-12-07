@@ -520,7 +520,7 @@ local function presentReward(it, context, stagePrize, restoreLighting)
 	skipBtn.Visible = false
 	local worldPrize = stagePrize and stagePrize.Parent and stagePrize or nil
 	-- the prize stays in the lit 3D scene (no blur on it); only the viewport fallback gets the soft blur
-	if not worldPrize then tween(blur, .36, {Size=7}) end
+	if not worldPrize then tween(blur, .6, {Size=24}, Enum.EasingStyle.Sine) end
 	Showcase.Show({
 		worldPrize=worldPrize,
 		config=C, item=it, ballArt=BallArt, renderStep=RunService.RenderStepped,
