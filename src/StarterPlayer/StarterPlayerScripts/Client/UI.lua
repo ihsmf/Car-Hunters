@@ -538,7 +538,8 @@ local function noteY(i)
 	-- dialogs (confirm, checkpoint) also push the lane to the very top so it never covers their buttons
 	-- below the tutorial card on garage steps; with a panel up the banner is hidden and the lane sits at the very top,
 	-- above the panel's title
-	local top = hud.tutInPanel and 116 or (state.open and 6 or notes.top)
+	-- the garage view: under its title (MY GARAGE · LEVEL n / m and the income line)
+	local top = state.garageView and 100 or (hud.tutInPanel and 116 or (state.open and 6 or notes.top))
 	return top + (i - 1) * (NOTE_H + NOTE_GAP)
 end
 
@@ -1587,7 +1588,7 @@ local function buildGarage()
 	end
 	G.autoBtn = htoy(c, { Name = "ParkBest", Color = P.green, Icon = "wand", IconSize = ph and 32 or 46, Text = T("btn_autopark"), TextSize = ph and 20 or 30, Gap = ph and 6 or 10,
 		Position = UDim2.fromOffset(x1, rowY), Size = UDim2.fromOffset(bw1, bh), ZIndex = 23, OnClick = parkBest })
-	G.slotBtn = htoy(c, { Name = "Slot", Color = P.blue, Icon = "plus", IconSize = ph and 26 or 36, Text = "SLOT", TextSize = ph and 20 or 28, ChipSize = ph and 16 or 24, Gap = ph and 6 or 8,
+	G.slotBtn = htoy(c, { Name = "Slot", Color = P.blue, Icon = "plus", IconSize = ph and 26 or 36, Text = "BAY", TextSize = ph and 20 or 28, ChipSize = ph and 16 or 24, Gap = ph and 6 or 8,
 		Position = UDim2.fromOffset(x2, rowY), Size = UDim2.fromOffset(bw2, bh), ZIndex = 23, OnClick = buyBay })
 	panels.autoBtn, panels.slotBtn = G.autoBtn, G.slotBtn -- (older references)
 
@@ -1670,10 +1671,10 @@ local function garageMoney()
 		G.slotBtn.SetText("LEVEL " .. (floors + 1), fc and money(fc) or nil)
 	elseif cost then
 		G.slotBtn.SetColor(store.Money >= cost and P.blue or P.grey)
-		G.slotBtn.SetText("SLOT", money(cost))
+		G.slotBtn.SetText("BAY", money(cost))
 	else
 		G.slotBtn.SetColor(P.grey)
-		G.slotBtn.SetText("SLOT", T("btn_max"))
+		G.slotBtn.SetText("BAY", T("btn_max"))
 	end
 	local now = store.ServerNow()
 	for _, e in pairs(G.cards) do
@@ -2020,6 +2021,7 @@ function UI.SetGarageMode(on)
 	end
 	state.garageView = on or nil
 	Players.LocalPlayer:SetAttribute("GarageView", on or nil) -- Guidance hides its beam meanwhile
+	pcall(noteLayout) -- the notification lane moves under / back above the garage title
 	if not state.cine then
 		root.Visible = not on
 		playLayer.Visible = not on

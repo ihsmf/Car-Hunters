@@ -269,14 +269,14 @@ local function buildBase(ctx, i)
 
 	-- floor: polished slab + darker showroom inlay under the deck
 	mk("Floor", Vector3.new(PX * 2, 1, PZ * 2), Vector3.new(0, 0, 0), G.floor, M.SmoothPlastic, { refl = 0.04 })
-	mk("Inlay", Vector3.new(deckW, 0.1, PZ * 2), Vector3.new(deckCX, 0.55, 0), G.inlay, M.SmoothPlastic)
-	mk("DriveLine", Vector3.new(0.4, 0.1, PZ * 2 - 6), Vector3.new(D.LaneX, 0.55, 0), G.line, M.SmoothPlastic, { collide = false, cast = false })
+	mk("Inlay", Vector3.new(deckW - 0.88, 0.2, PZ * 2), Vector3.new(deckCX + 0.56, 0.6, 0), G.inlay, M.SmoothPlastic)
+	mk("DriveLine", Vector3.new(0.4, 0.2, PZ * 2 - 6), Vector3.new(D.LaneX, 0.6, 0), G.line, M.SmoothPlastic, { collide = false, cast = false })
 
 	local slots = Instance.new("Folder")
 	slots.Name = "Slots"
 	slots.Parent = model
 	for n = 1, BaseLayout.SlotsPerFloor do
-		GarageBay(slots, model, bcf, n, 0.6)
+		GarageBay(slots, model, bcf, n, 0.7)
 	end
 
 	-- shell: charcoal back wall, side fins, white roof deck with black fascia (owner sign lives on it)
@@ -288,7 +288,7 @@ local function buildBase(ctx, i)
 	mk("Roof", Vector3.new(deckW, 1, PZ * 2), Vector3.new(deckCX, H, 0), G.deck, M.SmoothPlastic)
 	local fascia = mk("OwnerSign", Vector3.new(1.2, 2.4, PZ * 2 + 0.4), Vector3.new(EDGE + 0.4, H + 0.2, 0), G.frame, M.SmoothPlastic)
 	Label(fascia, Enum.NormalId.Right, "FREE GARAGE", C(255, 255, 255))
-	local screen = mk("IncomeScreen", Vector3.new(0.4, 2.4, 24), Vector3.new(EDGE + 1.2, H - 2.25, 0), G.frame, M.SmoothPlastic)
+	local screen = mk("IncomeScreen", Vector3.new(0.4, 2.4, 24), Vector3.new(EDGE + 1.2, H - 2.08, 0), G.frame, M.SmoothPlastic)
 	Label(screen, Enum.NormalId.Right, "", C(110, 230, 140))
 	for _, z in ipairs({ -PZ + 1, -15, 15, PZ - 1 }) do
 		mk("Column", Vector3.new(1.2, H - 1, 1.2), Vector3.new(EDGE - 0.8, H / 2, z), G.frame, M.Metal)
@@ -304,11 +304,8 @@ local function buildBase(ctx, i)
 		sl.Parent = lamp
 	end
 
-	-- lift shaft (ground stage) to the upper floors
-	local el = D.ElevatorLocal
-	mk("ElevatorPad", Vector3.new(8, 0.4, 8), Vector3.new(el.X, 0.7, el.Z), G.frame, M.Metal)
-	GarageKit.Lift(mk, 0.5, H, G.frame, G.accent, model, bcf, math.pi) -- ground floor: doorway towards the forecourt
-	GarageKit.Dress(model, bcf, 0.5, G, 0.6)
+	-- (v30: no lift any more - the levels are reached in the garage menu, GarageView)
+	GarageKit.Dress(model, bcf, 0.5, G, 0.7)
 
 	-- (v11: no drive-in arch / "new cars" sign at the garage entrance; new cars still drive in through the opening)
 
@@ -345,8 +342,8 @@ local function buildBase(ctx, i)
 	mk("TrapBase", Vector3.new(21, 0.9, 21), Vector3.new(t.X, 0.55, t.Z), C(40, 42, 48), M.Metal) -- top 1.0, foot in the paving
 	mk("TrapPad", Vector3.new(18, 0.8, 18), Vector3.new(t.X, 1.2, t.Z), C(96, 100, 108), M.DiamondPlate)
 	for _, s in ipairs({ -1, 1 }) do
-		mk("TrapEdge", Vector3.new(18.2, 0.5, 0.3), Vector3.new(t.X, 1.3, t.Z + s * 9.05), G.accent, M.SmoothPlastic, { collide = false, cast = false })
-		mk("TrapEdge", Vector3.new(0.3, 0.5, 17.8), Vector3.new(t.X + s * 9.05, 1.3, t.Z), G.accent, M.SmoothPlastic, { collide = false, cast = false })
+		mk("TrapEdge", Vector3.new(18.2, 0.5, 0.3), Vector3.new(t.X, 1.25, t.Z + s * 9.05), G.accent, M.SmoothPlastic, { collide = false, cast = false })
+		mk("TrapEdge", Vector3.new(0.3, 0.5, 17.8), Vector3.new(t.X + s * 9.05, 1.25, t.Z), G.accent, M.SmoothPlastic, { collide = false, cast = false })
 	end
 	for _, sx in ipairs({ -1, 1 }) do
 		for _, sz in ipairs({ -1, 1 }) do
@@ -368,7 +365,7 @@ local function buildBase(ctx, i)
 	-- garage terminal (menu), full size beside the platform
 	local tm = BaseLayout.TerminalLocal
 	mk("Terminal", Vector3.new(2.4, 4.4, 4), Vector3.new(tm.X, 2.3, tm.Z), G.frame, M.SmoothPlastic) -- foot in the paving
-	local scr = mk("TerminalScreen", Vector3.new(0.3, 2.4, 3.6), Vector3.new(tm.X + 1.36, 3.4, tm.Z), C(16, 18, 22), M.SmoothPlastic)
+	local scr = mk("TerminalScreen", Vector3.new(0.3, 2.4, 3.6), Vector3.new(tm.X + 1.29, 3.4, tm.Z), C(16, 18, 22), M.SmoothPlastic)
 	Label(scr, Enum.NormalId.Right, "GARAGE", G.accent)
 
 	local sp = Instance.new("SpawnLocation")
@@ -831,8 +828,8 @@ local function buildHub(ctx, deco)
 		local b = c - Vector3.new(math.cos(a), 0, math.sin(a)) * 7.5
 		deco.bench(b.X, b.Z, yawLookingPlusZ(-math.cos(a), -math.sin(a)), hub.top)
 	end
-	-- welcome sign over the passage towards the arch
-	Prefabs.DistrictSign(f.StreetProps, Vector3.new(HX, 0.2, HZ + R + 3), "CAR HUNTERS PLAZA", C(214, 52, 44), 0)
+	-- welcome sign over the passage towards the arch: as wide as the run road, the posts (x +-25) outside its curbs (+-23.2)
+	Prefabs.DistrictSign(f.StreetProps, Vector3.new(HX, 0.2, HZ + R + 3), "CAR HUNTERS PLAZA", C(214, 52, 44), 0, 49.2)
 end
 
 local function buildPlaza(ctx)
@@ -846,7 +843,7 @@ local function buildPlaza(ctx)
 	local road = MapConfig.RunRoad
 	Part(f.Ground, "PlazaGround", Vector3.new(2 * HW, 2, len), CFrame.new(0, -1, zm), P.ground, M.Grass)
 	-- v30 safe-zone floor: one round paved square round the hub (the ring road, the platforms and the garage fronts).
-	-- A slate rim disc (top 0.1) under a stone disc (top 0.15) under light warm stone pavers (top 0.2) whose 0.25-stud
+	-- A slate rim disc (top 0.07) under a stone disc (top 0.135) under light warm stone pavers (top 0.2) whose 0.25-stud
 	-- joints show the stone below (no coplanar overlays -> no flicker). Pavers sit only where they fit whole inside the
 	-- disc, under neither the hub discs nor the run road.
 	local R = ring.paved
@@ -854,8 +851,8 @@ local function buildPlaza(ctx)
 	local function disc(name, r, top, color, mat)
 		return Part(f.Ground, name, Vector3.new(0.5, 2 * r, 2 * r), CFrame.new(hub.x, top - 0.25, hub.z) * UPRIGHT, color, mat, { shape = CYL, cast = false })
 	end
-	disc("PavingRim", R + 1.5, 0.1, BORDER, M.Slate)
-	disc("PavingBase", R, 0.15, STONE2, M.Pavement)
+	disc("PavingRim", R + 1.5, 0.07, BORDER, M.Slate)
+	disc("PavingBase", R, 0.135, STONE2, M.Pavement)
 	local TILE = 12
 	local n = math.floor(R / TILE)
 	for i = -n, n - 1 do
@@ -888,8 +885,10 @@ local function buildPlaza(ctx)
 		for z = road.z1 + 16, road.z2 - 14, 40 do
 			for _, x in ipairs({ -hw / 2, hw / 2 }) do
 				Part(f.Roads, "Arrow", Vector3.new(0.7, 0.1, 6), CFrame.new(x, 0.33, z), WHITE_, M.SmoothPlastic, { collide = false, cast = false })
+				-- the two arms cross the shaft and each other: three different tops (0.38 / 0.44 / 0.5), no shared faces
 				for _, s in ipairs({ -1, 1 }) do
-					Part(f.Roads, "Arrow", Vector3.new(0.7, 0.1, 3.4), CFrame.new(x + s * 1.05, 0.33, z + 2.1) * CFrame.Angles(0, -s * math.rad(35), 0), WHITE_, M.SmoothPlastic, { collide = false, cast = false })
+					local ah, ay = s < 0 and 0.16 or 0.22, s < 0 and 0.36 or 0.39
+					Part(f.Roads, "Arrow", Vector3.new(0.7, ah, 3.4), CFrame.new(x + s * 1.05, ay, z + 2.1) * CFrame.Angles(0, -s * math.rad(35), 0), WHITE_, M.SmoothPlastic, { collide = false, cast = false })
 				end
 			end
 		end
@@ -933,15 +932,17 @@ local function buildPlaza(ctx)
 		local AH, alen, azm = ap.half, ap.z2 - ap.z1, (ap.z1 + ap.z2) / 2
 		Part(f.Ground, "RunApron", Vector3.new(2 * AH, 0.6, alen), CFrame.new(0, 0, azm), C(184, 176, 164), M.Pavement, { cast = false })
 		for _, s in ipairs({ -1, 1 }) do
-			Part(f.Ground, "RunApronEdge", Vector3.new(1, 0.3, alen), CFrame.new(s * (AH - 0.5), 0.27, azm), C(120, 116, 110), M.Slate, { cast = false })
+			Part(f.Ground, "RunApronEdge", Vector3.new(1, 0.3, alen), CFrame.new(s * (AH - 0.56), 0.27, azm), C(120, 116, 110), M.Slate, { cast = false })
 		end
-		-- the edges between the side borders (their side faces touch, tops never overlap)
-		for _, ez in ipairs({ ap.z1 + 0.5, ap.z2 - 0.5 }) do
-			Part(f.Ground, "RunApronEdge", Vector3.new(2 * AH - 2, 0.3, 1), CFrame.new(0, 0.27, ez), C(120, 116, 110), M.Slate, { cast = false })
+		-- the edges between the side borders (0.06 inside the slab and clear of the side borders: no shared faces);
+		-- the road end (z1) only beside the run road, stopping at its curbs
+		Part(f.Ground, "RunApronEdge", Vector3.new(2 * AH - 2.12, 0.3, 1), CFrame.new(0, 0.27, ap.z2 - 0.56), C(120, 116, 110), M.Slate, { cast = false })
+		for _, s in ipairs({ -1, 1 }) do
+			Part(f.Ground, "RunApronEdge", Vector3.new(23.74, 0.3, 1), CFrame.new(s * 35.07, 0.27, ap.z1 + 0.56), C(120, 116, 110), M.Slate, { cast = false })
 		end
 		-- start line: dark band (top 0.4) with white squares (top 0.5), 2 rows, inside the tower feet (+-37.5)
 		local SW, n = 74, 48
-		Part(f.Ground, "StartLine", Vector3.new(SW, 0.2, 3), CFrame.new(0, 0.3, MapConfig.EntryZ + 1.5), C(28, 30, 36), M.SmoothPlastic, { collide = false, cast = false })
+		Part(f.Ground, "StartLine", Vector3.new(SW + 0.12, 0.2, 3.12), CFrame.new(0, 0.3, MapConfig.EntryZ + 1.5), C(28, 30, 36), M.SmoothPlastic, { collide = false, cast = false })
 		for i = 0, n - 1 do
 			for row = 0, 1 do
 				if (i + row) % 2 == 0 then
@@ -990,13 +991,13 @@ local function buildPlaza(ctx)
 			local lp = Vector3.new(hub.x, 0, hub.z) + dir * (R - 12)
 			deco.lamp(lp.X, lp.Z, math.pi - a)
 			local tp = Vector3.new(hub.x, 0, hub.z) + dir * (ring.radius + 10)
-			Prefabs.Tree(f.StreetProps, Vector3.new(tp.X, 0.2, tp.Z), ctx.rng, "tree")
-			Prefabs.Bush(f.StreetProps, Vector3.new(tp.X, 0.2, tp.Z) - dir * 7, ctx.rng)
+			Prefabs.Tree(f.StreetProps, Vector3.new(tp.X, 0, tp.Z), ctx.rng, "tree") -- on the grass (top 0)
+			Prefabs.Bush(f.StreetProps, Vector3.new(tp.X, 0, tp.Z) - dir * 7, ctx.rng)
 		end
 	end
 	-- lamps along the run road beyond the paving (the platforms of bases 1-2 stand beside it on the paving), the arm
 	-- reaching over the road
-	for z = hub.z + R - 4, road.z2 - 6, 26 do
+	for z = hub.z + R + 2.5, road.z2 - 6, 24 do
 		for _, s in ipairs({ -1, 1 }) do
 			local x = s * (road.halfWidth + 3.5)
 			local onPaving = (x - hub.x) ^ 2 + (z - hub.z) ^ 2 < (R - 1) ^ 2

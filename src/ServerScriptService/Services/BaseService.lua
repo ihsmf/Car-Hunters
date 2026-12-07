@@ -233,7 +233,8 @@ local function applyTrapLevel(b, level)
 	local f = Instance.new("Folder")
 	f.Name = "TrapUpgrades"
 	local t = BaseLayout.TrapLocal
-	local O = BaseLayout.GetBaseCFrame(b.index) * CFrame.new(t.X, 0, t.Z) -- y 0 = slab middle; slab top 0.5, pad top 1.6
+	-- y 0 = map ground; the plinth (TrapBase 0.1..1.0) stands on the plaza paving (top 0.2), pad top 1.6
+	local O = BaseLayout.GetBaseCFrame(b.index) * CFrame.new(t.X, 0, t.Z)
 	local function P(x, y, z)
 		return O:PointToWorldSpace(Vector3.new(x, y, z))
 	end
@@ -277,8 +278,10 @@ local function applyTrapLevel(b, level)
 			trapPart(f, "TrapUpTrim", Vector3.new(21.24, 0.14, 0.6), O * CFrame.new(0, 0.9, s * 10.32), TRAP_ORANGE, PAINT)
 			trapPart(f, "TrapUpTrim", Vector3.new(0.6, 0.14, 20.04), O * CFrame.new(s * 10.32, 0.9, 0), TRAP_ORANGE, PAINT)
 			for _, u in ipairs({ -4.6, 4.6 }) do
-				trapPart(f, "TrapUpKick", Vector3.new(0.2, 0.26, 7), O * CFrame.new(s * 10.54, 0.66, u), TRAP_STEEL_LIGHT, METAL)
-				trapPart(f, "TrapUpKick", Vector3.new(7, 0.26, 0.2), O * CFrame.new(u, 0.66, s * 10.54), TRAP_STEEL_LIGHT, METAL)
+				-- kick plates from the paving up to just under the band (0.83); the foot (0.03, under the plinth foot 0.1) reaches below the pavers (0.2)
+				-- and the stone between them (0.135)
+				trapPart(f, "TrapUpKick", Vector3.new(0.2, 0.76, 7), O * CFrame.new(s * 10.54, 0.41, u), TRAP_STEEL_LIGHT, METAL)
+				trapPart(f, "TrapUpKick", Vector3.new(7, 0.76, 0.2), O * CFrame.new(u, 0.41, s * 10.54), TRAP_STEEL_LIGHT, METAL)
 			end
 		end
 		for _, c in ipairs(corners) do
@@ -305,9 +308,10 @@ local function applyTrapLevel(b, level)
 	if level >= 4 then -- corner pylons just outside the plinth (diagonals: the walk-in sides stay open)
 		for _, c in ipairs(corners) do
 			local x, z = c[1] * 12.2, c[2] * 12.2
-			trapPart(f, "TrapUpPylon", Vector3.new(2, 0.35, 2), O * CFrame.new(x, 0.625, z), TRAP_DARK, METAL)
+			-- base 0.1..0.85: stands on the pavers (top 0.2) or the stone disc between them (top 0.135), never floats
+			trapPart(f, "TrapUpPylon", Vector3.new(2, 0.75, 2), O * CFrame.new(x, 0.475, z), TRAP_DARK, METAL)
 			for _, d in ipairs(corners) do
-				trapPart(f, "TrapUpPylonBolt", Vector3.new(0.14, 0.26, 0.26), O * CFrame.new(x + d[1] * 0.72, 0.84, z + d[2] * 0.72) * UPRIGHT, TRAP_STEEL_LIGHT, METAL, { shape = CYL })
+				trapPart(f, "TrapUpPylonBolt", Vector3.new(0.14, 0.26, 0.26), O * CFrame.new(x + d[1] * 0.72, 0.89, z + d[2] * 0.72) * UPRIGHT, TRAP_STEEL_LIGHT, METAL, { shape = CYL })
 			end
 			trapPart(f, "TrapUpPylon", Vector3.new(5.5, 0.9, 0.9), O * CFrame.new(x, 3.5, z) * UPRIGHT, TRAP_WHITE, METAL, { shape = CYL })
 			trapPart(f, "TrapUpPylon", Vector3.new(0.5, 1.2, 1.2), O * CFrame.new(x, 2.2, z) * UPRIGHT, TRAP_ORANGE, PAINT, { shape = CYL })

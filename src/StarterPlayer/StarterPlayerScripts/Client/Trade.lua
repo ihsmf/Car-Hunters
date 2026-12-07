@@ -199,6 +199,12 @@ local function renderState(msg)
 	if K.state.open ~= "trade" then
 		if UI.IsCinematic() then
 			w.pendingOpen = true
+		elseif UI.IsGarageMode() then
+			-- the garage menu mode allows no panels: close it, the window opens as it ends (UI.Hooks below)
+			w.pendingOpen = true
+			if UI.GarageViewClose then
+				pcall(UI.GarageViewClose, "trade")
+			end
 		else
 			UI.TogglePanel("trade")
 		end
@@ -269,6 +275,10 @@ function TR.Start(ui)
 	UI = ui
 	K = UI.Kit()
 	P = K.P
+	-- the garage view does not open over a live trade (GarageView.CanOpen)
+	UI.IsTradeLive = function()
+		return last ~= nil
+	end
 	-- right-side button under CARS
 	local holder = K.new("Frame", { Size = UDim2.fromOffset(122, 104), BackgroundTransparency = 1, LayoutOrder = 4 }, K.hud.side)
 	K.toy(holder, { Text = "TRADE", Image = "trade", Icon = "🤝", Color = P.blue, Size = UDim2.fromOffset(122, 104), OnClick = function() UI.TogglePanel(last and "trade" or "tradeList") end }) -- a live trade reopens its window
@@ -288,10 +298,14 @@ function TR.Start(ui)
 			Net.Get("TradeCancel"):FireServer()
 		end
 		wasOpen = open
-		-- a trade that started during a cinematic opens its window afterwards
-		if w.pendingOpen and open == nil and not UI.IsCinematic() then
+		-- a trade that started during a cinematic or the garage view opens its window afterwards
+		if w.pendingOpen and open == nil and not UI.IsCinematic() and not UI.IsGarageMode() then
 			w.pendingOpen = false
-			task.defer(UI.TogglePanel, "trade")
+			task.defer(function()
+				if last ~= nil and K.state.open ~= "trade" then
+					UI.TogglePanel("trade")
+				end
+			end)
 		end
 	end)
 	table.insert(UI.Overlays, function()

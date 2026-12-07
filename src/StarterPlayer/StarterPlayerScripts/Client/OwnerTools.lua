@@ -49,6 +49,9 @@ function OwnerTools.SetHidden(on)
 	if not started or on == hidden or UI.IsCinematic() or not OwnerTools.IsOwner() then
 		return
 	end
+	if on and UI.IsGarageMode() then
+		return -- H must not hide the garage view's own UI (it is a ScreenGui like the rest)
+	end
 	hidden = on
 	UI.SetHUDHidden(on)
 	local pg = playerGui()

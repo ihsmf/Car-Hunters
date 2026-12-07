@@ -253,7 +253,7 @@ local function sceneThrow(st, actor)
 	local stand = trap + bcf:VectorToWorldSpace(Vector3.new(12, 0, 0))
 	actor:PivotTo(CFrame.lookAt(stand + Vector3.new(0, 3, 0), trap + Vector3.new(0, 3, 0)))
 	camTo(CFrame.lookAt(stand + bcf:VectorToWorldSpace(Vector3.new(10, 9, 14)), trap + Vector3.new(0, 2, 0)), true)
-	caption(3, "THROW PARTS AT YOUR PLATFORM", "At your platform open THROW, pick ALL and press THROW", 2.4, 6)
+	caption(3, "THROW PARTS AT YOUR PLATFORM", "Stand at your platform and press THROW: all your parts go in", 2.4, 6)
 	if not wait(2.4) then
 		return false
 	end
@@ -418,7 +418,7 @@ local function scenePlatform(st, actor)
 	if not during(2.4, orbitAt) then
 		return false
 	end
-	say(string.format("Open THROW at your platform and press UPGRADE: Lv 1 to Lv %d, +%d%% luck per level", TrapConfig.MaxLevel or 10, luck), 5.6)
+	say(string.format("Hold \"Upgrade Platform\" at your platform: Lv 1 to Lv %d, +%d%% luck per level", TrapConfig.MaxLevel or 10, luck), 5.6)
 	Cine.Flash(Color3.fromRGB(120, 240, 255), 0.35, 0.4)
 	-- three glowing rings rise off the pad (local fx, cleaned up with the rest)
 	local rings = {}

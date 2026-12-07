@@ -348,16 +348,17 @@ g["Frame"].append(bx(-0.8, -0.68, -7.1, 7.1, 11.8, 13.25))
 g["Frame"].append(bx(-0.8, 0.8, -7.1, 7.1, 13.25, 13.4, bev=0.03))
 g["Frame"].append(bx(0.6, 0.7, -7.1, 7.1, 12.55, 13.25))
 g["Frame"].append(cyl((0.66, 0, 12.55), 0.07, 14.2, axis="y", verts=12))
-hazard(g, ((0, 0, 0), (0, 1, 0), (0, 0, 1), (1, 0, 0)), -6.95, 6.95, 12.72, 13.12, 0.68, 0.765, w=0.5)
+hazard(g, ((0, 0, 0), (0, 1, 0), (0, 0, 1), (1, 0, 0)), -6.95, 6.95, 12.72, 13.12, 0.48, 0.82, w=0.5)  # 0.12 through the fascia both ways
 # rolled-up door drum (slats) on an axle
 g["Wall"].append(cyl((-0.1, 0, 12.62), 0.55, 14.2, axis="y", verts=40))
 for s in (-1, 1):
     g["Metal"].append(cyl((-0.1, s * 7.0, 12.62), 0.16, 0.2, axis="y", verts=12))  # axle bosses through the end caps
 # door lip below the drum: two slats, aluminium bottom bar with rubber seal, D-handle
-g["Wall"].append(bx(-0.12, 0.12, -6.85, 6.85, 11.8, 12.2, bev=0.06))
-g["Wall"].append(bx(-0.12, 0.12, -6.85, 6.85, 12.24, 12.64, bev=0.06))
-g["Metal"].append(bx(-0.16, 0.16, -6.85, 6.85, 11.7, 11.8, bev=0.02))
-g["Rubber"].append(bx(-0.08, 0.08, -6.85, 6.85, 11.62, 11.7))
+# (v30: every same-facing face pair at least 0.12 apart - the garage is built at half scale)
+g["Wall"].append(bx(-0.12, 0.12, -6.85, 6.85, 11.92, 12.24, bev=0.06))
+g["Wall"].append(bx(-0.12, 0.12, -6.85, 6.85, 12.28, 12.64, bev=0.06))
+g["Metal"].append(bx(-0.16, 0.16, -6.85, 6.85, 11.72, 11.92, bev=0.02))
+g["Rubber"].append(bx(-0.08, 0.08, -6.85, 6.85, 11.6, 11.72))
 for y in (-0.35, 0.35):
     g["Chrome"].append(cyl_ab((0.1, y, 12.0), (0.3, y, 12.0), 0.04, 8))
     g["Chrome"].append(sphere((0.3, y, 12.0), 0.055, 10))
@@ -375,26 +376,26 @@ for sx in (-1, 1):
     for z0, z1 in ((2.7, 3.0), (0.4, 0.62)):  # apron + lower stretcher, front/back and sides
         g["Dark"].append(bx(sx * 1.175, sx * 1.425, -3.625, 3.625, z0, z1))
         g["Dark"].append(bx(-1.175, 1.175, sx * 3.625, sx * 3.875, z0, z1))
-g["Metal"].append(bx(-1.175, 1.175, -3.625, 3.625, 0.5, 0.58))  # lower shelf
+g["Metal"].append(bx(-1.175, 1.175, -3.625, 3.625, 0.46, 0.58))  # lower shelf
 # drawer unit under the top at the +Y end
 g["Metal"].append(bx(-1.15, 1.2, 0.95, 3.55, 0.58, 2.7, bev=0.03))
 for z0, z1 in ((0.68, 1.3), (1.36, 1.98), (2.04, 2.62)):
-    g["Red"].append(bx(1.18, 1.3, 1.05, 3.45, z0, z1, bev=0.03))
-    g["Chrome"].append(bx(1.28, 1.38, 1.9, 2.6, z1 - 0.2, z1 - 0.12, bev=0.02))
+    g["Red"].append(bx(1.18, 1.32, 1.05, 3.45, z0, z1, bev=0.03))
+    g["Chrome"].append(bx(1.32, 1.44, 1.9, 2.6, z1 - 0.2, z1 - 0.12, bev=0.02))
 # bench vice at the -Y end (Blue body, Dark jaw plates, Chrome screw + T-bar)
 g["Blue"].append(bx(0.2, 1.1, -3.6, -2.8, 3.4, 3.55, bev=0.03))
-g["Dark"].append(cyl((0.65, -3.2, 3.59), 0.42, 0.08, verts=24))
-g["Blue"].append(bx(0.25, 0.6, -3.55, -2.85, 3.63, 4.25, bev=0.04))
-g["Blue"].append(bx(0.85, 1.15, -3.55, -2.85, 3.63, 4.25, bev=0.04))
+g["Dark"].append(cyl((0.65, -3.2, 3.61), 0.42, 0.12, verts=24))
+g["Blue"].append(bx(0.25, 0.6, -3.55, -2.85, 3.67, 4.25, bev=0.04))
+g["Blue"].append(bx(0.85, 1.15, -3.55, -2.85, 3.67, 4.25, bev=0.04))
 g["Metal"].append(bx(0.6, 0.85, -3.3, -3.1, 3.7, 3.9))
-g["Dark"].append(bx(0.58, 0.665, -3.5, -2.9, 3.95, 4.18))
-g["Dark"].append(bx(0.785, 0.87, -3.5, -2.9, 3.95, 4.18))
+g["Dark"].append(bx(0.58, 0.72, -3.5, -2.9, 3.95, 4.18))
+g["Dark"].append(bx(0.73, 0.87, -3.5, -2.9, 3.95, 4.18))
 g["Chrome"].append(cyl_ab((1.15, -3.2, 3.85), (1.42, -3.2, 3.85), 0.06, 12))
 g["Chrome"].append(cyl_ab((1.42, -3.55, 3.85), (1.42, -2.85, 3.85), 0.04, 8))
 for y in (-3.58, -2.82):
     g["Chrome"].append(sphere((1.42, y, 3.85), 0.06, 10))
 # tools lying on the top: hammer, spanner, screwdriver
-hammer(g, ((-0.4, -1.9, 3.4), Y_, (1, 0, 0), Z_), 1.0, 0.0, 0.1, 0.0, 0.2)
+hammer(g, ((-0.4, -1.9, 3.4), Y_, (1, 0, 0), Z_), 1.0, 0.0, 0.13, 0.0, 0.26)
 g["Chrome"].append(spanner(((0.5, -0.4, 3.4), X_, Y_, Z_), 1.3, 1.0, 0.0, 0.06))
 screwdriver(g, "Red", ((-0.5, 1.4, 3.4), (1, 0, 0), (0, -1, 0), Z_), 0.6, 0.065)
 roots.append(finish("G_Workbench", g))
@@ -406,40 +407,42 @@ g["Metal"].append(bx(0, 0.18, -4, -4 + B, 0, 4.4, bev=0.03))
 g["Metal"].append(bx(0, 0.18, 4 - B, 4, 0, 4.4, bev=0.03))
 g["Metal"].append(bx(0, 0.18, -4 + B, 4 - B, 0, B, bev=0.03))
 g["Metal"].append(bx(0, 0.18, -4 + B, 4 - B, 4.4 - B, 4.4, bev=0.03))
-g["Wood"].append(bx(0, 0.1, -4 + B, 4 - B, B, 4.4 - B))
+g["Wood"].append(bx(0, 0.12, -4 + B, 4 - B, B, 4.4 - B))
+# depths (X, v30 at least 0.12 between same-facing faces - the garage is built at half scale): board 0..0.12,
+# painted outlines 0.12..0.24, tools 0.24..0.36 (hammer head to 0.4), pegs to 0.42
 FP = lambda y, z, down=False: ((0, y, z), (0, 1, 0), (0, 0, -1 if down else 1), (1, 0, 0))
 shapes = []  # (frame, outline polygons)
 pegs = []
 # hammer, head up, left
 shapes.append((FP(-3.2, 1.2), hammer_outline(1.8)))
-hammer(g, FP(-3.2, 1.2), 1.8, 0.19, 0.27, 0.17, 0.3)
+hammer(g, FP(-3.2, 1.2), 1.8, 0.24, 0.36, 0.24, 0.4)
 pegs += [(-3.2 - 0.17, 3.0 - 0.05), (-3.2 + 0.17, 3.0 - 0.05)]
 # spanners, ring end up
 for k, (L, s) in enumerate(((1.1, 0.8), (1.4, 0.9), (1.7, 1.0), (2.0, 1.1))):
     y = -2.0 + k * 0.55
     z0 = 1.0
     shapes.append((FP(y, z0), spanner_outline(L, s)))
-    g["Chrome"].append(spanner(FP(y, z0), L, s, 0.19, 0.25))
+    g["Chrome"].append(spanner(FP(y, z0), L, s, 0.24, 0.36))
     pegs.append((y, z0 + L))
 # screwdrivers, handle up, shaft down
 for k, (look, L) in enumerate((("Red", 0.9), ("Yellow", 1.1), ("Blue", 1.3), ("Green", 1.0))):
     y = 0.55 + k * 0.42
     top = 3.6
     shapes.append((FP(y, top, True), [[(-0.13, -0.07), (0.13, -0.07), (0.13, 0.56 + L + 0.15), (-0.13, 0.56 + L + 0.15)]]))
-    screwdriver(g, look, FP(y, top, True), L, 0.235)
+    screwdriver(g, look, FP(y, top, True), L, 0.305)
     pegs += [(y - 0.13, top - 0.6), (y + 0.13, top - 0.6)]
 # pliers, nose up, right
 for k, y in enumerate((2.75, 3.35)):
     pz = 2.4 + k * 0.25
     shapes.append((FP(y, 0), pliers_outline(pz)))
-    pliers(g, FP(y, 0), pz, 0.18, 0.235, 0.3)
+    pliers(g, FP(y, 0), pz, 0.24, 0.36, 0.425)
     pegs.append((y, pz - 0.98))
 for F, polys in shapes:
-    parts = [prism(F, p, 0.08, 0.165) for p in polys]
+    parts = [prism(F, p, 0.12, 0.24) for p in polys]
     g["White"].append(boolean(parts[0], parts[1:], "UNION") if len(parts) > 1 else parts[0])
 for y, z in pegs:
-    g["Chrome"].append(cyl_ab((0.05, y, z), (0.26, y, z), 0.03, 8))
-    g["Chrome"].append(sphere((0.26, y, z), 0.035, 8))
+    g["Chrome"].append(cyl_ab((0.05, y, z), (0.42, y, z), 0.03, 8))
+    g["Chrome"].append(sphere((0.42, y, z), 0.035, 8))
 
 
 def in_outline(y, z):
@@ -456,25 +459,26 @@ for i in range(19):
     for j in range(10):
         y, z = -3.6 + i * 0.4, 0.4 + j * 0.4
         if not in_outline(y, z) and not any(abs(y - py) < 0.1 and abs(z - pz) < 0.1 for py, pz in pegs):
-            g["Dark"].append(cyl((0.12, y, z), 0.045, 0.08, axis="x", verts=8))
+            g["Dark"].append(cyl((0.14, y, z), 0.045, 0.08, axis="x", verts=8))
 roots.append(finish("G_Pegboard", g))
 
 # ---------------------------------------------------------------- G_ToolCabinet: red rolling chest, 3 (Y) x 2 (X) x 4.2, front +X
 g = G("Red", "Chrome", "Dark", "Rubber", "Metal")
 g["Red"].append(bx(-1.0, 0.85, -1.42, 1.42, 0.5, 3.85, bev=0.08))
-g["Red"].append(bx(-1.0, 0.92, -1.45, 1.45, 3.85, 4.1, bev=0.06))  # lid
-g["Dark"].append(bx(-0.9, 0.82, -1.35, 1.35, 4.04, 4.2, bev=0.03))  # rubber top mat
-g["Chrome"].append(cyl_ab((0.95, -0.8, 3.97), (0.95, 0.8, 3.97), 0.035, 10))
+# (v30: same-facing faces at least 0.12 apart - the garage is built at half scale)
+g["Red"].append(bx(-1.0, 0.92, -1.45, 1.45, 3.85, 4.08, bev=0.06))  # lid
+g["Dark"].append(bx(-0.88, 0.8, -1.33, 1.33, 3.98, 4.2, bev=0.03))  # rubber top mat
+g["Chrome"].append(cyl_ab((1.01, -0.8, 3.97), (1.01, 0.8, 3.97), 0.035, 10))
 for y in (-0.7, 0.7):
-    g["Chrome"].append(cyl_ab((0.9, y, 3.97), (0.95, y, 3.97), 0.025, 8))
+    g["Chrome"].append(cyl_ab((0.9, y, 3.97), (1.01, y, 3.97), 0.025, 8))
 z = 0.6
 for h in (0.66, 0.58, 0.46, 0.42, 0.36, 0.36):
-    g["Red"].append(bx(0.83, 0.93, -1.32, 1.32, z, z + h, bev=0.03))
+    g["Red"].append(bx(0.83, 0.97, -1.32, 1.32, z, z + h, bev=0.03))
     zh = z + h - 0.12
-    g["Chrome"].append(cyl_ab((0.965, -1.0, zh), (0.965, 1.0, zh), 0.035, 10))
+    g["Chrome"].append(cyl_ab((1.06, -1.0, zh), (1.06, 1.0, zh), 0.035, 10))
     for y in (-0.9, 0.9):
-        g["Chrome"].append(cyl_ab((0.92, y, zh), (0.965, y, zh), 0.025, 8))
-    g["Dark"].append(bx(0.92, 0.99, -0.22, 0.22, z + 0.08, z + 0.2))  # label holder
+        g["Chrome"].append(cyl_ab((0.95, y, zh), (1.06, y, zh), 0.025, 8))
+    g["Dark"].append(bx(0.97, 1.09, -0.22, 0.22, z + 0.08, z + 0.2))  # label holder
     z += h + 0.06
 for s in (-1, 1):  # side grab handles
     g["Chrome"].append(cyl_ab((-0.55, s * 1.465, 3.3), (0.35, s * 1.465, 3.3), 0.035, 10))
@@ -485,9 +489,8 @@ for x in (-0.75, 0.6):  # castors
         g["Rubber"].append(cyl((x, y, 0.19), 0.19, 0.14, axis="y", verts=20, bev=0.03))
         g["Chrome"].append(cyl((x, y, 0.19), 0.05, 0.4, axis="y", verts=8))
         for dy in (-1, 1):
-            g["Metal"].append(bx(x - 0.12, x + 0.12, y + dy * 0.1, y + dy * 0.13, 0.12, 0.36))
-        g["Metal"].append(bx(x - 0.12, x + 0.12, y - 0.13, y + 0.13, 0.36, 0.46))
-        g["Dark"].append(cyl((x, y, 0.5), 0.1, 0.14, verts=12))  # swivel z 0.43..0.57
+            g["Metal"].append(bx(x - 0.12, x + 0.12, y + dy * 0.19, y + dy * 0.22, 0.12, 0.36))
+        g["Metal"].append(bx(x - 0.12, x + 0.12, y - 0.22, y + 0.22, 0.36, 0.5))  # swivel plate under the body
 roots.append(finish("G_ToolCabinet", g))
 
 # ---------------------------------------------------------------- G_TireRack: 6.4 (Y) x 2.6 (X) x 5.4, 2 shelves, 6 upright tyres
@@ -526,10 +529,10 @@ roots.append(finish("G_TireRack", g))
 
 # ---------------------------------------------------------------- G_WallLamp: caged industrial lamp, origin = back plate centre, sticks out +X
 g = G("Dark", "Green", "Metal", "Glow", "Chrome")
-g["Dark"].append(cyl((0.05, 0, 0), 0.42, 0.1, axis="x", verts=32, bev=0.03))
+g["Dark"].append(cyl((0.06, 0, 0), 0.42, 0.12, axis="x", verts=32, bev=0.03))  # back plate x 0..0.12
 for z in (-0.28, 0.28):
-    g["Chrome"].append(cyl((0.11, 0, z), 0.05, 0.04, axis="x", verts=8))
-g["Dark"].append(cyl((0.26, 0, 0), 0.3, 0.32, axis="x", verts=32, bev=0.04))  # socket housing x 0.1..0.42
+    g["Chrome"].append(cyl((0.13, 0, z), 0.05, 0.04, axis="x", verts=8))
+g["Dark"].append(cyl((0.27, 0, 0), 0.3, 0.3, axis="x", verts=32, bev=0.04))  # socket housing x 0.12..0.42
 g["Green"].append(lathe([(0.3, 0.32), (0.7, 0.74), (0.7, 0.8), (0.64, 0.8), (0.26, 0.38), (0.26, 0.32)], "x", (0, 0, 0), 48, closed=True))
 g["Metal"].append(cyl((0.48, 0, 0), 0.12, 0.14, axis="x", verts=16))
 g["Glow"].append(lathe([(0, 0.54), (0.1, 0.55), (0.12, 0.6), (0.22, 0.66), (0.26, 0.74), (0.25, 0.82), (0.19, 0.9), (0.1, 0.94), (0, 0.95)], "x"))

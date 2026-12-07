@@ -149,53 +149,22 @@ end
 -- brick side wall with a strip of high windows (the window frame is thicker than the wall: no shared faces)
 function GarageKit.SideWall(mk, x, len, y0, H, z, style)
 	mk("SideFin", Vector3.new(len, H - 1, 0.8), Vector3.new(x, y0 + (H - 1) / 2, z), style.wall, M.Brick)
-	mk("WindowFrame", Vector3.new(len - 6, 2.6, 1.0), Vector3.new(x, y0 + 9.3, z), style.frame, M.Metal)
-	mk("WindowGlass", Vector3.new(len - 6.6, 2.0, 1.2), Vector3.new(x, y0 + 9.3, z), C(120, 170, 205), M.Glass, { t = 0.35 })
+	mk("WindowFrame", Vector3.new(len - 6, 2.6, 1.1), Vector3.new(x, y0 + 9.3, z), style.frame, M.Metal)
+	mk("WindowGlass", Vector3.new(len - 6.6, 2.0, 1.4), Vector3.new(x, y0 + 9.3, z), C(120, 170, 205), M.Glass, { t = 0.35 })
 end
 
 -- one parking bay; topY = height of the surface it lies on. Returns the pad.
--- lift cabin for one storey (y0 = floor level): steel frame, tinted glass on three sides (open towards the deck, -X),
--- a canopy with a LIFT sign and a call-button panel. mk(name, size, localPos, color, material, opts)
--- yaw turns the Blender cab: 0 = doorway towards the deck (-X, upper floors), pi = towards the forecourt (ground)
-function GarageKit.Lift(mk, y0, H, frame, accent, parent, bcf, yaw)
-	local el = D.ElevatorLocal
-	-- the Blender cab (posts, glass with mullions, open sliding doors, header light, floor display, call buttons,
-	-- counterweight rails) replaces the block version below; its doorway faces the deck (-X)
-	if parent and bcf and GarageKit.Template("G_LiftCab", parent, bcf * CFrame.new(el.X, y0, el.Z) * CFrame.Angles(0, yaw or 0, 0), { frame = frame, accent = accent }) then
-		return
-	end
-	local GLASS = C(150, 190, 215)
-	for _, sx in ipairs({ -1, 1 }) do
-		for _, sz in ipairs({ -1, 1 }) do
-			mk("ElevatorPost", Vector3.new(0.6, H, 0.6), Vector3.new(el.X + sx * 4.3, y0 + H / 2, el.Z + sz * 4.3), frame, M.Metal)
-		end
-	end
-	-- glass back (+X) and sides (+-Z), set 0.1 inside the posts so no faces touch
-	mk("LiftGlass", Vector3.new(0.2, H - 1.2, 8), Vector3.new(el.X + 4.3, y0 + H / 2 - 0.3, el.Z), GLASS, M.Glass, { t = 0.55 })
-	for _, sz in ipairs({ -1, 1 }) do
-		mk("LiftGlass", Vector3.new(8, H - 1.2, 0.2), Vector3.new(el.X, y0 + H / 2 - 0.3, el.Z + sz * 4.3), GLASS, M.Glass, { t = 0.55 })
-	end
-	mk("LiftCanopy", Vector3.new(9.4, 0.5, 9.4), Vector3.new(el.X, y0 + H - 0.55, el.Z), frame, M.Metal)
-	local sign = mk("LiftSign", Vector3.new(0.3, 1.4, 4), Vector3.new(el.X - 4.75, y0 + H - 1.42, el.Z), C(20, 24, 34), M.SmoothPlastic, { collide = false })
-	GarageKit.Label(sign, Enum.NormalId.Left, "LIFT", accent)
-	-- call panel on the front post: a small plate with two lit buttons
-	mk("LiftPanel", Vector3.new(0.35, 1.6, 0.8), Vector3.new(el.X - 4.7, y0 + 4, el.Z - 4.3), C(40, 44, 52), M.Metal, { collide = false })
-	for i, dy in ipairs({ 0.35, -0.35 }) do
-		mk("LiftButton" .. i, Vector3.new(0.2, 0.35, 0.35), Vector3.new(el.X - 4.9, y0 + 4 + dy, el.Z - 4.3), accent, M.Neon, { collide = false, cast = false })
-	end
-end
-
 function GarageKit.Bay(slotsFolder, model, bcf, slot, topY, style)
 	style = style or GarageKit.Style
 	local p = D.SlotLocal(slot)
-	local pad = part(slotsFolder, "Slot" .. slot, Vector3.new(22, 0.1, 12.4), bcf * CFrame.new(p.X, topY + 0.05, p.Z), style.bay, M.SmoothPlastic, { collide = false, cast = false })
+	local pad = part(slotsFolder, "Slot" .. slot, Vector3.new(22, 0.2, 12.4), bcf * CFrame.new(p.X, topY + 0.1, p.Z), style.bay, M.SmoothPlastic, { collide = false, cast = false })
 	local num = GarageKit.Label(pad, Enum.NormalId.Top, tostring(slot), style.line)
 	num.TextTransparency = 0.45
 	num.Rotation = 90
 	for _, s in ipairs({ -1, 1 }) do
-		part(model, "BayLine", Vector3.new(22, 0.1, 0.3), bcf * CFrame.new(p.X, topY + 0.05, p.Z + s * 6.4), style.line, M.SmoothPlastic, { collide = false, cast = false })
+		part(model, "BayLine", Vector3.new(22, 0.2, 0.3), bcf * CFrame.new(p.X, topY + 0.1, p.Z + s * 6.4), style.line, M.SmoothPlastic, { collide = false, cast = false })
 	end
-	part(model, "WheelStop", Vector3.new(0.6, 0.4, 5), bcf * CFrame.new(p.X - 10.6, topY + 0.2, p.Z), style.accent, M.SmoothPlastic)
+	part(model, "WheelStop", Vector3.new(0.6, 0.4, 5), bcf * CFrame.new(p.X - 10.5, topY + 0.2, p.Z), style.accent, M.SmoothPlastic)
 	return pad
 end
 
@@ -223,10 +192,8 @@ function GarageKit.BuildFloor(parent, bcf, f, style)
 	for _, z in ipairs({ -PZ + 1, -15, 15, PZ - 1 }) do
 		mk("Column", Vector3.new(1.2, H - 1, 1.2), Vector3.new(EDGE - 0.8, y0 + (H - 1) / 2, z), style.frame, M.Metal)
 	end
-	-- safety rail along the open edge, with a gap at the lift
-	local el = D.ElevatorLocal
-	local gapA, gapB = el.Z - 5, el.Z + 5
-	for _, seg in ipairs({ { -PZ + 1, gapA }, { gapB, PZ - 1 } }) do
+	-- safety rail along the open edge (v30: no lift, no gap)
+	for _, seg in ipairs({ { -PZ + 1, PZ - 1 } }) do
 		local len = seg[2] - seg[1]
 		if len > 1 then
 			mk("Rail", Vector3.new(0.3, 0.3, len), Vector3.new(EDGE - 1, y0 + 3.4, (seg[1] + seg[2]) / 2), style.frame, M.Metal)
@@ -245,10 +212,7 @@ function GarageKit.BuildFloor(parent, bcf, f, style)
 		sl.Color = C(255, 238, 210)
 		sl.Parent = lamp
 	end
-	GarageKit.Lift(mk, y0, H, style.frame, style.accent, m, bcf)
 	GarageKit.Dress(m, bcf, y0, style)
-	mk("ElevatorPad", Vector3.new(8, 0.4, 8), Vector3.new(el.X, y0 + 0.2, el.Z), style.frame, M.Metal)
-	mk("LiftBridge", Vector3.new(2.2, 0.3, 8), Vector3.new(EDGE + 1.9, y0 + 0.15, el.Z), style.frame, M.Metal)
 	local slots = Instance.new("Folder")
 	slots.Name = "Slots"
 	slots.Parent = m

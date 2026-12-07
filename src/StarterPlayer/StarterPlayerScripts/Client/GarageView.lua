@@ -40,6 +40,11 @@ local BUILDING = { BackWall = true, Roof = true, Column = true, SideFin = true }
 local OPEN_FADE = 0.35
 local FLOOR_MOVE = 0.55
 local LIFT_TIME = 0.45
+local PAD_HINT = "◀ ▶ pick   A select   B back"
+
+local function isPad(t)
+	return t ~= nil and string.sub(t.Name, 1, 7) == "Gamepad"
+end
 
 local function new(class, props, parent)
 	local o = Instance.new(class)
@@ -476,7 +481,28 @@ local function closeCard(s)
 		local c = s.card
 		s.card = nil
 		pcall(function()
+			local so = GuiService.SelectedObject
+			if so and so:IsDescendantOf(c.holder) then
+				GuiService.SelectedObject = nil
+			end
+		end)
+		pcall(function()
 			c.holder:Destroy()
+		end)
+	end
+end
+
+-- gamepad: put the GUI selection on the card's first action button (the X only when there is nothing else)
+local function padSelectCard(s)
+	local c = s.card
+	if not (s.pad and c) then
+		return
+	end
+	-- the card's main action (set by the card), else its X
+	local pick = (c.padFirst and c.padFirst.face) or (c.closeBtn and c.closeBtn.face)
+	if pick then
+		pcall(function()
+			GuiService.SelectedObject = pick
 		end)
 	end
 end
@@ -553,7 +579,7 @@ local function fillCarList(s, c, slot, withSell)
 		label(row, { Text = string.format("%s  ·  LV %d  ·  +%s/s", string.upper(def.rarity), car.level, money(CarConfig.CarIncome(car, now))), Font = K.BODY, TextSize = 14,
 			TextColor3 = P.muted, Outline = false, Position = UDim2.fromOffset(26, 30), Size = UDim2.new(1, -36 - btnW, 0, 20), ZIndex = 46 })
 		local uid = car.uid
-		K.toy(row, { Name = "Park", Text = "PARK", Color = P.green, Size = UDim2.fromOffset(84, 46), AnchorPoint = Vector2.new(1, 0.5),
+		local park = K.toy(row, { Name = "Park", Text = "PARK", Color = P.green, Size = UDim2.fromOffset(84, 46), AnchorPoint = Vector2.new(1, 0.5),
 			Position = UDim2.new(1, withSell and -74 or -6, 0.5, 2), TextSize = 18, Depth = 4, Radius = 12, ZIndex = 47, OnClick = function()
 				local cur = store.State
 				if not cur then
@@ -564,6 +590,9 @@ local function fillCarList(s, c, slot, withSell)
 					closeCard(s) -- the bay fills: back to the floor
 				end
 			end })
+		if i == 1 then
+			c.padFirst = park
+		end
 		if withSell then
 			K.toy(row, { Name = "Sell", Text = "SELL", Color = P.red, Size = UDim2.fromOffset(64, 46), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -6, 0.5, 2),
 				TextSize = 16, Depth = 4, Radius = 12, ZIndex = 47, OnClick = function()
@@ -634,6 +663,7 @@ local function openLocked(s, slot)
 				end
 			end })
 		c.cost = cost
+		c.padFirst = c.buy
 	end
 end
 
@@ -661,12 +691,13 @@ local function openBuyFloor(s)
 				return
 			end
 			if cur.slots < (cur.floors or 1) * BaseLayout.SlotsPerFloor then
-				UI.Toast("Buy all bays on this level first", "warn")
+				UI.Toast("Buy all bays on this level first.", "warn")
 				return
 			end
 			actions.BuyFloor(cur.floors or 1)
 		end })
 	c.cost, c.full = cost, full
+	c.padFirst = c.buy
 end
 
 -- the car's action card (selection): stats + UPGRADE / STORE / GEAR / SELL
@@ -759,6 +790,7 @@ local function openCarCard(s, uid)
 			H.confirmSell(x)
 		end
 	end)
+	c.padFirst = c.up
 	updateCarCard(s)
 end
 
@@ -1027,13 +1059,48 @@ local function setHover(s, slot, kind)
 	if def then
 		s.tip.Text = string.format("%s  ·  LV %d  ·  +%s/s", def.name, car.level, money(CarConfig.CarIncome(car, store.ServerNow())))
 	elseif kind == "empty" then
-		s.tip.Text = "Empty bay: click to park a car"
+		s.tip.Text = s.pad and "Empty bay: press A to park a car" or "Empty bay: click to park a car"
 	elseif kind == "next" then
-		s.tip.Text = "Locked bay: click to buy it"
+		s.tip.Text = s.pad and "Locked bay: press A to buy it" or "Locked bay: click to buy it"
 	elseif kind == "locked" then
 		s.tip.Text = "Locked bay"
 	end
 	s.tipFrame.Visible = slot ~= nil
+end
+
+local function bayKind(s, slot)
+	local hb = slot and s.hits and s.hits:FindFirstChild("Bay" .. slot)
+	return hb and hb:GetAttribute("Kind")
+end
+
+-- what a click / tap / gamepad A on a bay does
+local function openBay(s, slot, kind)
+	if kind == "car" then
+		selectCar(s, slot)
+	elseif kind == "empty" then
+		openStorage(s, slot)
+	elseif kind == "next" or kind == "locked" then
+		openLocked(s, slot)
+	end
+end
+
+-- the bays of the shown level, left to right on screen
+local function bayOrder(s)
+	local list = {}
+	for slot, w in pairs(s.bayWorld or {}) do
+		local p = toLayer(s, w)
+		table.insert(list, { slot = slot, x = p.X, y = p.Y })
+	end
+	table.sort(list, function(a, b)
+		if math.abs(a.x - b.x) > 1 then
+			return a.x < b.x
+		end
+		if math.abs(a.y - b.y) > 1 then
+			return a.y < b.y
+		end
+		return a.slot < b.slot
+	end)
+	return list
 end
 
 local function raycastHit(s, ray)
@@ -1087,25 +1154,42 @@ local function buildGui(s)
 	s.scale = guiScale()
 	s.layer = new("Frame", { Name = "Layer", BackgroundTransparency = 1, Size = UDim2.fromScale(1 / s.scale, 1 / s.scale), ZIndex = 10 }, gui)
 	s.uiScale = new("UIScale", { Scale = s.scale }, s.layer)
+	-- the buttons and titles sit inside the phone safe area (notch, rounded corners, home bar); the black backdrop,
+	-- the bay pills and the cards keep the full screen. A probe ScreenGui with the safe insets measures the area.
+	s.safe = new("Frame", { Name = "Safe", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 20 }, s.layer)
+	s.insets = { 0, 0, 0, 0 }
+	local probeGui = new("ScreenGui", { Name = "GarageViewSafeProbe", ResetOnSpawn = false, IgnoreGuiInset = true, Enabled = true })
+	local okInsets = pcall(function()
+		probeGui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
+	end)
+	if okInsets then
+		s.probe = new("Frame", { Name = "Probe", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1) }, probeGui)
+		probeGui.Parent = pg
+		onClose(s, function()
+			probeGui:Destroy()
+		end)
+	else
+		probeGui:Destroy()
+	end
 	local ph = compact(s)
 
 	-- title
 	local top = new("Frame", { Name = "Top", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, ph and 46 or 18),
-		Size = UDim2.fromOffset(ph and 360 or 640, 74), ZIndex = 11 }, s.layer)
+		Size = UDim2.fromOffset(ph and 360 or 640, 74), ZIndex = 11 }, s.safe)
 	s.top = top
 	s.title = label(top, { Text = "MY GARAGE", TextSize = ph and 26 or 38, Size = UDim2.new(1, 0, 0, 44), TextXAlignment = Enum.TextXAlignment.Center, Outline = 3, ZIndex = 12 })
 	s.sub = label(top, { Text = "", Font = K.BODY, TextSize = ph and 17 or 21, TextColor3 = Color3.fromRGB(150, 245, 160), Position = UDim2.fromOffset(0, 44),
 		Size = UDim2.new(1, 0, 0, 26), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 12 })
 
 	-- close (top right)
-	s.closeBtn = K.toy(s.layer, { Name = "CloseGarage", Text = "X", Color = P.red, Size = UDim2.fromOffset(64, 70), AnchorPoint = Vector2.new(1, 0),
+	s.closeBtn = K.toy(s.safe, { Name = "CloseGarage", Text = "X", Color = P.red, Size = UDim2.fromOffset(64, 70), AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, -16, 0, ph and 46 or 16), TextSize = 30, ZIndex = 20, OnClick = function()
 			GV.Close("button")
 		end })
 
 	-- floor arrows (right middle)
 	local nav = new("Frame", { Name = "Floors", BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -16, 0.5, 0), Size = UDim2.fromOffset(86, 210), ZIndex = 11 },
-		s.layer)
+		s.safe)
 	s.nav = nav
 	s.upBtn = K.toy(nav, { Name = "Up", Text = "▲", Color = P.blue, Size = UDim2.fromOffset(86, 72), TextSize = 30, ZIndex = 12, OnClick = function()
 		s.goFloor(s.floor + 1)
@@ -1118,7 +1202,7 @@ local function buildGui(s)
 	-- bottom bar
 	local bw, bh = ph and 112 or 230, ph and 70 or 78
 	local bar = new("Frame", { Name = "Bar", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -18), Size = UDim2.fromOffset(bw * 3 + 24, bh),
-		ZIndex = 11 }, s.layer)
+		ZIndex = 11 }, s.safe)
 	K.list(bar, Enum.FillDirection.Horizontal, 12, Enum.HorizontalAlignment.Center)
 	s.bar = { frame = bar }
 	s.bar.park = K.toy(bar, { Name = "ParkBest", Text = "PARK BEST", Color = P.green, Size = UDim2.fromOffset(bw, bh), TextSize = ph and 16 or 24, LayoutOrder = 1, ZIndex = 12,
@@ -1138,9 +1222,43 @@ local function buildGui(s)
 				openStorage(s, nil)
 			end
 		end })
-	s.hint = label(s.layer, { Text = UserInputService.TouchEnabled and not UserInputService.MouseEnabled and "Tap a car to manage it" or "Click a car to manage it   ·   ▲ ▼ change level",
-		Font = K.BODY, TextSize = 17, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -bh - 28), Size = UDim2.fromOffset(600, 22),
+	local touchOnly = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
+	s.hint = label(s.safe, { Text = "", Font = K.BODY, TextSize = 17, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -bh - 28), Size = UDim2.fromOffset(600, 22),
 		TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 11 })
+	function s.updateHint()
+		s.hint.Text = s.pad and PAD_HINT or (touchOnly and "Tap a car to manage it" or "Click a car to manage it   ·   ▲ ▼ change level")
+	end
+	s.updateHint()
+	-- safe area: re-measured every frame (cheap), applied when it changes
+	function s.updateSafe()
+		if not s.probe then
+			return
+		end
+		local ok, l, t, r, b = pcall(function()
+			local fp, fs = s.full.AbsolutePosition, s.full.AbsoluteSize
+			local pp, ps = s.probe.AbsolutePosition, s.probe.AbsoluteSize
+			if ps.X < 1 or ps.Y < 1 or fs.X < 1 or fs.Y < 1 then
+				return 0, 0, 0, 0
+			end
+			return pp.X - fp.X, pp.Y - fp.Y, (fp.X + fs.X) - (pp.X + ps.X), (fp.Y + fs.Y) - (pp.Y + ps.Y)
+		end)
+		if not ok then
+			return
+		end
+		local v = viewportSize()
+		local function c(x, m)
+			return math.clamp(math.floor((x or 0) + 0.5), 0, math.floor(m / 4))
+		end
+		l, t, r, b = c(l, v.X), c(t, v.Y), c(r, v.X), c(b, v.Y)
+		local ins = s.insets
+		if ins[1] == l and ins[2] == t and ins[3] == r and ins[4] == b then
+			return
+		end
+		s.insets = { l, t, r, b }
+		local k = s.scale
+		s.safe.Position = UDim2.fromOffset(l / k, t / k)
+		s.safe.Size = UDim2.new(1, -(l + r) / k, 1, -(t + b) / k)
+	end
 
 	-- hover tooltip (mouse)
 	local tipFrame = new("Frame", { Name = "Tip", BackgroundColor3 = P.ink, BackgroundTransparency = 0.15, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 30),
@@ -1161,6 +1279,12 @@ local function buildGui(s)
 	end
 	gui.Parent = pg
 	onClose(s, function()
+		pcall(function()
+			local so = GuiService.SelectedObject
+			if so and so:IsDescendantOf(gui) then
+				GuiService.SelectedObject = nil
+			end
+		end)
 		gui:Destroy()
 	end)
 end
@@ -1193,6 +1317,9 @@ function GV.CanOpen()
 	end
 	if UI.IsCinematic() or Cine.IsScripted() then
 		return false, nil
+	end
+	if UI.IsTradeLive and UI.IsTradeLive() then
+		return false, "Finish your trade first"
 	end
 	local st = store.State
 	if not st or not st.baseIndex then
@@ -1271,13 +1398,108 @@ local function build(s)
 			controls(true)
 		end
 	end)
+	-- gamepad: a focused bay on the shown level (D-pad / left stick ◀ ▶), A opens it exactly like a click
+	s.pad = false
+	pcall(function()
+		s.pad = isPad(UserInputService:GetLastInputType())
+	end)
+	s.stickArmed = true
+	function s.setPad(on)
+		if s.pad == on then
+			return
+		end
+		s.pad = on
+		if not on then
+			s.focus = nil
+		end
+		if s.updateHint then
+			s.updateHint()
+		end
+	end
+	function s.moveFocus(dir)
+		if session ~= s or s.move or s.sel or s.card then
+			return
+		end
+		local order = bayOrder(s)
+		if #order == 0 then
+			return
+		end
+		local idx
+		for i, e in ipairs(order) do
+			if e.slot == s.focus then
+				idx = i
+			end
+		end
+		if idx then
+			idx = math.clamp(idx + dir, 1, #order)
+		else
+			idx = dir > 0 and 1 or #order
+		end
+		if order[idx].slot ~= s.focus then
+			s.focus = order[idx].slot
+			UI.Sfx("click")
+		end
+	end
+	function s.activateFocus()
+		if session ~= s or s.move or s.sel or s.card then
+			return
+		end
+		if not (s.focus and s.bayWorld[s.focus]) then
+			local order = bayOrder(s)
+			s.focus = order[1] and order[1].slot
+		end
+		local kind = bayKind(s, s.focus)
+		if kind then
+			openBay(s, s.focus, kind)
+			padSelectCard(s)
+		end
+	end
+	local PASS_ON_CARD = { [Enum.KeyCode.ButtonA] = true, [Enum.KeyCode.DPadUp] = true, [Enum.KeyCode.DPadDown] = true, [Enum.KeyCode.DPadLeft] = true,
+		[Enum.KeyCode.DPadRight] = true, [Enum.KeyCode.Thumbstick1] = true }
 	ContextActionService:BindActionAtPriority(SINK_NAME, function(_, inputState, input)
-		if inputState == Enum.UserInputState.Begin and session == s then
-			local kc = input.KeyCode
+		if session ~= s then
+			return Enum.ContextActionResult.Sink
+		end
+		local kc = input.KeyCode
+		if isPad(input.UserInputType) or kc == Enum.KeyCode.ButtonA or kc == Enum.KeyCode.ButtonB or kc == Enum.KeyCode.Thumbstick1 or string.sub(kc.Name, 1, 4) == "DPad" then
+			s.setPad(true)
+		end
+		-- a card is up: the gamepad drives the GUI selection inside it (B still goes back)
+		if s.card and PASS_ON_CARD[kc] then
+			if kc == Enum.KeyCode.ButtonA and inputState == Enum.UserInputState.Begin then
+				local inCard = false
+				pcall(function()
+					local so = GuiService.SelectedObject
+					inCard = so ~= nil and so:IsDescendantOf(s.card.holder)
+				end)
+				if not inCard then
+					padSelectCard(s)
+					return Enum.ContextActionResult.Sink
+				end
+			end
+			return Enum.ContextActionResult.Pass
+		end
+		if kc == Enum.KeyCode.Thumbstick1 then
+			local x = input.Position and input.Position.X or 0
+			if inputState == Enum.UserInputState.End or math.abs(x) < 0.35 then
+				s.stickArmed = true
+			elseif s.stickArmed and math.abs(x) > 0.7 then
+				s.stickArmed = false
+				s.moveFocus(x > 0 and 1 or -1)
+			end
+			return Enum.ContextActionResult.Sink
+		end
+		if inputState == Enum.UserInputState.Begin then
 			if kc == Enum.KeyCode.Up or kc == Enum.KeyCode.W or kc == Enum.KeyCode.DPadUp or kc == Enum.KeyCode.PageUp then
 				s.goFloor(s.floor + 1)
 			elseif kc == Enum.KeyCode.Down or kc == Enum.KeyCode.S or kc == Enum.KeyCode.DPadDown or kc == Enum.KeyCode.PageDown then
 				s.goFloor(s.floor - 1)
+			elseif kc == Enum.KeyCode.DPadLeft then
+				s.moveFocus(-1)
+			elseif kc == Enum.KeyCode.DPadRight then
+				s.moveFocus(1)
+			elseif kc == Enum.KeyCode.ButtonA then
+				s.activateFocus()
 			elseif kc == Enum.KeyCode.ButtonB or kc == Enum.KeyCode.Backspace then
 				s.back()
 			end
@@ -1286,7 +1508,7 @@ local function build(s)
 	end, false, Enum.ContextActionPriority.High.Value + 50,
 		Enum.KeyCode.W, Enum.KeyCode.A, Enum.KeyCode.S, Enum.KeyCode.D, Enum.KeyCode.Space, Enum.KeyCode.Up, Enum.KeyCode.Down, Enum.KeyCode.Left,
 		Enum.KeyCode.Right, Enum.KeyCode.PageUp, Enum.KeyCode.PageDown, Enum.KeyCode.Backspace, Enum.KeyCode.ButtonA, Enum.KeyCode.ButtonB,
-		Enum.KeyCode.DPadUp, Enum.KeyCode.DPadDown, Enum.KeyCode.Thumbstick1)
+		Enum.KeyCode.DPadUp, Enum.KeyCode.DPadDown, Enum.KeyCode.DPadLeft, Enum.KeyCode.DPadRight, Enum.KeyCode.Thumbstick1)
 
 	-- 5. our world objects (void, hitboxes, outlines)
 	s.folder = new("Folder", { Name = "GarageView" }, Workspace)
@@ -1342,6 +1564,7 @@ local function build(s)
 		deselect(s, "instant")
 		local from = s.floor
 		s.floor = f
+		s.focus = nil -- the gamepad focus starts again on the new level
 		lastFloor = f
 		local cf, fov, cx = frameFor(s, f)
 		s.endX = cx + 4
@@ -1426,15 +1649,21 @@ local function build(s)
 		if not hit then
 			return
 		end
-		local slot, kind = hit:GetAttribute("Slot"), hit:GetAttribute("Kind")
-		if kind == "car" then
-			selectCar(s, slot)
-		elseif kind == "empty" then
-			openStorage(s, slot)
-		elseif kind == "next" or kind == "locked" then
-			openLocked(s, slot)
-		end
+		openBay(s, hit:GetAttribute("Slot"), hit:GetAttribute("Kind"))
 	end)
+	-- the last input decides the hint and whether the mouse or the gamepad focus drives the highlight
+	if UserInputService.LastInputTypeChanged then
+		connect(s, UserInputService.LastInputTypeChanged, function(t)
+			if session ~= s then
+				return
+			end
+			if isPad(t) then
+				s.setPad(true)
+			elseif t == Enum.UserInputType.MouseMovement or t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch or t == Enum.UserInputType.Keyboard then
+				s.setPad(false)
+			end
+		end)
+	end
 	connect(s, GuiService.MenuOpened, function()
 		GV.Close("menu")
 	end)
@@ -1482,6 +1711,7 @@ local function build(s)
 				s.scale = guiScale()
 				s.uiScale.Scale = s.scale
 				s.layer.Size = UDim2.fromScale(1 / s.scale, 1 / s.scale)
+				s.insets = { -1, -1, -1, -1 } -- re-apply the safe area at the new scale
 				local cf, fov, cx = frameFor(s, s.floor)
 				s.camCF, s.fov, s.endX = cf, fov, cx + 4
 				buildTube(s, s.floor, s.floor)
@@ -1535,6 +1765,7 @@ local function build(s)
 			if session ~= s then
 				return
 			end
+			s.updateSafe()
 			-- bay pills
 			local showLabels = not s.sel and not s.move
 			for slot, f in pairs(s.labels) do
@@ -1551,7 +1782,23 @@ local function build(s)
 			hoverClock += dt
 			if hoverClock >= 0.05 then
 				hoverClock = 0
-				if UserInputService.MouseEnabled and not s.sel and not s.card and not s.move then
+				if s.pad then
+					-- gamepad focus: the first bay when nothing is focused yet
+					if not s.sel and not s.card and not s.move then
+						if not (s.focus and s.bayWorld[s.focus]) then
+							local order = bayOrder(s)
+							s.focus = order[1] and order[1].slot
+						end
+						setHover(s, s.focus, bayKind(s, s.focus))
+						local w = s.focus and s.bayWorld[s.focus]
+						if w and s.tipFrame.Visible then
+							local p = toLayer(s, w)
+							s.tipFrame.Position = UDim2.fromOffset(p.X + 24, p.Y - 56)
+						end
+					elseif s.hoverSlot then
+						setHover(s, nil)
+					end
+				elseif UserInputService.MouseEnabled and not s.sel and not s.card and not s.move then
 					local mp = UserInputService:GetMouseLocation()
 					local hit = raycastHit(s, cam2:ViewportPointToRay(mp.X, mp.Y))
 					setHover(s, hit and hit:GetAttribute("Slot"), hit and hit:GetAttribute("Kind"))
@@ -1650,7 +1897,7 @@ local function build(s)
 				local _, hrp, hum2 = character()
 				if not hrp or (hum2 and hum2.Health <= 0) then
 					reason = "death"
-				elseif not nearOwnBase(s.index, 20) then
+				elseif not nearOwnBase(s.index) then -- the server's own range: actions never fail silently
 					reason = "range"
 				end
 			end
@@ -1703,6 +1950,11 @@ function GV.Close(reason)
 	end
 	table.clear(s.cleanup)
 	return true
+end
+
+-- the gamepad-focused bay of the open view (nil when none)
+function GV.FocusedBay()
+	return session and session.pad and session.focus or nil
 end
 
 function GV.Toggle()

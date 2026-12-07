@@ -24,7 +24,7 @@ function Warp.Go(player, dest)
 	if not hrp then
 		return
 	end
-	local target
+	local target, facing
 	if dest == "home" then
 		if not s.baseIndex then
 			return
@@ -35,6 +35,8 @@ function Warp.Go(player, dest)
 			return
 		end
 		target = BaseLayout.ToWorld(s.baseIndex, BaseLayout.SpawnLocal) + Vector3.new(0, 4, 0)
+		local trap = BaseLayout.ToWorld(s.baseIndex, BaseLayout.TrapLocal) -- v30: home facing your platform (like a checkpoint SAVE)
+		facing = Vector3.new(trap.X, target.Y, trap.Z)
 	elseif MapConfig.Zones[dest] then
 		if not S.Zone.IsUnlocked(s, dest) then
 			S.Data.Notify(player, "zoneLocked", nil, "warn")
@@ -50,7 +52,7 @@ function Warp.Go(player, dest)
 		return
 	end
 	hrp.AssemblyLinearVelocity = Vector3.zero
-	hrp.CFrame = CFrame.new(target, target + Vector3.new(0, 0, 1))
+	hrp.CFrame = CFrame.lookAt(target, facing or (target + Vector3.new(0, 0, 1)))
 	S.Traffic.Protect(player, 1.5)
 	S.Data.Notify(player, "teleported", nil, "good")
 end
