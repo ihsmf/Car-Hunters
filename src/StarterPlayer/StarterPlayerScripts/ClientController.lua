@@ -22,6 +22,7 @@ local UIExtra = require(Client:WaitForChild("UIExtra"))
 local Markers = require(Client:WaitForChild("Markers"))
 local ClientFx = require(Client:WaitForChild("ClientFx"))
 local GaragePrompts = require(Client:WaitForChild("GaragePrompts"))
+local GarageView = require(Client:WaitForChild("GarageView"))
 local GearFx = require(Client:WaitForChild("GearFx"))
 local ZoneFx = require(Client:WaitForChild("ZoneFx"))
 local BossFx = require(Client:WaitForChild("BossFx"))
@@ -126,6 +127,7 @@ SpeedLanes.Start(function()
 	return Store.State and Store.State.walkSpeed or MapConfig.WalkSpeed
 end)
 UIExtra.Init(UI)
+GarageView.Start(UI, CineFx) -- v30 garage menu mode (HUD GARAGE button + terminal prompt)
 ZoneFx.Start()
 BossFx.Start(UI, CineFx)
 Checkpoint.Start(UI, CineFx)
@@ -163,6 +165,7 @@ Net.Get("HitFx").OnClientEvent:Connect(function(dir, kind)
 		return
 	end
 	local lost = Store.State and Util.CopyTable(Store.State.carried) or {}
+	GarageView.Close("death") -- before anything else touches the camera
 	TrapFx.Abort()
 	UI.CloseOverlays() -- first: a live trade marks itself to reopen, so closing its panel does not cancel it
 	UI.TogglePanel(nil)
@@ -186,6 +189,7 @@ Net.Get("ThrowResult").OnClientEvent:Connect(function(res)
 	releaseThrowHold(false)
 end)
 player.CharacterAdded:Connect(function()
+	GarageView.Close("respawn")
 	DeathFx.Recover()
 	if deathHeld then
 		deathHeld = false

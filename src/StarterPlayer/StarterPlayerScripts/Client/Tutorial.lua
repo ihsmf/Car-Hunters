@@ -119,9 +119,12 @@ local STEPS = {
 		function(st) return trapPad(st) end,
 		function(st) return (st.stats and st.stats.throws or 0) > 0 end, nil,
 		function() return K.state.open == nil and K.hud.throw or nil end },
-	{ "YOUR GARAGE", "Open GARAGE: every parked car earns money every second", nil,
-		function() return nil end,
-		function() return K.state.open == "garage" end, nil,
+	{ "YOUR GARAGE", "Open your GARAGE at its terminal: every parked car earns money every second", nil,
+		function(st)
+			local base = UI.GarageView and st.baseIndex and UI.GarageView.BaseModel(st.baseIndex)
+			return base and base:FindFirstChild("Terminal", true) or nil
+		end,
+		function() return (UI.GarageView ~= nil and UI.GarageView.IsOpen()) or K.state.open == "garage" end, nil,
 		function() return K.hud.garageBtn end },
 	{ "UPGRADE YOUR PLATFORM", "Use the Upgrade Platform prompt for more luck with rare cars", nil,
 		function(st) return K.state.open == nil and trapPad(st) or nil end,

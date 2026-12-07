@@ -73,7 +73,8 @@ local function withinStartupArea(item, profile)
 	local owner = item:IsA("BasePart") and item or item:FindFirstAncestorWhichIsA("BasePart")
 	if not owner then return true end
 	local position = owner.Position
-	return (position - profile.spawn).Magnitude <= 115 or (position - profile.chase).Magnitude <= 100
+	-- v30: the spawn sits on the ring road, so 130 covers the whole hub and the garages either side of it
+	return (position - profile.spawn).Magnitude <= 130 or (position - profile.chase).Magnitude <= 100
 end
 
 local function collect(roots, profile)

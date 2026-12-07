@@ -67,7 +67,8 @@ function CP.Choose(player, choice)
 		S.Inventory.Bank(player)
 		local target = BaseLayout.ToWorld(s.baseIndex, BaseLayout.SpawnLocal) + Vector3.new(0, 4, 0)
 		hrp.AssemblyLinearVelocity = Vector3.zero
-		hrp.CFrame = CFrame.new(target, target + Vector3.new(0, 0, 1))
+		local trap = BaseLayout.ToWorld(s.baseIndex, BaseLayout.TrapLocal) -- v30: home facing your platform
+		hrp.CFrame = CFrame.lookAt(target, Vector3.new(trap.X, target.Y, trap.Z))
 		S.Traffic.Protect(player, 1.5)
 		Net.Get("CheckpointFx"):FireClient(player, { choice = "save" })
 	else
@@ -80,7 +81,8 @@ function CP.Choose(player, choice)
 		s.run.risk = math.min(CP.MaxRisk, (s.run.risk or 1) + CP.RiskStep)
 		local target = MapConfig.ZoneSpawn(nz) + Vector3.new(math.random(-6, 6), 0, 0)
 		hrp.AssemblyLinearVelocity = Vector3.zero
-		hrp.CFrame = CFrame.new(target, target + Vector3.new(0, 0, 1))
+		local trap = BaseLayout.ToWorld(s.baseIndex, BaseLayout.TrapLocal) -- v30: home facing your platform
+		hrp.CFrame = CFrame.lookAt(target, Vector3.new(trap.X, target.Y, trap.Z))
 		S.Traffic.Protect(player, 2.5)
 		S.Data.Notify(player, "riskOn", { s.run.risk, MapConfig.Zones[nz].name }, "warn")
 		Net.Get("CheckpointFx"):FireClient(player, { choice = "risk", risk = s.run.risk, zone = nz })

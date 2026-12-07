@@ -884,12 +884,12 @@ local function buildPlaza(ctx)
 		for z = road.z1 + 4, road.z2 - 8, 14 do
 			Part(f.Roads, "Dash", Vector3.new(0.4, 0.1, 6), CFrame.new(0, 0.33, z + 3), WHITE_, M.SmoothPlastic, { collide = false, cast = false })
 		end
-		-- arrows: a shaft and a chevron head per lane, every 40 studs
+		-- arrows: a shaft and a chevron head (tip on +Z, towards the arch) per lane, every 40 studs
 		for z = road.z1 + 16, road.z2 - 14, 40 do
 			for _, x in ipairs({ -hw / 2, hw / 2 }) do
 				Part(f.Roads, "Arrow", Vector3.new(0.7, 0.1, 6), CFrame.new(x, 0.33, z), WHITE_, M.SmoothPlastic, { collide = false, cast = false })
 				for _, s in ipairs({ -1, 1 }) do
-					Part(f.Roads, "Arrow", Vector3.new(0.7, 0.1, 3.4), CFrame.new(x + s * 1.05, 0.33, z + 2.1) * CFrame.Angles(0, s * math.rad(35), 0), WHITE_, M.SmoothPlastic, { collide = false, cast = false })
+					Part(f.Roads, "Arrow", Vector3.new(0.7, 0.1, 3.4), CFrame.new(x + s * 1.05, 0.33, z + 2.1) * CFrame.Angles(0, -s * math.rad(35), 0), WHITE_, M.SmoothPlastic, { collide = false, cast = false })
 				end
 			end
 		end
@@ -994,8 +994,9 @@ local function buildPlaza(ctx)
 			Prefabs.Bush(f.StreetProps, Vector3.new(tp.X, 0.2, tp.Z) - dir * 7, ctx.rng)
 		end
 	end
-	-- lamps along the run road, the arm reaching over it
-	for z = road.z1 + 14, road.z2 - 6, 26 do
+	-- lamps along the run road beyond the paving (the platforms of bases 1-2 stand beside it on the paving), the arm
+	-- reaching over the road
+	for z = hub.z + R - 4, road.z2 - 6, 26 do
 		for _, s in ipairs({ -1, 1 }) do
 			local x = s * (road.halfWidth + 3.5)
 			local onPaving = (x - hub.x) ^ 2 + (z - hub.z) ^ 2 < (R - 1) ^ 2

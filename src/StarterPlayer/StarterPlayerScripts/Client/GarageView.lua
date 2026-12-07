@@ -255,8 +255,9 @@ local function hideForeground(s)
 	local x0, x1 = B.frontX + 0.05, s.endX + 2
 	local zA, zB = B.minZ - 1, B.maxZ + 1
 	local yA, yB = B.deck1 - 2, B.topY + B.fh * 4
+	local terrain = Workspace:FindFirstChildOfClass("Terrain")
 	local function consider(part)
-		if part == Workspace.Terrain or part.Transparency >= 1 or s.hidden[part] ~= nil or part:IsDescendantOf(s.folder) then
+		if part == terrain or part.Transparency >= 1 or s.hidden[part] ~= nil or part:IsDescendantOf(s.folder) then
 			return
 		end
 		local mn, mx = localAABB(B.bcf, part)
@@ -277,7 +278,7 @@ local function hideForeground(s)
 		scan(B.model)
 	end
 	for _, child in ipairs(Workspace:GetChildren()) do
-		if child.Name ~= "GeneratedMap" and child ~= Workspace.Terrain and not child:IsA("Camera") and child ~= s.folder then
+		if child.Name ~= "GeneratedMap" and child ~= terrain and not child:IsA("Camera") and child ~= s.folder then
 			if child:IsA("BasePart") then
 				seen[child] = true
 				consider(child)
@@ -828,11 +829,12 @@ local function deselect(s, mode)
 	if s.card and s.card.kind == "car" then
 		closeCard(s)
 	end
-	if mode == "instant" or sel.dir < 0 and mode ~= "fade" then
-		if mode == "instant" then
-			finishDeselect(s)
-		end
+	if mode == "instant" then
+		finishDeselect(s)
 		return
+	end
+	if sel.dir < 0 and (mode ~= "fade" or sel.fadeOut) then
+		return -- already on its way back
 	end
 	sel.dir = -1
 	sel.fadeOut = mode == "fade"
@@ -930,11 +932,6 @@ local function stepSelection(s, dt)
 end
 
 ---------------------------------------------------------------- hitboxes, highlights, bay labels
-local function hitbox(s, name, cf, size, kind, slot)
-	return new("Part", { Name = name, Anchored = true, CanCollide = false, CanTouch = false, CanQuery = true, CastShadow = false, Transparency = 1,
-		Size = size, CFrame = cf, Attributes = nil }, s.hits), kind, slot
-end
-
 local function rebuildFloor(s)
 	local st = store.State
 	if not st then
@@ -962,7 +959,7 @@ local function rebuildFloor(s)
 		local car = bySlot[slot]
 		local model = car and carModel(s, slot)
 		local cf, size
-		if model and model:GetAttribute("CarUid") == car.uid or (model and car) then
+		if model then
 			cf, size = model:GetBoundingBox()
 			size += Vector3.new(0.3, 0.3, 0.3)
 		else
@@ -1522,6 +1519,9 @@ local function build(s)
 			if s.dirty then
 				s.dirty = false
 				s.refresh()
+				if session ~= s then
+					return -- the refresh closed the view (base unassigned): nothing of this frame is left to touch
+				end
 			elseif s.moneyDirty then
 				s.moneyDirty = false
 				updateBar(s)
@@ -1532,6 +1532,9 @@ local function build(s)
 				end
 			end
 			stepSelection(s, dt)
+			if session ~= s then
+				return
+			end
 			-- bay pills
 			local showLabels = not s.sel and not s.move
 			for slot, f in pairs(s.labels) do

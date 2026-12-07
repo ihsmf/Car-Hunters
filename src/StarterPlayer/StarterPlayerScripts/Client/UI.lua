@@ -2019,6 +2019,7 @@ function UI.SetGarageMode(on)
 		pcall(UI.TogglePanel, nil)
 	end
 	state.garageView = on or nil
+	Players.LocalPlayer:SetAttribute("GarageView", on or nil) -- Guidance hides its beam meanwhile
 	if not state.cine then
 		root.Visible = not on
 		playLayer.Visible = not on
