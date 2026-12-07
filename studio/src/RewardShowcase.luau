@@ -87,7 +87,7 @@ function Showcase.Show(options)
 	local accent = rarity[2]:Lerp(rgb(255, 207, 132), 0.15)
 	local gui = make("ScreenGui", options.playerGui, {
 		Name = "RewardShowcase", ResetOnSpawn = false, DisplayOrder = 11, IgnoreGuiInset = true,
-		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets, ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		ScreenInsets = Enum.ScreenInsets.None, ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	})
 	options.onGui(gui)
 	local vs = workspace.CurrentCamera.ViewportSize
@@ -97,11 +97,14 @@ function Showcase.Show(options)
 	local world = options.worldPrize
 	-- without the 3D scene (Skip): the game blurs (Throw), a deep tint of the rarity colour fades over it, light rays
 	-- turn behind a big ball on a glowing halo
-	local dim, halo, haloRays
+	local halo, haloRays
+	-- the whole screen (edge to edge, past the notches) dims softly: a little in the 3D scene, more after Skip
+	local DIM = world and 0.38 or 0.6
+	local dim = make("Frame", root, { Name = "Dim", Size = UDim2.new(1, 600, 1, 600), Position = UDim2.fromOffset(-300, -300), BackgroundColor3 = WHITE, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 1 })
+	make("UIGradient", dim, { Rotation = 90, Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, rgb(12, 6, 30)),
+		ColorSequenceKeypoint.new(0.45, accent:Lerp(rgb(12, 6, 30), world and 0.8 or 0.55)), ColorSequenceKeypoint.new(1, rgb(8, 4, 20)) }),
+		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.5, world and 0.35 or 0.1), NumberSequenceKeypoint.new(1, 0) }) })
 	if not world then
-		dim = make("Frame", root, { Name = "Dim", Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 1 })
-		make("UIGradient", dim, { Rotation = 90, Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, rgb(12, 6, 30)),
-			ColorSequenceKeypoint.new(0.45, accent:Lerp(rgb(12, 6, 30), 0.55)), ColorSequenceKeypoint.new(1, rgb(8, 4, 20)) }) })
 		haloRays = make("Frame", root, { Name = "Rays", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.345), Size = UDim2.fromOffset(h * 1.3, h * 1.3), BackgroundTransparency = 1, ZIndex = 1 })
 		for i = 1, 12 do
 			local ray = make("Frame", haloRays, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(0, h * 0.07, 1, 0),
@@ -167,6 +170,21 @@ function Showcase.Show(options)
 	local incomeScale = make("UIScale", income, { Scale = 1 })
 	local tap = label(root, C, "TAP TO CONTINUE", { Position = UDim2.fromScale(0.5, world and 0.925 or 0.955), Size = UDim2.fromScale(0.6, 0.05), TextTransparency = 1, ZIndex = 6 })
 	stroke(tap, 3)
+	-- explicit sizes from the screen height (fitted to the width): big, crisp, the same on every device
+	local H = math.min(h, w * 0.62)
+	local function px(l, size, sample)
+		local n = math.max(4, utf8.len(sample or l.Text) or 4)
+		local sz = math.floor(math.min(size, w * 0.94 / (n * 0.62)))
+		l.TextScaled, l.TextSize = false, sz
+		l.Size = UDim2.new(1, 0, 0, math.floor(sz * 1.3))
+	end
+	if variantLabel then px(variantLabel, H * 0.08) end
+	px(rarityLabel, H * 0.16); px(flash, H * 0.16)
+	px(oddsCaption, H * 0.05)
+	local oddsSample = "1 IN " .. string.upper(C.Short(math.max(1, C.BallOdds(it))))
+	for _, l in { odds, oddsGlow, oddsBurst } do px(l, H * 0.13, oddsSample) end
+	px(income, H * 0.11, "+$" .. C.Short(incomeValue) .. "/S")
+	px(tap, H * 0.055)
 	local stars = {}
 	for i = 1, 16 do
 		local st = label(root, C, "✦", { Size = UDim2.fromOffset(16 + (i % 4) * 8, 16 + (i % 4) * 8), TextColor3 = i % 2 == 0 and WHITE or accent:Lerp(WHITE, 0.35), TextTransparency = 1, ZIndex = 4 })
@@ -260,9 +278,9 @@ function Showcase.Show(options)
 			viewportCamera.CFrame = CFrame.new(0, 0.04 * math.sin(time * 2) * fitted, fitted / math.max(0.05, pop))
 			viewport.ImageTransparency = 1 - ease(time / 0.25)
 		end
-		if dim then
-			local fade = ease(time / 0.5)
-			dim.BackgroundTransparency = 1 - 0.62 * fade
+		local fade = ease(time / 0.5)
+		dim.BackgroundTransparency = 1 - DIM * fade
+		if haloRays then
 			haloRays.Rotation = time * 12
 			for _, ray in haloRays:GetChildren() do ray.BackgroundTransparency = 1 - 0.32 * fade * (0.8 + 0.2 * math.sin(time * 2)) end
 			for k, g in halo do

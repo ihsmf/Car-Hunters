@@ -830,7 +830,7 @@ function CueFx.Def(tier, dragon)
 end
 
 return CueFx
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX1923"><Properties><string name="Name">Rig</string><ProtectedString name="Source">-- Procedural posing of R15 rigs (client): forward kinematics + two-bone IK for arms and legs.
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX1923"><Properties><string name="Name">Rig</string><ProtectedString name="Source"><![CDATA[-- Procedural posing of R15 rigs (client): forward kinematics + two-bone IK for arms and legs.
 -- Everything is computed from the HumanoidRootPart CFrame and the Motor6D C0/C1 values, so a pose is exact
 -- in the same frame it is set (write the Transforms in RunService.Stepped, after the Animator).
 local Rig = {}
@@ -843,12 +843,43 @@ local NAMES = {
 	LeftHip = "LeftUpperLeg", LeftKnee = "LeftLowerLeg", LeftAnkle = "LeftFoot",
 }
 
+-- A joint is a Motor6D (classic rig) or an AnimationConstraint (Roblox's avatar joint upgrade: the Motor6Ds are
+-- gone or disabled). Both pose the same way (Part0 * C0 * Transform = Part1 * C1); an AnimationConstraint keeps
+-- C0 / C1 in its attachments, so it is wrapped in a proxy that reads them and writes Transform through.
+local function wrap(c)
+	return setmetatable({ Instance = c }, {
+		__index = function(_, k)
+			if k == "C0" then return c.Attachment0 and c.Attachment0.CFrame or CFrame.identity end
+			if k == "C1" then return c.Attachment1 and c.Attachment1.CFrame or CFrame.identity end
+			if k == "Part0" then return c.Attachment0 and c.Attachment0.Parent end
+			if k == "Part1" then return c.Attachment1 and c.Attachment1.Parent end
+			return c[k]
+		end,
+		__newindex = function(_, k, v) c[k] = v end,
+	})
+end
+local function find(model, part, joint)
+	local best
+	for _, d in (part and part:GetChildren() or {}) do
+		if d.Name == joint then
+			if d:IsA("AnimationConstraint") and d.Enabled ~= false then return wrap(d) end
+			if d:IsA("Motor6D") and d.Enabled ~= false then best = best or d end
+		end
+	end
+	if best then return best end
+	for _, d in model:GetDescendants() do -- anywhere in the character (some rigs keep the joints elsewhere)
+		if d.Name == joint then
+			if d:IsA("AnimationConstraint") and d.Enabled ~= false then return wrap(d) end
+			if d:IsA("Motor6D") and d.Enabled ~= false then best = best or d end
+		end
+	end
+	return best
+end
 function Rig.Joints(model)
 	local J = {}
 	for joint, partName in NAMES do
-		local p = model:FindFirstChild(partName)
-		local m = p and p:FindFirstChild(joint)
-		if not (m and m:IsA("Motor6D")) then return nil end
+		local m = find(model, model:FindFirstChild(partName), joint)
+		if not m then return nil end
 		J[joint] = m
 	end
 	return J
@@ -859,7 +890,7 @@ Rig.Child = child
 
 local function ortho(v, axis) -- v without its component along axis, normalised
 	local r = v - axis * v:Dot(axis)
-	return r.Magnitude &gt; 1e-4 and r.Unit or (math.abs(axis.Y) &lt; 0.9 and Vector3.yAxis or Vector3.xAxis):Cross(axis).Unit
+	return r.Magnitude > 1e-4 and r.Unit or (math.abs(axis.Y) < 0.9 and Vector3.yAxis or Vector3.xAxis):Cross(axis).Unit
 end
 
 -- rotation mapping a part's local bone (yl = towards its parent joint) + bend frame to world axes
@@ -878,7 +909,7 @@ function Rig.Limb(p0, upper, lower, tip, target, pole, back)
 	local b = (tip.C0.Position - lower.C1.Position).Magnitude + tip.C1.Position.Magnitude
 	local toT = target - S
 	local d = math.clamp(toT.Magnitude, 0.05, (a + b) * 0.999)
-	local n = toT.Magnitude &gt; 1e-4 and toT.Unit or -Vector3.yAxis
+	local n = toT.Magnitude > 1e-4 and toT.Unit or -Vector3.yAxis
 	local m = ortho(pole, n)
 	local cosA = math.clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1)
 	local E = S + (n * cosA + m * math.sqrt(1 - cosA * cosA)) * a
@@ -887,7 +918,7 @@ function Rig.Limb(p0, upper, lower, tip, target, pole, back)
 	local W1 = CFrame.new(S) * frame((upper.C1.Position - lower.C0.Position).Unit, Xw, Yw) * CFrame.new(-upper.C1.Position)
 	local T1 = ((p0 * upper.C0):Inverse() * W1 * upper.C1).Rotation
 	local E2 = (W1 * lower.C0).Position
-	local Yw2 = (E2 - target).Magnitude &gt; 1e-4 and (E2 - target).Unit or Yw
+	local Yw2 = (E2 - target).Magnitude > 1e-4 and (E2 - target).Unit or Yw
 	local W2 = CFrame.new(E2) * frame((lower.C1.Position - tip.C0.Position).Unit, ortho(Xw, Yw2), Yw2) * CFrame.new(-lower.C1.Position)
 	local T2 = ((W1 * lower.C0):Inverse() * W2 * lower.C1).Rotation
 	return T1, T2, W2
@@ -936,7 +967,7 @@ function Rig.Reach(upper, lower, tip)
 end
 
 return Rig
-</ProtectedString></Properties></Item><Item class="Folder" referent="RBX1924"><Properties><string name="Name">Meshes</string></Properties><Item class="ModuleScript" referent="RBXFinaleMapEndPortal"><Properties><string name="Name">MapEndPortal</string><ProtectedString name="Source"><![CDATA[-- SLIM: uploaded, ReplicatedStorage.MeshAssets.MapEndPortal (data: src/shared/Meshes/MapEndPortal.luau)
+]]></ProtectedString></Properties></Item><Item class="Folder" referent="RBX1924"><Properties><string name="Name">Meshes</string></Properties><Item class="ModuleScript" referent="RBXFinaleMapEndPortal"><Properties><string name="Name">MapEndPortal</string><ProtectedString name="Source"><![CDATA[-- SLIM: uploaded, ReplicatedStorage.MeshAssets.MapEndPortal (data: src/shared/Meshes/MapEndPortal.luau)
 return false
 ]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXFinaleMapEndGate"><Properties><string name="Name">MapEndGate</string><ProtectedString name="Source"><![CDATA[-- SLIM: uploaded, ReplicatedStorage.MeshAssets.MapEndGate (data: src/shared/Meshes/MapEndGate.luau)
 return false
@@ -1740,7 +1771,22 @@ function S.Animator(char, slot, origin)
 			moved = d ~= CFrame.identity
 		end
 	end
+	-- the avatar's own animations stop for the shot (our Transforms own every joint), they come back after it.
+	-- For every rig: if the joints cannot be posed, the stock fall animation (arms up) must still not play.
+	local animateScript = char == game:GetService("Players").LocalPlayer.Character and char:FindFirstChild("Animate")
+	local wasEnabled = animateScript and animateScript.Enabled
+	if animateScript then animateScript.Enabled = false end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	local animator = hum and hum:FindFirstChildOfClass("Animator")
+	local function quiet() -- any track (the stock Animate, an emote, the engine) is stopped while we pose
+		if animator then for _, tr in animator:GetPlayingAnimationTracks() do tr:Stop(0) end end
+	end
+	quiet()
+	local function restoreAnimate()
+		if animateScript and animateScript.Parent then animateScript.Enabled = wasEnabled ~= false end
+	end
 	if not joints then
+		if char:FindFirstChild("UpperTorso") then warn("ShotPose: R15 joints not found, the pose cannot be applied") end
 		local torso = char:FindFirstChild("Torso")
 		local r = torso and torso:FindFirstChild("Right Shoulder")
 		local l = torso and torso:FindFirstChild("Left Shoulder")
@@ -1760,6 +1806,7 @@ function S.Animator(char, slot, origin)
 		local rh = torso and torso:FindFirstChild("Right Hip")
 		local lh = torso and torso:FindFirstChild("Left Hip")
 		return function(back, blend, lift, swing, spin, flip, tuck, ex, bp)
+			quiet()
 			local d = S.Delta(stance, lift, spin, flip, ex)
 			carry(d)
 			hide(ex and ex.hide)
@@ -1797,19 +1844,13 @@ function S.Animator(char, slot, origin)
 			if lh and lh.Parent then lh.Transform = CFrame.identity end
 			hide(false)
 			carry(CFrame.identity)
+			restoreAnimate()
 		end
 	end
 	local ball = S.Ball(slot)
 	local base = { rf = stance:PointToObjectSpace(right), lf = stance:PointToObjectSpace(left) }
 	local function E(v) return CFrame.Angles(v.X, v.Y, v.Z) end
 	local I = CFrame.identity
-	-- the avatar's own animations stop for the shot (our Transforms own every joint), they come back after it
-	local animateScript = char == game:GetService("Players").LocalPlayer.Character and char:FindFirstChild("Animate")
-	local wasEnabled = animateScript and animateScript.Enabled
-	if animateScript then animateScript.Enabled = false end
-	local hum = char:FindFirstChildOfClass("Humanoid")
-	local animator = hum and hum:FindFirstChildOfClass("Animator")
-	if animator then for _, tr in animator:GetPlayingAnimationTracks() do tr:Stop(0.1) end end
 	-- a limb target kept inside a safe band of the reach (never folded flat, never over-stretched)
 	local function band(p0, upper, lower, tip, target)
 		local S0 = Rig.JointPos(p0, upper)
@@ -1825,6 +1866,7 @@ function S.Animator(char, slot, origin)
 	local SCAL = { "free", "rfree", "mid", "two", "up" }
 	return function(back, blend, lift, swing, spin, flip, tuck, ex, bp)
 		lift, swing, spin, tuck = lift or 0, swing or 0, spin or 0, tuck or 0
+		quiet()
 		local now = os.clock()
 		local dt = math.clamp(now - last, 1 / 240, .1)
 		last = now
@@ -1914,7 +1956,7 @@ function S.Animator(char, slot, origin)
 		Rig.Reset(joints)
 		hide(false)
 		carry(CFrame.identity)
-		if animateScript and animateScript.Parent then animateScript.Enabled = wasEnabled ~= false end
+		restoreAnimate()
 	end
 end
 
@@ -100858,7 +100900,7 @@ function Showcase.Show(options)
 	local accent = rarity[2]:Lerp(rgb(255, 207, 132), 0.15)
 	local gui = make("ScreenGui", options.playerGui, {
 		Name = "RewardShowcase", ResetOnSpawn = false, DisplayOrder = 11, IgnoreGuiInset = true,
-		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets, ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		ScreenInsets = Enum.ScreenInsets.None, ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	})
 	options.onGui(gui)
 	local vs = workspace.CurrentCamera.ViewportSize
@@ -100868,11 +100910,14 @@ function Showcase.Show(options)
 	local world = options.worldPrize
 	-- without the 3D scene (Skip): the game blurs (Throw), a deep tint of the rarity colour fades over it, light rays
 	-- turn behind a big ball on a glowing halo
-	local dim, halo, haloRays
+	local halo, haloRays
+	-- the whole screen (edge to edge, past the notches) dims softly: a little in the 3D scene, more after Skip
+	local DIM = world and 0.38 or 0.6
+	local dim = make("Frame", root, { Name = "Dim", Size = UDim2.new(1, 600, 1, 600), Position = UDim2.fromOffset(-300, -300), BackgroundColor3 = WHITE, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 1 })
+	make("UIGradient", dim, { Rotation = 90, Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, rgb(12, 6, 30)),
+		ColorSequenceKeypoint.new(0.45, accent:Lerp(rgb(12, 6, 30), world and 0.8 or 0.55)), ColorSequenceKeypoint.new(1, rgb(8, 4, 20)) }),
+		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.5, world and 0.35 or 0.1), NumberSequenceKeypoint.new(1, 0) }) })
 	if not world then
-		dim = make("Frame", root, { Name = "Dim", Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 1 })
-		make("UIGradient", dim, { Rotation = 90, Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, rgb(12, 6, 30)),
-			ColorSequenceKeypoint.new(0.45, accent:Lerp(rgb(12, 6, 30), 0.55)), ColorSequenceKeypoint.new(1, rgb(8, 4, 20)) }) })
 		haloRays = make("Frame", root, { Name = "Rays", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.345), Size = UDim2.fromOffset(h * 1.3, h * 1.3), BackgroundTransparency = 1, ZIndex = 1 })
 		for i = 1, 12 do
 			local ray = make("Frame", haloRays, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(0, h * 0.07, 1, 0),
@@ -100938,6 +100983,21 @@ function Showcase.Show(options)
 	local incomeScale = make("UIScale", income, { Scale = 1 })
 	local tap = label(root, C, "TAP TO CONTINUE", { Position = UDim2.fromScale(0.5, world and 0.925 or 0.955), Size = UDim2.fromScale(0.6, 0.05), TextTransparency = 1, ZIndex = 6 })
 	stroke(tap, 3)
+	-- explicit sizes from the screen height (fitted to the width): big, crisp, the same on every device
+	local H = math.min(h, w * 0.62)
+	local function px(l, size, sample)
+		local n = math.max(4, utf8.len(sample or l.Text) or 4)
+		local sz = math.floor(math.min(size, w * 0.94 / (n * 0.62)))
+		l.TextScaled, l.TextSize = false, sz
+		l.Size = UDim2.new(1, 0, 0, math.floor(sz * 1.3))
+	end
+	if variantLabel then px(variantLabel, H * 0.08) end
+	px(rarityLabel, H * 0.16); px(flash, H * 0.16)
+	px(oddsCaption, H * 0.05)
+	local oddsSample = "1 IN " .. string.upper(C.Short(math.max(1, C.BallOdds(it))))
+	for _, l in { odds, oddsGlow, oddsBurst } do px(l, H * 0.13, oddsSample) end
+	px(income, H * 0.11, "+$" .. C.Short(incomeValue) .. "/S")
+	px(tap, H * 0.055)
 	local stars = {}
 	for i = 1, 16 do
 		local st = label(root, C, "✦", { Size = UDim2.fromOffset(16 + (i % 4) * 8, 16 + (i % 4) * 8), TextColor3 = i % 2 == 0 and WHITE or accent:Lerp(WHITE, 0.35), TextTransparency = 1, ZIndex = 4 })
@@ -101031,9 +101091,9 @@ function Showcase.Show(options)
 			viewportCamera.CFrame = CFrame.new(0, 0.04 * math.sin(time * 2) * fitted, fitted / math.max(0.05, pop))
 			viewport.ImageTransparency = 1 - ease(time / 0.25)
 		end
-		if dim then
-			local fade = ease(time / 0.5)
-			dim.BackgroundTransparency = 1 - 0.62 * fade
+		local fade = ease(time / 0.5)
+		dim.BackgroundTransparency = 1 - DIM * fade
+		if haloRays then
 			haloRays.Rotation = time * 12
 			for _, ray in haloRays:GetChildren() do ray.BackgroundTransparency = 1 - 0.32 * fade * (0.8 + 0.2 * math.sin(time * 2)) end
 			for k, g in halo do

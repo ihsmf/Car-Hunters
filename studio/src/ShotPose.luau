@@ -142,7 +142,22 @@ function S.Animator(char, slot, origin)
 			moved = d ~= CFrame.identity
 		end
 	end
+	-- the avatar's own animations stop for the shot (our Transforms own every joint), they come back after it.
+	-- For every rig: if the joints cannot be posed, the stock fall animation (arms up) must still not play.
+	local animateScript = char == game:GetService("Players").LocalPlayer.Character and char:FindFirstChild("Animate")
+	local wasEnabled = animateScript and animateScript.Enabled
+	if animateScript then animateScript.Enabled = false end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	local animator = hum and hum:FindFirstChildOfClass("Animator")
+	local function quiet() -- any track (the stock Animate, an emote, the engine) is stopped while we pose
+		if animator then for _, tr in animator:GetPlayingAnimationTracks() do tr:Stop(0) end end
+	end
+	quiet()
+	local function restoreAnimate()
+		if animateScript and animateScript.Parent then animateScript.Enabled = wasEnabled ~= false end
+	end
 	if not joints then
+		if char:FindFirstChild("UpperTorso") then warn("ShotPose: R15 joints not found, the pose cannot be applied") end
 		local torso = char:FindFirstChild("Torso")
 		local r = torso and torso:FindFirstChild("Right Shoulder")
 		local l = torso and torso:FindFirstChild("Left Shoulder")
@@ -162,6 +177,7 @@ function S.Animator(char, slot, origin)
 		local rh = torso and torso:FindFirstChild("Right Hip")
 		local lh = torso and torso:FindFirstChild("Left Hip")
 		return function(back, blend, lift, swing, spin, flip, tuck, ex, bp)
+			quiet()
 			local d = S.Delta(stance, lift, spin, flip, ex)
 			carry(d)
 			hide(ex and ex.hide)
@@ -199,19 +215,13 @@ function S.Animator(char, slot, origin)
 			if lh and lh.Parent then lh.Transform = CFrame.identity end
 			hide(false)
 			carry(CFrame.identity)
+			restoreAnimate()
 		end
 	end
 	local ball = S.Ball(slot)
 	local base = { rf = stance:PointToObjectSpace(right), lf = stance:PointToObjectSpace(left) }
 	local function E(v) return CFrame.Angles(v.X, v.Y, v.Z) end
 	local I = CFrame.identity
-	-- the avatar's own animations stop for the shot (our Transforms own every joint), they come back after it
-	local animateScript = char == game:GetService("Players").LocalPlayer.Character and char:FindFirstChild("Animate")
-	local wasEnabled = animateScript and animateScript.Enabled
-	if animateScript then animateScript.Enabled = false end
-	local hum = char:FindFirstChildOfClass("Humanoid")
-	local animator = hum and hum:FindFirstChildOfClass("Animator")
-	if animator then for _, tr in animator:GetPlayingAnimationTracks() do tr:Stop(0.1) end end
 	-- a limb target kept inside a safe band of the reach (never folded flat, never over-stretched)
 	local function band(p0, upper, lower, tip, target)
 		local S0 = Rig.JointPos(p0, upper)
@@ -227,6 +237,7 @@ function S.Animator(char, slot, origin)
 	local SCAL = { "free", "rfree", "mid", "two", "up" }
 	return function(back, blend, lift, swing, spin, flip, tuck, ex, bp)
 		lift, swing, spin, tuck = lift or 0, swing or 0, spin or 0, tuck or 0
+		quiet()
 		local now = os.clock()
 		local dt = math.clamp(now - last, 1 / 240, .1)
 		last = now
@@ -316,7 +327,7 @@ function S.Animator(char, slot, origin)
 		Rig.Reset(joints)
 		hide(false)
 		carry(CFrame.identity)
-		if animateScript and animateScript.Parent then animateScript.Enabled = wasEnabled ~= false end
+		restoreAnimate()
 	end
 end
 
