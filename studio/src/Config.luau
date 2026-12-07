@@ -546,8 +546,8 @@ C.Daily = { 100, 250, 500, 1000, 2500, 5000, 15000 }
 C.Playtime = { { 5, 300 }, { 15, 1000 }, { 30, 3000 }, { 60, 10000 } } -- minutes, reward
 
 function C.Short(n)
-	if n >= 1e27 then return string.format("%.2e", n) end
-	for _, s in { { 1e24, "Sp" }, { 1e21, "Sx" }, { 1e18, "Qi" }, { 1e15, "Qa" }, { 1e12, "T" }, { 1e9, "B" }, { 1e6, "M" }, { 1e3, "K" } } do
+	if n >= 1e45 then return string.format("%.2e", n) end
+	for _, s in { { 1e42, "Td" }, { 1e39, "Dd" }, { 1e36, "Ud" }, { 1e33, "Dc" }, { 1e30, "No" }, { 1e27, "Oc" }, { 1e24, "Sp" }, { 1e21, "Sx" }, { 1e18, "Qi" }, { 1e15, "Qa" }, { 1e12, "T" }, { 1e9, "B" }, { 1e6, "M" }, { 1e3, "K" } } do
 		if n >= s[1] then return string.format("%.1f%s", n / s[1], s[2]) end
 	end
 	return tostring(math.floor(n))

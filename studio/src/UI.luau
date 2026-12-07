@@ -583,16 +583,6 @@ end
 local function clear(f)
 	for _, c in f:GetChildren() do c:Destroy() end
 end
-local function scroller(parent, pos, size, cell, pad)
-	return new("ScrollingFrame", {
-		Position = pos, Size = size, BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 8, ScrollBarImageColor3 = INK,
-		AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(), Parent = parent,
-	}, {
-		new("UIGridLayout", { CellSize = cell, CellPadding = UDim2.fromOffset(pad, pad), SortOrder = Enum.SortOrder.LayoutOrder }),
-		new("UIPadding", { PaddingTop = UDim.new(0, 10), PaddingLeft = UDim.new(0, 2), PaddingRight = UDim.new(0, 12), PaddingBottom = UDim.new(0, 12) }),
-	})
-end
-
 function open(key, force)
 	if not state then return end
 	local p = panels[key]
@@ -633,8 +623,21 @@ end
 -- --- Inventory ---
 local BALL_CAM = CFrame.lookAt(Vector3.new(0, 0.6, 3.4), Vector3.zero)
 panel("Inventory", "Inventory", { U.Menu[2][4], U.Menu[2][5] })
-local sortMode = "best"
+local sortMode, invTab = "best", "all"
 local TOTAL = #C.Balls * C.DesignCount * #C.Variants
+-- Inventory v2: big ball cards (3 per row), stat chips, tabs All / On table / Backpack, a real modal for selling
+local INV_W, CELL_W, CELL_H, GAP = 900, 288, 318, 12
+local function chip(parent, x, w, label, value, colors, fill)
+	local holder, body = box({ Size = UDim2.fromOffset(w, 46), Position = UDim2.fromOffset(x, -58), Parent = parent }, colors[1], colors[2], 23, 4)
+	text(label, 20, WHITE, { Size = UDim2.fromOffset(w - 24, 22), Position = UDim2.fromOffset(16, 3), Parent = body, TextXAlignment = Enum.TextXAlignment.Left, NoStroke = true, TextTransparency = .1 })
+	local v = text(value, 30, WHITE, { Size = UDim2.new(1, -24, 0, 30), Position = UDim2.fromOffset(14, 14), Parent = body, TextXAlignment = Enum.TextXAlignment.Right, TextScaled = true })
+	new("UITextSizeConstraint", { MaxTextSize = 30, Parent = v })
+	if fill then -- capacity: a thin bar along the bottom edge of the chip
+		local track = new("Frame", { Size = UDim2.new(1, -28, 0, 7), Position = UDim2.new(0, 14, 1, -11), BackgroundColor3 = INK, BackgroundTransparency = .55, BorderSizePixel = 0, Parent = body }, { corner(4) })
+		new("Frame", { Size = UDim2.fromScale(math.clamp(fill, 0, 1), 1), BackgroundColor3 = fill >= .9 and U.Bad or WHITE, BorderSizePixel = 0, Parent = track }, { corner(4) })
+	end
+	return holder
+end
 local function sellDialog()
 	local p = panels.Inventory
 	local counts = {}
@@ -646,32 +649,85 @@ local function sellDialog()
 			counts[r].cash += C.ItemIncome(it) * 30
 		end
 	end
-	local holder, body = box({ Size = UDim2.fromOffset(580, 500), Position = UDim2.fromOffset(450, 260), AnchorPoint = Vector2.new(0.5, 0.5), Parent = p.content, ZIndex = 20 }, CREAM[1], CREAM[2], 30, 5)
-	text("Sell unequipped", 36, INK, { Size = UDim2.new(1, -100, 0, 50), Position = UDim2.fromOffset(24, 12), Parent = body, TextXAlignment = Enum.TextXAlignment.Left })
-	text("Gold, Diamond, Galaxy and Rainbow are kept", 20, MUTED, { Size = UDim2.new(1, -100, 0, 24), Position = UDim2.fromOffset(26, 60), Parent = body, TextXAlignment = Enum.TextXAlignment.Left, NoStroke = true })
-	button({ Size = UDim2.fromOffset(56, 50), Position = UDim2.fromOffset(498, 16), Parent = body, Radius = 18, Icon = "BtnClose" }, U.Red, "X", 26, function() holder:Destroy() end)
-	local list = new("ScrollingFrame", { Size = UDim2.fromOffset(540, 390), Position = UDim2.fromOffset(20, 96), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 8, ScrollBarImageColor3 = INK, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(), Parent = body }, {
-		new("UIListLayout", { Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }),
-		new("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingRight = UDim.new(0, 10) }),
+	-- the modal: the whole inventory dims behind it, a tap outside closes it
+	local shade = new("TextButton", { Text = "", AutoButtonColor = false, Size = UDim2.new(1, 80, 1, 150), Position = UDim2.fromOffset(-40, -140),
+		BackgroundColor3 = rgb(30, 15, 50), BackgroundTransparency = .45, ZIndex = 30, Parent = p.content }, { corner(40) })
+	local holder, body = box({ Size = UDim2.fromOffset(640, 520), Position = UDim2.new(.5, 0, .5, -40), AnchorPoint = Vector2.new(.5, .5), Parent = shade, ZIndex = 31 }, CREAM[1], CREAM[2], 34, 5)
+	local function close() shade:Destroy() end
+	shade.Activated:Connect(close)
+	new("TextButton", { Text = "", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 0, Parent = body }) -- taps on the card stay on it
+	local _, rib = box({ Size = UDim2.new(1, 20, 0, 84), Position = UDim2.fromOffset(-10, -26), Parent = body }, U.Action[1], U.Action[2], 28, 5)
+	shimmer(rib, 28, 4)
+	text("SELL UNEQUIPPED", 44, WHITE, { Size = UDim2.new(1, -120, 1, -10), Position = UDim2.fromOffset(28, 6), Parent = rib, TextXAlignment = Enum.TextXAlignment.Left, TextScaled = true })
+	button({ Size = UDim2.fromOffset(66, 60), Position = UDim2.fromOffset(560, -18), Parent = body, Radius = 22, Icon = "BtnClose" }, U.Red, "X", 30, close)
+	text("Gold, Diamond, Galaxy and Rainbow are kept", 22, MUTED, { Size = UDim2.new(1, -60, 0, 28), Position = UDim2.fromOffset(30, 66), Parent = body, TextXAlignment = Enum.TextXAlignment.Left, NoStroke = true })
+	local list = new("ScrollingFrame", { Size = UDim2.fromOffset(600, 400), Position = UDim2.fromOffset(20, 104), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 6, ScrollBarImageColor3 = INK, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(), Parent = body }, {
+		new("UIListLayout", { Padding = UDim.new(0, 12), SortOrder = Enum.SortOrder.LayoutOrder }),
+		new("UIPadding", { PaddingTop = UDim.new(0, 6), PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 12), PaddingBottom = UDim.new(0, 10) }),
 	})
 	local any = false
-	for r = 1, #C.Rarities do
+	for r = #C.Rarities, 1, -1 do
 		local c = counts[r]
 		if c then
 			any = true
 			local rar = C.Rarities[r]
-			local row = card({ Size = UDim2.new(1, 0, 0, 60), LayoutOrder = r, Parent = list }, 16)
-			new("Frame", { Size = UDim2.fromOffset(10, 40), Position = UDim2.fromOffset(12, 10), BackgroundColor3 = rar[2], Parent = row }, { corner(5) })
-			text(rar[1] .. "  x" .. c.n, 26, INK, { Size = UDim2.fromOffset(260, 60), Position = UDim2.fromOffset(34, 0), Parent = row, TextXAlignment = Enum.TextXAlignment.Left, NoStroke = true })
-			button({ Size = UDim2.fromOffset(200, 46), Position = UDim2.fromOffset(310, 7), Parent = row, Radius = 16 }, U.Action, "Sell $" .. C.Short(c.cash), 22, function()
+			local row = card({ Size = UDim2.new(1, 0, 0, 78), LayoutOrder = -r, Parent = list }, 22, rar[2]:Lerp(WHITE, .82))
+			new("Frame", { Size = UDim2.fromOffset(46, 46), Position = UDim2.fromOffset(16, 16), BackgroundColor3 = rar[2], Parent = row }, { corner(23), stroke(3) })
+			text(string.upper(rar[1]), 30, rar[2], { Size = UDim2.fromOffset(230, 40), Position = UDim2.fromOffset(76, 8), Parent = row, TextXAlignment = Enum.TextXAlignment.Left, TextScaled = true })
+			text(c.n .. (c.n == 1 and " ball" or " balls"), 22, MUTED, { Size = UDim2.fromOffset(230, 26), Position = UDim2.fromOffset(78, 46), Parent = row, TextXAlignment = Enum.TextXAlignment.Left, NoStroke = true })
+			button({ Size = UDim2.fromOffset(240, 58), Position = UDim2.fromOffset(330, 10), Parent = row, Radius = 20 }, U.Action, "Sell $" .. C.Short(c.cash), 26, function()
 				if call("SellRarity", r) then
-					holder:Destroy()
+					close()
 					renderers.Inventory()
 				end
 			end)
 		end
 	end
-	if not any then text("Nothing to sell: every ball is on your table.", 24, MUTED, { Size = UDim2.new(1, 0, 0, 80), Parent = list, TextWrapped = true, NoStroke = true }) end
+	if not any then text("Nothing to sell: every ball is on your table.", 28, MUTED, { Size = UDim2.new(1, 0, 0, 120), Parent = list, TextWrapped = true, NoStroke = true }) end
+	local sc = new("UIScale", { Scale = .7, Parent = holder })
+	tween(sc, .28, { Scale = 1 }, Enum.EasingStyle.Back)
+end
+local function ballCard(list, it, i, order)
+	local ch = C.Balls[it.id]
+	local rar = C.Rarities[ch.rarity]
+	local V = C.Variants[it.v or 1]
+	local inc = C.ItemIncome(it)
+	local c = card({ Size = UDim2.fromOffset(CELL_W, CELL_H), LayoutOrder = order, Parent = list }, 26, rar[2]:Lerp(WHITE, .86))
+	-- rarity ribbon
+	local rib = new("Frame", { Size = UDim2.new(1, 0, 0, 42), BackgroundColor3 = WHITE, Parent = c }, { corner(24), grad(rar[2]:Lerp(WHITE, .35), rar[2]) })
+	new("Frame", { Size = UDim2.new(1, 0, 0, 20), Position = UDim2.fromOffset(0, 22), BackgroundColor3 = WHITE, BorderSizePixel = 0, Parent = rib }, { grad(rar[2]:Lerp(WHITE, .17), rar[2]) })
+	text(string.upper(rar[1]), 28, WHITE, { Size = UDim2.new(1, -20, 1, -6), Position = UDim2.fromOffset(10, 3), Parent = rib, TextScaled = true })
+	-- the ball, big, on a soft glow of its rarity colour
+	for k, r in { { 156, .75 }, { 118, .55 } } do -- two soft discs = a glow
+		new("Frame", { Size = UDim2.fromOffset(r[1], r[1]), Position = UDim2.new(.5, 0, 0, 118), AnchorPoint = Vector2.new(.5, .5), BackgroundColor3 = rar[2]:Lerp(WHITE, k * .2),
+			BackgroundTransparency = r[2], BorderSizePixel = 0, Parent = c }, { new("UICorner", { CornerRadius = UDim.new(1, 0) }) })
+	end
+	viewport(c, { Size = UDim2.fromOffset(140, 140), Position = UDim2.new(.5, -70, 0, 48) }, "PrizeBall", C.BallOverrides(it), "ball" .. it.id .. "_" .. (it.v or 1), BALL_CAM, nil, it)
+	if V.mult > 1 then -- edition badge across the bottom of the ball
+		local vb = new("Frame", { Size = UDim2.fromOffset(196, 32), Position = UDim2.new(.5, 0, 0, 186), AnchorPoint = Vector2.new(.5, .5), BackgroundColor3 = V.color or ORANGE[2], ZIndex = 2, Parent = c }, { corner(16), stroke(3) })
+		local t = text(string.upper(V.name) .. "  x" .. V.mult, 22, WHITE, { Size = UDim2.new(1, -16, 1, -4), Position = UDim2.fromOffset(8, 2), Parent = vb, TextScaled = true, ZIndex = 2 })
+		new("UITextSizeConstraint", { MaxTextSize = 22, Parent = t })
+	end
+	if it.eq then -- on the table: a green check in the corner
+		local b = new("Frame", { Size = UDim2.fromOffset(44, 44), Position = UDim2.fromOffset(CELL_W - 54, 50), BackgroundColor3 = GREEN[2], ZIndex = 2, Parent = c }, { corner(22), stroke(3) })
+		local g = icon(b, "Check", 28, UDim2.fromScale(.5, .5), WHITE)
+		g.AnchorPoint, g.ZIndex = Vector2.new(.5, .5), 3
+	end
+	-- the odds, top-left, on a dark tag
+	local oddsTag = new("Frame", { Size = UDim2.fromOffset(112, 30), Position = UDim2.fromOffset(10, 52), BackgroundColor3 = INK, BackgroundTransparency = .25, ZIndex = 2, Parent = c }, { corner(15) })
+	local ot = text("1 in " .. C.Short(C.BallOdds(it)), 18, WHITE, { Size = UDim2.new(1, -12, 1, -6), Position = UDim2.fromOffset(6, 3), Parent = oddsTag, TextScaled = true, NoStroke = true, ZIndex = 2 })
+	new("UITextSizeConstraint", { MaxTextSize = 18, Parent = ot })
+	local nm = text(C.DesignName(it), 26, INK, { Size = UDim2.new(1, -24, 0, 30), Position = UDim2.fromOffset(12, 204), Parent = c, TextScaled = true, NoStroke = true })
+	new("UITextSizeConstraint", { MaxTextSize = 26, Parent = nm })
+	local money = text("$" .. C.Short(inc) .. "/s", 36, MONEY, { Size = UDim2.new(1, -24, 0, 38), Position = UDim2.fromOffset(12, 230), Parent = c, TextScaled = true })
+	money.UIStroke.Color, money.UIStroke.Thickness = WHITE, 3
+	new("UITextSizeConstraint", { MaxTextSize = 36, Parent = money })
+	button({ Size = UDim2.fromOffset(126, 54), Position = UDim2.fromOffset(10, 258), Parent = c, Radius = 20 }, it.eq and U.Red or GREEN, it.eq and "Remove" or "Place", 24, function()
+		if call("Equip", i) then renderers.Inventory() end
+	end)
+	button({ Size = UDim2.fromOffset(134, 54), Position = UDim2.fromOffset(144, 258), Parent = c, Radius = 20 }, U.Action, "$" .. C.Short(inc * 30), 24, function()
+		if call("Sell", i) then renderers.Inventory() end
+	end)
 end
 renderers.Inventory = function()
 	local p = panels.Inventory
@@ -682,64 +738,61 @@ renderers.Inventory = function()
 		if it.eq then on += 1 end
 	end
 	for _ in d.found or {} do found += 1 end
-	p.sub.Text = string.format("%d / %d balls   %d / %d on the table   %d / %d found", #d.inv, C.MaxInventory, on, C.Spots(d), state.god and TOTAL or found, TOTAL)
-	local _, setCap = bar(p.content, UDim2.fromOffset(0, 4), UDim2.fromOffset(470, 14))
-	setCap(#d.inv / C.MaxInventory, #d.inv >= C.MaxInventory * 0.9 and U.Bad or GREEN[2])
-	button({ Size = UDim2.fromOffset(160, 46), Position = UDim2.fromOffset(478, -12), Parent = p.content }, GREEN, "Equip best", 22, function()
+	p.sub.Text = ""
+	chip(p.content, 0, 290, "BALLS", #d.inv .. " / " .. C.MaxInventory, U.Cues, #d.inv / C.MaxInventory)
+	chip(p.content, 304, 290, "ON THE TABLE", on .. " / " .. C.Spots(d), GREEN)
+	chip(p.content, 608, 292, "FOUND", (state.god and TOTAL or found) .. " / " .. TOTAL, PURPLE)
+	-- tabs on the left, actions on the right
+	local tabs = { { "all", "All", #d.inv }, { "on", "Table", on }, { "bag", "Bag", #d.inv - on } }
+	for k, tb in tabs do
+		local active = invTab == tb[1]
+		local holder = button({ Size = UDim2.fromOffset(132, 56), Position = UDim2.fromOffset((k - 1) * 140, 8), Parent = p.content, Radius = 22 },
+			active and PURPLE or GREY, tb[2] .. " " .. tb[3], 24, function()
+				invTab = tb[1]
+				renderers.Inventory()
+			end)
+		if active then holder.Position += UDim2.fromOffset(0, -3) end
+	end
+	button({ Size = UDim2.fromOffset(190, 56), Position = UDim2.fromOffset(432, 8), Parent = p.content, Radius = 22 }, GREEN, "Equip best", 24, function()
 		if call("EquipBest") then renderers.Inventory() end
 	end)
-	button({ Size = UDim2.fromOffset(110, 46), Position = UDim2.fromOffset(664, -12), Parent = p.content }, U.Action, "Sell", 22, sellDialog)
-	button({ Size = UDim2.fromOffset(106, 46), Position = UDim2.fromOffset(790, -12), Parent = p.content }, U.Cues, sortMode == "best" and "By income" or "Newest", 22, function()
+	button({ Size = UDim2.fromOffset(118, 56), Position = UDim2.fromOffset(632, 8), Parent = p.content, Radius = 22 }, U.Action, "Sell", 24, sellDialog)
+	button({ Size = UDim2.fromOffset(140, 56), Position = UDim2.fromOffset(760, 8), Parent = p.content, Radius = 22 }, U.Cues, sortMode == "best" and "By income" or "Newest", 22, function()
 		sortMode = sortMode == "best" and "new" or "best"
 		renderers.Inventory()
 	end)
-	local shift=state.god and 64 or 0
- if state.god then
-  local function selectPage(x,w,label,key)
-   button({Size=UDim2.fromOffset(w,48),Position=UDim2.fromOffset(x,46),Parent=p.content},U.Cues,label,23,function()call("GodCatalog",key)end)
-  end
-  selectPage(0,110,"‹ Back","prev")
-  selectPage(122,420,"Table "..state.godSection.." / "..#C.Tables.."   Next ›","next")
-  selectPage(556,336,C.Variants[state.godVariant].name.."   ›","edition")
- end
- local list = scroller(p.content, UDim2.fromOffset(0, 46+shift), UDim2.fromOffset(900, 484-shift), UDim2.fromOffset(285, 250), 16)
-	if #d.inv == 0 then
-		text("No balls yet. Step into the arc and press Shoot.", 30, MUTED, { Size = UDim2.fromOffset(880, 160), Parent = list, TextWrapped = true, NoStroke = true })
-		list.UIGridLayout.CellSize = UDim2.fromOffset(880, 160)
+	local shift = state.god and 60 or 0
+	if state.god then
+		local function selectPage(x, w, label, key)
+			button({ Size = UDim2.fromOffset(w, 48), Position = UDim2.fromOffset(x, 76), Parent = p.content }, U.Cues, label, 23, function() call("GodCatalog", key) end)
+		end
+		selectPage(0, 110, "‹ Back", "prev")
+		selectPage(122, 420, "Table " .. state.godSection .. " / " .. #C.Tables .. "   Next ›", "next")
+		selectPage(556, 336, C.Variants[state.godVariant].name .. "   ›", "edition")
+	end
+	local list = new("ScrollingFrame", {
+		Position = UDim2.fromOffset(-6, 74 + shift), Size = UDim2.fromOffset(INV_W + 12, 470 - shift), BackgroundTransparency = 1, BorderSizePixel = 0,
+		ScrollBarThickness = 6, ScrollBarImageColor3 = INK, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(), Parent = p.content,
+	}, {
+		new("UIGridLayout", { CellSize = UDim2.fromOffset(CELL_W, CELL_H), CellPadding = UDim2.fromOffset(GAP, GAP + 4), SortOrder = Enum.SortOrder.LayoutOrder, HorizontalAlignment = Enum.HorizontalAlignment.Center }),
+		new("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 16) }),
+	})
+	local rank = {}
+	for i, it in d.inv do
+		if invTab == "all" or (invTab == "on") == (it.eq == true) then table.insert(rank, i) end
+	end
+	if #rank == 0 then
+		local msg = #d.inv == 0 and "No balls yet. Step into the arc and press Shoot."
+			or invTab == "on" and "Your table is empty. Tap Place on a ball or Equip best." or "Every ball is on your table."
+		text(msg, 34, MUTED, { Size = UDim2.fromOffset(INV_W - 40, 200), Parent = list, TextWrapped = true, NoStroke = true })
+		list.UIGridLayout.CellSize = UDim2.fromOffset(INV_W - 40, 200)
 		return
 	end
-	local rank = {}
-	for i in d.inv do table.insert(rank, i) end
 	table.sort(rank, function(x, y)
 		if sortMode == "new" then return x > y end
 		return C.ItemIncome(d.inv[x]) > C.ItemIncome(d.inv[y])
 	end)
-	for order, i in rank do
-		local it = d.inv[i]
-		local ch = C.Balls[it.id]
-		local rar = C.Rarities[ch.rarity]
-		local V = C.Variants[it.v or 1]
-		local inc = C.ItemIncome(it)
-		local c = card({ Size = UDim2.fromOffset(285, 250), LayoutOrder = order, Parent = list }, 22)
-		local ribbon = new("Frame", { Size = UDim2.new(1, 0, 0, 40), BackgroundColor3 = rar[2], Parent = c }, { corner(20) })
-		new("Frame", { Size = UDim2.new(1, 0, 0, 20), Position = UDim2.fromOffset(0, 20), BackgroundColor3 = rar[2], BorderSizePixel = 0, Parent = ribbon })
-		text(string.upper(rar[1]), 24, nil, { Size = UDim2.fromScale(1, 1), Parent = ribbon })
-		viewport(c, { Size = UDim2.fromOffset(96, 96), Position = UDim2.fromOffset(10, 46) }, "PrizeBall", C.BallOverrides(it), "ball" .. it.id .. "_" .. (it.v or 1), BALL_CAM,nil,it)
-		if V.mult > 1 then -- variant badge
-			local vb = new("Frame", { Size = UDim2.fromOffset(150, 30), Position = UDim2.fromOffset(118, 50), BackgroundColor3 = V.color or ORANGE[2], Parent = c }, { corner(15), stroke(2) })
-			text(string.upper(V.name) .. " x" .. V.mult, 20, nil, { Size = UDim2.fromScale(1, 1), Parent = vb })
-		end
-		text(C.DesignName(it), 28, INK, { Size = UDim2.fromOffset(160, 30), Position = UDim2.fromOffset(114, 84), Parent = c, TextScaled = true, NoStroke = true, TextXAlignment = Enum.TextXAlignment.Left })
-		text("$" .. C.Short(inc) .. "/s", 30, MONEY, { Size = UDim2.fromOffset(160, 32), Position = UDim2.fromOffset(114, 112), Parent = c, NoStroke = true, TextScaled = true, TextXAlignment = Enum.TextXAlignment.Left })
-		local chip = new("Frame", { Size = UDim2.fromOffset(150, 26), Position = UDim2.fromOffset(114, 148), BackgroundColor3 = rgb(225, 250, 225), Parent = c }, { corner(13), stroke(2, GREEN[2]) })
-		text((it.eq and "ON TABLE  ·  " or "") .. "1 IN " .. C.FullNumber(C.BallOdds(it)), 18, MONEY, { Size = UDim2.new(1, -12, 1, -4), Position = UDim2.fromOffset(6, 2), Parent = chip, TextScaled = true, NoStroke = true }) -- the ball's own odds
-		button({ Size = UDim2.fromOffset(104, 52), Position = UDim2.fromOffset(9, 184), Parent = c, Radius = 18 }, it.eq and U.Red or GREEN, it.eq and "Remove" or "Place", 22, function()
-			if call("Equip", i) then renderers.Inventory() end
-		end)
-		button({ Size = UDim2.fromOffset(152, 52), Position = UDim2.fromOffset(122, 184), Parent = c, Radius = 18 }, U.Action, "Sell $" .. C.Short(inc * 30), 20, function()
-			if call("Sell", i) then renderers.Inventory() end
-		end)
-	end
+	for order, i in rank do ballCard(list, d.inv[i], i, order) end
 end
 
 -- --- Free spots on the own table: a round disc on the felt breathes softly (others' discs stay invisible) ---
