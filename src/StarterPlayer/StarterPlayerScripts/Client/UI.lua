@@ -2359,9 +2359,12 @@ function UI.ShowReveal(res, onClosed)
 		local realCamera = Workspace.CurrentCamera
 		if bay and bay.Parent and realCamera then
 			local pivot = bay:GetPivot()
+			-- the clone was framed at full size; the garage car is parked smaller (ShowcaseScale): shrink the offsets
+			local k = bay:GetAttribute("ShowcaseScale") or 1
 			local function sync()
 				realCamera.FieldOfView = cam.FieldOfView
-				realCamera.CFrame = pivot * cam.CFrame
+				local c = cam.CFrame
+				realCamera.CFrame = pivot * (c - c.Position + c.Position * k)
 			end
 			sync()
 			session.sync = RunService.PreRender:Connect(sync)
@@ -2369,8 +2372,8 @@ function UI.ShowReveal(res, onClosed)
 			move(rv.stage, TIME.stageFade, { BackgroundTransparency = 1 })
 			-- real white smoke at the garage car's own lamps (car-local = the clone's world: its pivot is the origin)
 			local holder = bay.PrimaryPart or bay:FindFirstChildWhichIsA("BasePart", true)
-			RevealFx.WorldSmoke(holder, pivot, { lamps[1].focus, lamps[2].focus }, Vector3.new(fs, 0, 0),
-				math.clamp(size.X / 14, 0.6, 1.6), session.fx)
+			RevealFx.WorldSmoke(holder, pivot, { lamps[1].focus * k, lamps[2].focus * k }, Vector3.new(fs, 0, 0),
+				math.clamp(size.X / 14, 0.6, 1.6) * k, session.fx)
 		else
 			-- the showroom car lives in a ViewportFrame (no particles there): the lamp smoke puffs carry over
 			new("Part", { Anchored = true, Size = Vector3.new(size.X * 1.1, 0.38, size.Z * 1.5),
