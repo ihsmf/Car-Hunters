@@ -1,0 +1,4 @@
+*.rbxl
+*.lock
+tools/scene.json
+__pycache__/
