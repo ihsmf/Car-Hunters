@@ -238,6 +238,14 @@ function Cine.Release(t)
 	Cine.Zoom(70, t or 0.4)
 end
 
+-- hands the camera back at once, without the FOV tween (a cinematic taking over in the same frame keeps its own FOV)
+function Cine.ReleaseInstant()
+	local cam = Workspace.CurrentCamera
+	scripted = false
+	cam.CameraType = Enum.CameraType.Custom
+	cam.FieldOfView = 70
+end
+
 function Cine.IsScripted()
 	return scripted
 end

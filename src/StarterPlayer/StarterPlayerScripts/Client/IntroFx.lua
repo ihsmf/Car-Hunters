@@ -186,7 +186,8 @@ local function sceneHub()
 	caption(1, "WELCOME TO THE HUB", "Your home square: shops, gears and jobs - no traffic here", 3, 3 + #tour * HOLD)
 	if not during(3, function(t)
 		local a = 0.9 + t * 0.12
-		camTo(CFrame.lookAt(centre + Vector3.new(math.cos(a) * 95, 48, math.sin(a) * 95), centre + Vector3.new(0, 4, 0)), t < 0.05)
+		-- v30: the orbit stays inside the garage ring (platforms from ~75 studs out), over the ring road
+		camTo(CFrame.lookAt(centre + Vector3.new(math.cos(a) * 62, 40, math.sin(a) * 62), centre + Vector3.new(0, 4, 0)), t < 0.05)
 	end) then
 		return false
 	end
@@ -271,14 +272,23 @@ local function sceneThrow(st, actor)
 	Cine.Flash(Color3.new(1, 1, 1), 0.4, 0.4)
 	Cine.Shake(0.8, 0.3)
 	say("Rarer parts = rarer car. Expensive cars need more parts!", 4)
-	-- a car drives in from the street to bay 1, the camera follows behind it
+	-- a car drives in past the platform to bay 1, the camera follows behind it. v30: the garage is a half-size
+	-- showcase, so the car is shown at that scale (and the chase camera comes in closer)
 	local car = showCar("Rare")
 	if car then
 		local root = car.PrimaryPart
-		local y = BaseLayout.FloorY + 0.6
-		local pl, sl = BaseLayout.PortalLocal, BaseLayout.SlotLocal(1)
+		local k = BaseLayout.CarScale or 1
+		if k ~= 1 then
+			pcall(function()
+				car:ScaleTo(car:GetScale() * k)
+			end)
+		end
+		local y = BaseLayout.FloorY
+		local t, sl = BaseLayout.TrapLocal, BaseLayout.SlotLocal(1)
+		local side = sl.Z < 0 and -1 or 1 -- pass the platform on the bay's side
+		local lane = side * (BaseLayout.TrapHalf + 5)
 		local pts = {}
-		for _, p in ipairs({ { pl.X + 30, pl.Z }, { BaseLayout.LaneX, pl.Z }, { BaseLayout.LaneX, sl.Z }, { sl.X + 4, sl.Z } }) do
+		for _, p in ipairs({ { t.X + 20, lane }, { BaseLayout.PlotX / 2, lane }, { BaseLayout.LaneX, lane }, { BaseLayout.LaneX, sl.Z }, { sl.X + 2, sl.Z } }) do
 			table.insert(pts, bcf:PointToWorldSpace(Vector3.new(p[1], y, p[2])))
 		end
 		root.CFrame = faceCF(pts[1], pts[2] - pts[1])
@@ -286,14 +296,14 @@ local function sceneThrow(st, actor)
 		for i = 2, #pts do
 			local a, b = pts[i - 1], pts[i]
 			local dir = (b - a).Unit
-			local seg = (b - a).Magnitude / 26
+			local seg = (b - a).Magnitude / (26 * k)
 			local s0 = os.clock()
 			while not skipped do
-				local k = math.min(1, (os.clock() - s0) / seg)
-				local pos = a:Lerp(b, k)
+				local k2 = math.min(1, (os.clock() - s0) / seg)
+				local pos = a:Lerp(b, k2)
 				root.CFrame = faceCF(pos, dir)
-				camTo(CFrame.lookAt(pos - dir * 12 + Vector3.new(0, 4.5, 0), pos + dir * 6 + Vector3.new(0, 1.5, 0)))
-				if k >= 1 then
+				camTo(CFrame.lookAt(pos - dir * 12 * k + Vector3.new(0, 4.5 * k, 0), pos + dir * 6 * k + Vector3.new(0, 1.5 * k, 0)))
+				if k2 >= 1 then
 					break
 				end
 				RunService.RenderStepped:Wait()

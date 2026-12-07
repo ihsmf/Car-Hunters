@@ -7,20 +7,30 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local MapConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MapConfig"))
+local BaseLayout = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("BaseLayout"))
 
 local SpeedLanes = {}
 SpeedLanes.Boosting = false
 
 local MULT = 2 -- sprint multiplier in the safe zone
 local RAMP = 0.25 -- seconds from 1x to 2x (and back)
-local PLOT_MARGIN = 2 -- studs around every garage plot where the boost already stops
+local PLOT_MARGIN = 2 -- studs around every garage plot (and its platform) where the boost already stops
 local FOV_BASE, FOV_SPRINT = 70, 76
 
--- is (x, z) on (or right next to) one of the garage plots?
+-- v30: the garages stand round the hub at any angle, so each test runs in the garage's own frame
+local baseFrames = {}
+for i = 1, #MapConfig.BaseCenters do
+	baseFrames[i] = BaseLayout.GetBaseCFrame(i)
+end
+
+-- is (x, z) on (or right next to) one of the garage plots or their throw platforms?
 local function onBasePlot(x, z)
-	local hx, hz = MapConfig.BasePlot.x / 2 + PLOT_MARGIN, MapConfig.BasePlot.z / 2 + PLOT_MARGIN
-	for _, b in ipairs(MapConfig.BaseCenters) do
-		if math.abs(x - b.x) <= hx and math.abs(z - b.z) <= hz then
+	local hx, hz = BaseLayout.PlotX / 2 + PLOT_MARGIN, BaseLayout.PlotZ / 2 + PLOT_MARGIN
+	local t, th = BaseLayout.TrapLocal, BaseLayout.TrapHalf + PLOT_MARGIN
+	local pos = Vector3.new(x, 0, z)
+	for _, bcf in ipairs(baseFrames) do
+		local p = bcf:PointToObjectSpace(pos)
+		if (math.abs(p.X) <= hx and math.abs(p.Z) <= hz) or (math.abs(p.X - t.X) <= th and math.abs(p.Z - t.Z) <= th) then
 			return true
 		end
 	end

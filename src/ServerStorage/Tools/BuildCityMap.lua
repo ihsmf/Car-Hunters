@@ -248,6 +248,8 @@ end
 
 -- Garage v2: clean showroom. Ground floor is static; floors 2-4 are added by BaseService (GarageFloors).
 -- Rule against texture flicker: no two visible faces share a plane; overlays sit >= 0.02 above what they cover.
+-- v30: the garage is built at full size in its design frame (BaseLayout.Design) and then shrunk to BaseLayout.Scale
+-- around its origin; the throw platform, the terminal and the spawn are added afterwards at full size in front of it.
 local function buildBase(ctx, i)
 	local f = ctx.f
 	local bcf = BaseLayout.GetBaseCFrame(i)
@@ -258,16 +260,17 @@ local function buildBase(ctx, i)
 		return Part(model, name, size, bcf * CFrame.new(off), color, mat, o)
 	end
 	local G = GarageStyle
+	local D = BaseLayout.Design
 	local PX, PZ = MapConfig.BasePlot.x / 2, MapConfig.BasePlot.z / 2
-	local EDGE = BaseLayout.DeckEdgeX
+	local EDGE = D.DeckEdgeX
 	local deckW = EDGE + PX -- deck depth along X
 	local deckCX = (EDGE - PX) / 2
-	local H = BaseLayout.FloorHeight
+	local H = D.FloorHeight
 
 	-- floor: polished slab + darker showroom inlay under the deck
 	mk("Floor", Vector3.new(PX * 2, 1, PZ * 2), Vector3.new(0, 0, 0), G.floor, M.SmoothPlastic, { refl = 0.04 })
 	mk("Inlay", Vector3.new(deckW, 0.1, PZ * 2), Vector3.new(deckCX, 0.55, 0), G.inlay, M.SmoothPlastic)
-	mk("DriveLine", Vector3.new(0.4, 0.1, PZ * 2 - 6), Vector3.new(BaseLayout.LaneX, 0.55, 0), G.line, M.SmoothPlastic, { collide = false, cast = false })
+	mk("DriveLine", Vector3.new(0.4, 0.1, PZ * 2 - 6), Vector3.new(D.LaneX, 0.55, 0), G.line, M.SmoothPlastic, { collide = false, cast = false })
 
 	local slots = Instance.new("Folder")
 	slots.Name = "Slots"
@@ -302,16 +305,44 @@ local function buildBase(ctx, i)
 	end
 
 	-- lift shaft (ground stage) to the upper floors
-	local el = BaseLayout.ElevatorLocal
+	local el = D.ElevatorLocal
 	mk("ElevatorPad", Vector3.new(8, 0.4, 8), Vector3.new(el.X, 0.7, el.Z), G.frame, M.Metal)
 	GarageKit.Lift(mk, 0.5, H, G.frame, G.accent, model, bcf, math.pi) -- ground floor: doorway towards the forecourt
 	GarageKit.Dress(model, bcf, 0.5, G, 0.6)
 
+	-- (v11: no drive-in arch / "new cars" sign at the garage entrance; new cars still drive in through the opening)
+
+	-- privacy: invisible walls around the plot; each client makes them solid only for OTHER players' garages
+	for _, w in ipairs({
+		{ Vector3.new(1, 30, PZ * 2), Vector3.new(PX + 0.5, 15, 0) }, { Vector3.new(1, 30, PZ * 2), Vector3.new(-PX - 0.5, 15, 0) },
+		{ Vector3.new(PX * 2, 30, 1), Vector3.new(0, 15, PZ + 0.5) }, { Vector3.new(PX * 2, 30, 1), Vector3.new(0, 15, -PZ - 0.5) },
+	}) do
+		local pw = mk("PrivacyWall", w[1], w[2], C(255, 255, 255), M.SmoothPlastic, { t = 1, collide = false, cast = false })
+		pw.CanQuery = false
+		pw:SetAttribute("BaseIndex", i)
+	end
+
+	local cars = Instance.new("Folder")
+	cars.Name = "Cars"
+	cars.Parent = model
+	local floors = Instance.new("Folder")
+	floors.Name = "Floors"
+	floors.Parent = model
+	-- forecourt lamps standing on the floor (top 0.5), the arm reaching back over the forecourt (local -X)
+	local _, baseYaw = bcf:ToOrientation()
+	Prefabs.Lamp(model, bcf:PointToWorldSpace(Vector3.new(PX - 1.5, 0.7, PZ - 3)), 1, C(255, 230, 180), baseYaw + math.pi)
+	Prefabs.Lamp(model, bcf:PointToWorldSpace(Vector3.new(PX - 1.5, 0.7, -PZ + 3)), 1, C(255, 230, 180), baseYaw + math.pi)
+
+	-- v30: the whole garage shrinks to the showcase scale around its origin (floors 2-4 do the same in GarageKit)
+	BaseLayout.Shrink(model, bcf)
+
 	-- the trap: a clean steel car lift with a magnetic crane
+	-- full size (players stand on it, the catch drops a full-size car on it), on the paving in front of the garage;
+	-- the plinth stands on the plaza paving (top 0.2) and keeps its old heights (deck top 1.6)
 	local t = BaseLayout.TrapLocal
 	-- v13 look: a stepped stage (dark plinth + steel deck), hazard bands on the deck's SIDE faces (never laid on a top
 	-- face, so nothing can shimmer), a lamp on every post
-	mk("TrapBase", Vector3.new(21, 0.5, 21), Vector3.new(t.X, 0.75, t.Z), C(40, 42, 48), M.Metal)
+	mk("TrapBase", Vector3.new(21, 0.9, 21), Vector3.new(t.X, 0.55, t.Z), C(40, 42, 48), M.Metal) -- top 1.0, foot in the paving
 	mk("TrapPad", Vector3.new(18, 0.8, 18), Vector3.new(t.X, 1.2, t.Z), C(96, 100, 108), M.DiamondPlate)
 	for _, s in ipairs({ -1, 1 }) do
 		mk("TrapEdge", Vector3.new(18.2, 0.5, 0.3), Vector3.new(t.X, 1.3, t.Z + s * 9.05), G.accent, M.SmoothPlastic, { collide = false, cast = false })
@@ -334,28 +365,17 @@ local function buildBase(ctx, i)
 	local trapSign = mk("TrapSign", Vector3.new(0.4, 2.4, 12), Vector3.new(t.X + 10.2, 13.2, t.Z), G.frame, M.SmoothPlastic)
 	Label(trapSign, Enum.NormalId.Right, "THROW PARTS HERE", G.accent)
 
-	-- (v11: no drive-in arch / "new cars" sign at the garage entrance; new cars still drive in through the opening)
-
-	-- privacy: invisible walls around the plot; each client makes them solid only for OTHER players' garages
-	for _, w in ipairs({
-		{ Vector3.new(1, 30, PZ * 2), Vector3.new(PX + 0.5, 15, 0) }, { Vector3.new(1, 30, PZ * 2), Vector3.new(-PX - 0.5, 15, 0) },
-		{ Vector3.new(PX * 2, 30, 1), Vector3.new(0, 15, PZ + 0.5) }, { Vector3.new(PX * 2, 30, 1), Vector3.new(0, 15, -PZ - 0.5) },
-	}) do
-		local pw = mk("PrivacyWall", w[1], w[2], C(255, 255, 255), M.SmoothPlastic, { t = 1, collide = false, cast = false })
-		pw.CanQuery = false
-		pw:SetAttribute("BaseIndex", i)
-	end
-
-	-- garage terminal (menu)
+	-- garage terminal (menu), full size beside the platform
 	local tm = BaseLayout.TerminalLocal
-	mk("Terminal", Vector3.new(2.4, 4, 4), Vector3.new(tm.X, 2.5, tm.Z), G.frame, M.SmoothPlastic)
+	mk("Terminal", Vector3.new(2.4, 4.4, 4), Vector3.new(tm.X, 2.3, tm.Z), G.frame, M.SmoothPlastic) -- foot in the paving
 	local scr = mk("TerminalScreen", Vector3.new(0.3, 2.4, 3.6), Vector3.new(tm.X + 1.36, 3.4, tm.Z), C(16, 18, 22), M.SmoothPlastic)
 	Label(scr, Enum.NormalId.Right, "GARAGE", G.accent)
 
 	local sp = Instance.new("SpawnLocation")
 	sp.Name = "Spawn"
 	sp.Size = Vector3.new(8, 0.4, 8)
-	sp.CFrame = bcf * CFrame.new(BaseLayout.SpawnLocal.X, 0.6, BaseLayout.SpawnLocal.Z)
+	-- between the platform and the hub, the player looking at the platform and the garage (local -X)
+	sp.CFrame = bcf * CFrame.new(BaseLayout.SpawnLocal.X, 0.6, BaseLayout.SpawnLocal.Z) * CFrame.Angles(0, math.pi / 2, 0)
 	sp.Anchored = true
 	sp.Neutral = true
 	sp.Duration = 0
@@ -364,25 +384,7 @@ local function buildBase(ctx, i)
 	sp.Parent = model
 	Prefabs.Count = Prefabs.Count + 1
 
-	local cars = Instance.new("Folder")
-	cars.Name = "Cars"
-	cars.Parent = model
-	local floors = Instance.new("Folder")
-	floors.Name = "Floors"
-	floors.Parent = model
-	-- forecourt lamps standing on the floor (top 0.5)
-	Prefabs.Lamp(model, bcf:PointToWorldSpace(Vector3.new(PX - 1.5, 0.7, PZ - 3)), 1, C(255, 230, 180), math.pi)
-	Prefabs.Lamp(model, bcf:PointToWorldSpace(Vector3.new(PX - 1.5, 0.7, -PZ + 3)), 1, C(255, 230, 180), math.pi)
 	model.Parent = f.Bases
-end
-
-local function nearBaseRow(z, pad)
-	for _, rz in ipairs(MapConfig.BaseRowsZ) do
-		if math.abs(z - rz) < pad then
-			return true
-		end
-	end
-	return false
 end
 
 -- a hub stand's frame: on the hub paving, local -Z (the front) towards the hub centre
@@ -836,37 +838,61 @@ end
 local function buildPlaza(ctx)
 	local f = ctx.f
 	local P = MapConfig.Plaza
-	local PW = MapConfig.PromenadeHalfWidth
 	local zS, zE = MapConfig.StartZ, MapConfig.EntryZ
 	local len = zE - zS
 	local zm = (zS + zE) / 2
 	local hub = MapConfig.Hub
+	local ring = MapConfig.GarageRing
+	local road = MapConfig.RunRoad
 	Part(f.Ground, "PlazaGround", Vector3.new(2 * HW, 2, len), CFrame.new(0, -1, zm), P.ground, M.Grass)
-	-- safe-zone floor (v11): light warm stone pavers. Joints are real 0.25-stud gaps over a darker base
-	-- (no coplanar overlays -> no flicker), a slate border along the curbs.
-	local pz0, pz1 = zS + 2, zE - 4
-	local nx = math.floor(2 * PW / 12)
-	local sx = 2 * PW / nx
-	local nz = math.floor((pz1 - pz0) / 12)
-	local sz = (pz1 - pz0) / nz
-	local STONE1, STONE2, JOINT, BORDER = C(214, 206, 192), C(200, 192, 178), C(124, 118, 110), C(120, 116, 110)
-	Part(f.Ground, "PavingBase", Vector3.new(2 * PW, 0.3, pz1 - pz0), CFrame.new(0, -0.05, (pz0 + pz1) / 2), JOINT, M.Slate, { cast = false })
-	for i = 0, nx - 1 do
-		for j = 0, nz - 1 do
-			local cx, cz = -PW + (i + 0.5) * sx, pz0 + (j + 0.5) * sz
-			-- tiles fully under the hub or the run apron are skipped (the hub discs / the apron slab cover them)
-			local ap = MapConfig.RunApron
-			local underApron = math.abs(cx) + sx / 2 <= ap.half and cz - sz / 2 >= ap.z1 and cz + sz / 2 <= ap.z2
-			if not underApron and (cx - hub.x) ^ 2 + (cz - hub.z) ^ 2 > (hub.r - 9.5) ^ 2 then
-				local edge = i == 0 or i == nx - 1
-				local col = edge and BORDER or (((i + j) % 2 == 0) and STONE1 or STONE2)
-				local gap = edge and 0 or 0.25
-				Part(f.Ground, "Paving", Vector3.new(sx - gap, 0.4, sz - gap), CFrame.new(cx, 0, cz), col, edge and M.Slate or M.Pavement, { cast = false })
+	-- v30 safe-zone floor: one round paved square round the hub (the ring road, the platforms and the garage fronts).
+	-- A slate rim disc (top 0.1) under a stone disc (top 0.15) under light warm stone pavers (top 0.2) whose 0.25-stud
+	-- joints show the stone below (no coplanar overlays -> no flicker). Pavers sit only where they fit whole inside the
+	-- disc, under neither the hub discs nor the run road.
+	local R = ring.paved
+	local STONE1, STONE2, BORDER = C(214, 206, 192), C(200, 192, 178), C(120, 116, 110)
+	local function disc(name, r, top, color, mat)
+		return Part(f.Ground, name, Vector3.new(0.5, 2 * r, 2 * r), CFrame.new(hub.x, top - 0.25, hub.z) * UPRIGHT, color, mat, { shape = CYL, cast = false })
+	end
+	disc("PavingRim", R + 1.5, 0.1, BORDER, M.Slate)
+	disc("PavingBase", R, 0.15, STONE2, M.Pavement)
+	local TILE = 12
+	local n = math.floor(R / TILE)
+	for i = -n, n - 1 do
+		for j = -n, n - 1 do
+			local cx, cz = hub.x + (i + 0.5) * TILE, hub.z + (j + 0.5) * TILE
+			local far = math.sqrt((math.abs(cx - hub.x) + TILE / 2) ^ 2 + (math.abs(cz - hub.z) + TILE / 2) ^ 2)
+			local underHub = (cx - hub.x) ^ 2 + (cz - hub.z) ^ 2 <= (hub.r - 9.5) ^ 2
+			local underRoad = math.abs(cx) + TILE / 2 <= road.halfWidth and cz - TILE / 2 >= road.z1
+			if far <= R - 0.5 and not underHub and not underRoad then
+				local col = ((i + j) % 2 == 0) and STONE1 or STONE2
+				Part(f.Ground, "Paving", Vector3.new(TILE - 0.25, 0.4, TILE - 0.25), CFrame.new(cx, 0, cz), col, M.Pavement, { cast = false })
 			end
 		end
 	end
-	for _, s in ipairs({ -1, 1 }) do
-		Part(f.Ground, "Curb", Vector3.new(1.2, 0.6, len - 6), CFrame.new(s * PW, 0.3, zm - 1), C(150, 150, 146), M.Concrete)
+
+	-- v30 run road: one wide asphalt road from the hub's north edge to the run apron (top 0.3, like the apron), with
+	-- stone curbs, white edge lines, a dashed centre line and arrows pointing at the arch
+	do
+		local hw, rlen, rzm = road.halfWidth, road.z2 - road.z1, (road.z1 + road.z2) / 2
+		local WHITE_ = C(245, 245, 245)
+		Part(f.Roads, "RunRoad", Vector3.new(2 * hw, 0.6, rlen), CFrame.new(0, 0, rzm), P.floor, M.Asphalt, { cast = false })
+		for _, s in ipairs({ -1, 1 }) do
+			Part(f.Roads, "RunRoadCurb", Vector3.new(1.2, 0.5, rlen), CFrame.new(s * (hw + 0.6), 0.2, rzm), C(214, 206, 192), M.Slate, { cast = false })
+			Part(f.Roads, "EdgeLine", Vector3.new(0.5, 0.1, rlen - 2), CFrame.new(s * (hw - 1.4), 0.33, rzm), WHITE_, M.SmoothPlastic, { collide = false, cast = false })
+		end
+		for z = road.z1 + 4, road.z2 - 8, 14 do
+			Part(f.Roads, "Dash", Vector3.new(0.4, 0.1, 6), CFrame.new(0, 0.33, z + 3), WHITE_, M.SmoothPlastic, { collide = false, cast = false })
+		end
+		-- arrows: a shaft and a chevron head per lane, every 40 studs
+		for z = road.z1 + 16, road.z2 - 14, 40 do
+			for _, x in ipairs({ -hw / 2, hw / 2 }) do
+				Part(f.Roads, "Arrow", Vector3.new(0.7, 0.1, 6), CFrame.new(x, 0.33, z), WHITE_, M.SmoothPlastic, { collide = false, cast = false })
+				for _, s in ipairs({ -1, 1 }) do
+					Part(f.Roads, "Arrow", Vector3.new(0.7, 0.1, 3.4), CFrame.new(x + s * 1.05, 0.33, z + 2.1) * CFrame.Angles(0, s * math.rad(35), 0), WHITE_, M.SmoothPlastic, { collide = false, cast = false })
+				end
+			end
+		end
 	end
 
 	for i = 1, MapConfig.BaseCount do
@@ -874,7 +900,7 @@ local function buildPlaza(ctx)
 	end
 
 	-- entry (v26): the Blender finish arch (truss towers at x +-40, checkered banner, start lights) stands IN the entry
-	-- fence line, so the fence opening is the arch itself. The run apron leads from the boulevard through it, the
+	-- fence line, so the fence opening is the arch itself. The run apron leads from the run road through it, the
 	-- checkered start line lies under it at the safe-zone edge (EntryZ).
 	local az = MapConfig.ArchZ
 	local function tpl(name, cf, fallback)
@@ -900,7 +926,7 @@ local function buildPlaza(ctx)
 		Part(f.Buildings, "ArchSignFoot", Vector3.new(1.2, 0.4, 0.8), CFrame.new(s * 16, 27.8, az), C(40, 44, 52), M.Metal)
 	end
 
-	-- run apron: one wide paved slab from the boulevard through the arch onto the city grass (top 0.3: 0.1 above the
+	-- run apron: one wide paved slab from the run road through the arch onto the city grass (top 0.3: 0.1 above the
 	-- plaza pavers, 0.3 above the grass), a slate border (top 0.42) and the checkered start line under the arch
 	do
 		local ap = MapConfig.RunApron
@@ -925,9 +951,6 @@ local function buildPlaza(ctx)
 		end
 	end
 
-	local function clearOfRows(z, pad)
-		return not nearBaseRow(z, pad or 9)
-	end
 	local deco = {}
 	-- lamps: the arm reaches along local +X; y = floor top
 	function deco.lamp(x, z, yaw, y)
@@ -952,61 +975,32 @@ local function buildPlaza(ctx)
 	-- the round hub in the middle of the garages (v23)
 	buildHub(ctx, deco)
 
-	-- plaza edge lamps between the garage doors, the arm reaching over the paving (v26: no lanes, no planter row)
-	local toggle = false
-	for z = zS + 14, zE - 30, 22 do
-		if clearOfRows(z, 10) then
-			toggle = not toggle
-			if toggle then
-				for _, s in ipairs({ -1, 1 }) do
-					deco.lamp(s * (PW - 1.8), z, s < 0 and 0 or math.pi)
-				end
-			end
+	-- v30 ring road: a lamp between every two neighbouring garages (not in the road gap), the arm reaching towards the
+	-- hub, and a tree with a bush on the grass behind, between the garages
+	local angles = {}
+	for _, a in ipairs(ring.angles) do
+		table.insert(angles, a)
+	end
+	table.sort(angles)
+	for k = 1, #angles do
+		local a0, a1 = angles[k], angles[k % #angles + 1] + (k == #angles and 360 or 0)
+		if a1 - a0 < ring.gap - 1 then
+			local a = math.rad((a0 + a1) / 2)
+			local dir = Vector3.new(math.cos(a), 0, math.sin(a))
+			local lp = Vector3.new(hub.x, 0, hub.z) + dir * (R - 12)
+			deco.lamp(lp.X, lp.Z, math.pi - a)
+			local tp = Vector3.new(hub.x, 0, hub.z) + dir * (ring.radius + 10)
+			Prefabs.Tree(f.StreetProps, Vector3.new(tp.X, 0.2, tp.Z), ctx.rng, "tree")
+			Prefabs.Bush(f.StreetProps, Vector3.new(tp.X, 0.2, tp.Z) - dir * 7, ctx.rng)
 		end
 	end
-
-	-- NORTH: an open boulevard from the hub to the run apron - two tree rows, benches, flower beds; the middle stays
-	-- clear, and nothing stands on the apron in front of the arch
-	for z = hub.z + hub.r + 12, MapConfig.RunApron.z1 - 8, 26 do
+	-- lamps along the run road, the arm reaching over it
+	for z = road.z1 + 14, road.z2 - 6, 26 do
 		for _, s in ipairs({ -1, 1 }) do
-			Prefabs.Tree(f.StreetProps, Vector3.new(s * 26, 0.2, z), ctx.rng, "tree")
+			local x = s * (road.halfWidth + 3.5)
+			local onPaving = (x - hub.x) ^ 2 + (z - hub.z) ^ 2 < (R - 1) ^ 2
+			deco.lamp(x, z, s < 0 and 0 or math.pi, onPaving and 0.2 or 0)
 		end
-	end
-	for _, z in ipairs({ hub.z + hub.r + 25, hub.z + hub.r + 77 }) do
-		for _, s in ipairs({ -1, 1 }) do
-			deco.bench(s * 26, z, s < 0 and math.pi / 2 or -math.pi / 2) -- looking at the boulevard
-			Prefabs.FlowerBed(f.StreetProps, Vector3.new(s * 37, 0.2, z), 8, 5, ctx.rng)
-		end
-	end
-
-	-- SOUTH: street car meet - string lights, food truck, benches, flower beds, two garden islands
-	local meetZ1, meetZ2 = zS + 6, hub.z - hub.r - 14
-	for z = meetZ1 + 6, meetZ2, 18 do
-		if clearOfRows(z) then
-			for _, s in ipairs({ -1, 1 }) do
-				Prefabs.FromTemplate("StringLightPole", f.StreetProps, CFrame.new(s * 16, 0.2, z) * CFrame.Angles(0, math.pi / 2, 0))
-			end
-		end
-	end
-	Prefabs.FromTemplate("FoodTruck", f.Buildings, CFrame.new(-36, 0.2, zS + 26) * CFrame.Angles(0, math.pi / 2, 0))
-	for _, p in ipairs({ { 36, zS + 22 }, { 36, zS + 85 } }) do
-		Prefabs.FlowerBed(f.StreetProps, Vector3.new(p[1], 0.2, p[2]), 8, 5, ctx.rng)
-	end
-	for _, p in ipairs({ { -26, zS + 46, math.pi / 2 }, { 26, zS + 41, -math.pi / 2 } }) do
-		deco.bench(p[1], p[2], p[3])
-	end
-	local function island(x, z)
-		local s = math.sign(x)
-		Prefabs.FlowerBed(f.StreetProps, Vector3.new(x, 0.2, z), 10, 6, ctx.rng)
-		Prefabs.Tree(f.StreetProps, Vector3.new(x + s * 6, 0.2, z - 7), ctx.rng, "tree")
-		Prefabs.Tree(f.StreetProps, Vector3.new(x + s * 6, 0.2, z + 7), ctx.rng, "palm")
-		Prefabs.Bush(f.StreetProps, Vector3.new(x - s * 4, 0.2, z - 7), ctx.rng)
-		Prefabs.Bush(f.StreetProps, Vector3.new(x - s * 4, 0.2, z + 7), ctx.rng)
-		deco.bench(x - s * 9, z, s > 0 and math.pi / 2 or -math.pi / 2)
-		Prefabs.Lamp(f.StreetProps, Vector3.new(x - s * 10, 0.4, z + 8), 1, nil, s > 0 and math.pi or 0)
-	end
-	for _, s in ipairs({ -1, 1 }) do
-		island(s * 31, hub.z - hub.r - 31)
 	end
 end
 

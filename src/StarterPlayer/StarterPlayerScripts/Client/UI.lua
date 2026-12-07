@@ -797,7 +797,14 @@ local function buildHud()
 	hud.side = side
 	list(side, Enum.FillDirection.Vertical, 12)
 	local tpBtn = toy(side, { Text = T("btn_teleport"), Image = "teleport", Icon = "🚀", Color = P.blue, Size = UDim2.fromOffset(122, 104), LayoutOrder = 1, OnClick = function() UI.TogglePanel("teleport") end })
-	hud.garageBtn = toy(side, { Text = T("btn_garage"), Image = "garage", Icon = "🏁", Color = P.orange, Size = UDim2.fromOffset(122, 104), LayoutOrder = 2, OnClick = function() UI.TogglePanel("garage") end })
+	hud.garageBtn = toy(side, { Text = T("btn_garage"), Image = "garage", Icon = "🏁", Color = P.orange, Size = UDim2.fromOffset(122, 104), LayoutOrder = 2, OnClick = function()
+		-- v30: the garage opens as a menu mode on the player's own garage (GarageView); the old panel is the fallback
+		if UI.OnGarageButton then
+			UI.OnGarageButton()
+		else
+			UI.TogglePanel("garage")
+		end
+	end })
 	toy(side, { Text = T("btn_index"), Image = "index", Icon = "🚗", Color = P.green, Size = UDim2.fromOffset(122, 104), LayoutOrder = 3, OnClick = function() UI.TogglePanel("index") end })
 	-- on the TELEPORT button itself (as a child of the list it used to push every button down)
 	hud.teleportBtn = tpBtn
@@ -908,7 +915,7 @@ local function buildTrapCard()
 end
 
 local function refreshThrowHud()
-	local atPlatform = state.nearTrap and state.open == nil and not state.cine
+	local atPlatform = state.nearTrap and state.open == nil and not state.cine and not state.garageView
 	hud.throw.holder.Visible = atPlatform
 	local total = store.BankedTotal()
 	local ready = math.min(total, EconomyConfig.MaxBatch)
@@ -1522,6 +1529,15 @@ local function sellCommons()
 	end)
 end
 
+local function parkBest()
+	local st = store.State
+	if st and #st.cars == 0 then
+		UI.Toast("No cars yet - throw parts on your platform first", "warn")
+	else
+		actions.AutoPark()
+	end
+end
+
 -- the empty-state GO THROW!: there is no throw menu any more, the garage closes and the player is sent to the platform
 local function goThrow()
 	UI.TogglePanel(nil)
@@ -1570,14 +1586,7 @@ local function buildGarage()
 		bw2, bh, x1, x2 = bw1, 66, 0, bw1 + 10
 	end
 	G.autoBtn = htoy(c, { Name = "ParkBest", Color = P.green, Icon = "wand", IconSize = ph and 32 or 46, Text = T("btn_autopark"), TextSize = ph and 20 or 30, Gap = ph and 6 or 10,
-		Position = UDim2.fromOffset(x1, rowY), Size = UDim2.fromOffset(bw1, bh), ZIndex = 23, OnClick = function()
-			local st = store.State
-			if st and #st.cars == 0 then
-				UI.Toast("No cars yet - throw parts on your platform first", "warn")
-			else
-				actions.AutoPark()
-			end
-		end })
+		Position = UDim2.fromOffset(x1, rowY), Size = UDim2.fromOffset(bw1, bh), ZIndex = 23, OnClick = parkBest })
 	G.slotBtn = htoy(c, { Name = "Slot", Color = P.blue, Icon = "plus", IconSize = ph and 26 or 36, Text = "SLOT", TextSize = ph and 20 or 28, ChipSize = ph and 16 or 24, Gap = ph and 6 or 8,
 		Position = UDim2.fromOffset(x2, rowY), Size = UDim2.fromOffset(bw2, bh), ZIndex = 23, OnClick = buyBay })
 	panels.autoBtn, panels.slotBtn = G.autoBtn, G.slotBtn -- (older references)
@@ -1852,9 +1861,14 @@ local coreBefore = {}
 local coreTypes = { Enum.CoreGuiType.PlayerList, Enum.CoreGuiType.Chat, Enum.CoreGuiType.Backpack,
 	Enum.CoreGuiType.Health, Enum.CoreGuiType.EmotesMenu }
 
+local garageCoreTypes = { [Enum.CoreGuiType.PlayerList] = true, [Enum.CoreGuiType.Backpack] = true, [Enum.CoreGuiType.Health] = true,
+	[Enum.CoreGuiType.EmotesMenu] = true }
 local function refreshCoreGui()
-	if state.cine or state.hudHidden then
+	if state.cine or state.hudHidden or state.garageView then
 		for _, kind in ipairs(coreTypes) do
+			if not (state.cine or state.hudHidden) and not garageCoreTypes[kind] then
+				continue -- the garage menu keeps the chat
+			end
 			if coreBefore[kind] == nil then
 				local ok, enabled = pcall(StarterGui.GetCoreGuiEnabled, StarterGui, kind)
 				if ok then
@@ -1872,7 +1886,7 @@ local function refreshCoreGui()
 end
 
 local function refreshWorldPrompts()
-	game:GetService("ProximityPromptService").Enabled = state.open == nil and not state.cine and not state.hudHidden
+	game:GetService("ProximityPromptService").Enabled = state.open == nil and not state.cine and not state.hudHidden and not state.garageView
 end
 
 function UI.SetHUDHidden(on)
@@ -1884,8 +1898,8 @@ function UI.SetHUDHidden(on)
 end
 
 function UI.TogglePanel(name)
-	if name ~= nil and (state.cine or state.hudHidden) then
-		return -- no menus over a cinematic
+	if name ~= nil and (state.cine or state.hudHidden or state.garageView) then
+		return -- no menus over a cinematic or the garage menu mode (it has its own cards)
 	end
 	if name ~= nil and state.open == name then
 		name = nil
@@ -1951,6 +1965,9 @@ end
 -- Startup, throw, and wreck can overlap. Only the last release brings gameplay UI back.
 local cineDepth = 0
 function UI.SetCinematic(on)
+	if on and UI.GarageViewClose then
+		pcall(UI.GarageViewClose, "cinematic") -- reveal, trap catch, wreck, film mode...: the garage menu closes first
+	end
 	cineDepth = math.max(0, cineDepth + (on and 1 or -1))
 	local active = cineDepth > 0
 	if (state.cine == true) == active then
@@ -1987,6 +2004,36 @@ end
 
 function UI.IsCinematic()
 	return state.cine == true
+end
+
+-- v30 garage menu mode (GarageView): the HUD, the play layer, world billboards, touch controls, the player list and
+-- world prompts go away; overlays (toasts, confirm, gear picker) stay. A cinematic closes the garage view before it
+-- takes over (UI.SetCinematic), so the two never share setSceneHudHidden.
+function UI.SetGarageMode(on)
+	on = on == true
+	if (state.garageView == true) == on then
+		return
+	end
+	if on then
+		pcall(UI.CloseOverlays)
+		pcall(UI.TogglePanel, nil)
+	end
+	state.garageView = on or nil
+	if not state.cine then
+		root.Visible = not on
+		playLayer.Visible = not on
+		setSceneHudHidden(on)
+	end
+	refreshCoreGui()
+	refreshWorldPrompts()
+	pcall(refreshThrowHud)
+	if not on then
+		pcall(UI.Refresh)
+	end
+end
+
+function UI.IsGarageMode()
+	return state.garageView == true
 end
 
 -- other modules register closers for their own pop-ups (trade request card, confirm dialogs, ...)
@@ -2079,9 +2126,30 @@ local function cloneForReveal(bay, def)
 	if not model.PrimaryPart and model:FindFirstChild("Root") then
 		model.PrimaryPart = model.Root
 	end
+	-- v30: garage cars are parked at half size (BaseService sets ShowcaseScale): back to full size, which the reveal's
+	-- framing and headlight fractions are measured for
+	local shown = model:GetAttribute("ShowcaseScale")
+	if type(shown) == "number" and shown > 0 and math.abs(shown - 1) > 1e-3 then
+		model:ScaleTo(model:GetScale() / shown)
+		model:SetAttribute("ShowcaseScale", nil)
+		local h = model:GetAttribute("Height")
+		if type(h) == "number" then
+			model:SetAttribute("Height", h / shown)
+		end
+	end
 	model:PivotTo(CFrame.new())
 	return model
 end
+
+-- the garage panel's car actions, shared with the garage menu mode (GarageView)
+UI.GarageHelpers = {
+	freeSlot = freeSlot, upgradeInfo = upgradeInfo, upgradeCar = upgradeCar, parkOrStore = parkOrStore, confirmSell = confirmSell,
+	sellCommons = sellCommons, parkBest = parkBest, buyBay = buyBay, findCar = findCar, sortedCars = sortedCars, money = money,
+	rarityColor = rarityColor, isPrism = isPrism, PRISM = PRISM, uiIcon = uiIcon, starRow = starRow, htoy = htoy, badge = badge,
+	cloneCar = function(model, def)
+		return cloneForReveal(model, def)
+	end,
+}
 
 function UI.HideReveal()
 	local rv = panels.reveal

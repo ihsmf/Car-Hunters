@@ -554,6 +554,14 @@ local function buildCarModel(def, level, slotCF, car)
 	local model = VehicleFactory.BuildCar(def)
 	model:PivotTo(slotCF)
 	ExhaustFx.Attach(model, def, CarConfig.Rarities[def.rarity].index)
+	-- v30: shown at the garage's half size, shrunk round its own pivot (the Root, bottom centre on the bay). The reveal
+	-- clone reads ShowcaseScale to grow back to full size; Height follows so the tag sits on the small roof.
+	local height = VehicleFactory.HeightOfModel(model, def.style)
+	local k = BaseLayout.CarScale
+	model:ScaleTo(model:GetScale() * k)
+	model:PivotTo(slotCF)
+	model:SetAttribute("ShowcaseScale", k)
+	model:SetAttribute("Height", height * k)
 	-- an active gear: the client's GearFx builds the aura + countdown billboard from these attributes
 	local gearDef = car and GearConfig.Active(car.gear)
 	if gearDef then

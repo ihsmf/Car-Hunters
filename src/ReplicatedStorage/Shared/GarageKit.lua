@@ -2,6 +2,9 @@
 -- and BaseService (floors 2-4 are built per owner). No two visible faces share a plane.
 local BaseLayout = require(script.Parent:WaitForChild("BaseLayout"))
 local MapConfig = require(script.Parent:WaitForChild("MapConfig"))
+-- v30: everything here is built at full size in the garage's design frame; callers shrink the result with
+-- BaseLayout.Shrink (BaseService floors: in BuildFloor itself)
+local D = BaseLayout.Design
 
 local C = Color3.fromRGB
 local M = Enum.Material
@@ -99,12 +102,12 @@ end
 
 -- dresses one storey (y0 = deck top) so it reads as a real garage: a raised roller door over every bay opening,
 -- tools along the back wall (pegboards, benches, cabinets, tyre racks, drums) and caged wall lamps.
--- Positions are garage-local (deck edge at DeckEdgeX facing +X, back wall face at -PX + 2).
+-- Positions are garage-local design numbers (deck edge at DeckEdgeX facing +X, back wall face at -PX + 2).
 -- floorTop: where props stand (the ground floor's inlay is 0.1 above its deck line)
 function GarageKit.Dress(parent, bcf, y0, style, floorTop)
 	style = style or GarageKit.Style
 	floorTop = floorTop or y0
-	local EDGE = BaseLayout.DeckEdgeX
+	local EDGE = D.DeckEdgeX
 	local back = -MapConfig.BasePlot.x / 2 + 2 -- front face of the back wall
 	for col = 0, BaseLayout.SlotsPerFloor - 1 do
 		local z = -37.5 + col * 15
@@ -155,7 +158,7 @@ end
 -- a canopy with a LIFT sign and a call-button panel. mk(name, size, localPos, color, material, opts)
 -- yaw turns the Blender cab: 0 = doorway towards the deck (-X, upper floors), pi = towards the forecourt (ground)
 function GarageKit.Lift(mk, y0, H, frame, accent, parent, bcf, yaw)
-	local el = BaseLayout.ElevatorLocal
+	local el = D.ElevatorLocal
 	-- the Blender cab (posts, glass with mullions, open sliding doors, header light, floor display, call buttons,
 	-- counterweight rails) replaces the block version below; its doorway faces the deck (-X)
 	if parent and bcf and GarageKit.Template("G_LiftCab", parent, bcf * CFrame.new(el.X, y0, el.Z) * CFrame.Angles(0, yaw or 0, 0), { frame = frame, accent = accent }) then
@@ -184,7 +187,7 @@ end
 
 function GarageKit.Bay(slotsFolder, model, bcf, slot, topY, style)
 	style = style or GarageKit.Style
-	local p = BaseLayout.SlotLocal(slot)
+	local p = D.SlotLocal(slot)
 	local pad = part(slotsFolder, "Slot" .. slot, Vector3.new(22, 0.1, 12.4), bcf * CFrame.new(p.X, topY + 0.05, p.Z), style.bay, M.SmoothPlastic, { collide = false, cast = false })
 	local num = GarageKit.Label(pad, Enum.NormalId.Top, tostring(slot), style.line)
 	num.TextTransparency = 0.45
@@ -197,13 +200,14 @@ function GarageKit.Bay(slotsFolder, model, bcf, slot, topY, style)
 end
 
 -- builds floor f (2..4): its deck surface is the roof of floor f-1. Returns model, pads by slot.
+-- Built at full size, then shrunk to the garage's scale before it is parented (v30).
 function GarageKit.BuildFloor(parent, bcf, f, style)
 	style = style or GarageKit.Style
 	local m = Instance.new("Model")
 	m.Name = "Floor" .. f
-	local H = BaseLayout.FloorHeight
+	local H = D.FloorHeight
 	local PX, PZ = MapConfig.BasePlot.x / 2, MapConfig.BasePlot.z / 2
-	local EDGE = BaseLayout.DeckEdgeX
+	local EDGE = D.DeckEdgeX
 	local deckW = EDGE + PX
 	local deckCX = (EDGE - PX) / 2
 	local y0 = (f - 1) * H + 0.5 -- deck top of this floor
@@ -220,7 +224,7 @@ function GarageKit.BuildFloor(parent, bcf, f, style)
 		mk("Column", Vector3.new(1.2, H - 1, 1.2), Vector3.new(EDGE - 0.8, y0 + (H - 1) / 2, z), style.frame, M.Metal)
 	end
 	-- safety rail along the open edge, with a gap at the lift
-	local el = BaseLayout.ElevatorLocal
+	local el = D.ElevatorLocal
 	local gapA, gapB = el.Z - 5, el.Z + 5
 	for _, seg in ipairs({ { -PZ + 1, gapA }, { gapB, PZ - 1 } }) do
 		local len = seg[2] - seg[1]
@@ -252,6 +256,7 @@ function GarageKit.BuildFloor(parent, bcf, f, style)
 	for n = (f - 1) * BaseLayout.SlotsPerFloor + 1, f * BaseLayout.SlotsPerFloor do
 		pads[n] = GarageKit.Bay(slots, m, bcf, n, y0, style)
 	end
+	BaseLayout.Shrink(m, bcf)
 	m.Parent = parent
 	return m, pads
 end

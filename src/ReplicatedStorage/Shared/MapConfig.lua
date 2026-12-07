@@ -3,7 +3,7 @@ local C = Color3.fromRGB
 local MapConfig = {}
 
 MapConfig.Seed = 12345
-MapConfig.Version = 22 -- bump when the map changes: a saved older GeneratedMap is rebuilt at server start
+MapConfig.Version = 23 -- bump when the map changes: a saved older GeneratedMap is rebuilt at server start
 MapConfig.MapHalfWidth = 190
 MapConfig.StartZ = -330
 MapConfig.EndZ = 1056 -- recomputed below once every district is placed
@@ -25,22 +25,38 @@ MapConfig.ArchZ = MapConfig.EntryZ + 1.5
 MapConfig.RunApron = { half = 48, z1 = 38, z2 = 90 }
 MapConfig.PromenadeHalfWidth = 68
 
-MapConfig.BasePlot = { x = 110, z = 95 }
+MapConfig.BasePlot = { x = 110, z = 95 } -- full-size (design) garage plot; v30 garages stand at BaseLayout.Scale of it
 MapConfig.BaseCount = 8
--- v23: index 1-2 = the row next to the arch, so the first players get the shortest run (BaseService takes the first free)
-MapConfig.BaseCenters = {
-	{ x = -125, z = 19 },   { x = 125, z = 19 },
-	{ x = -125, z = -79 },  { x = 125, z = -79 },
-	{ x = -125, z = -177 }, { x = 125, z = -177 },
-	{ x = -125, z = -275 }, { x = 125, z = -275 },
-}
-MapConfig.BaseRowsZ = { 19, -79, -177, -275 } -- garage row centres (the garage doors open here), nearest the arch first
 
--- v23 HUB: one round square in the middle of the garages. Every stand sits on a ring around the fountain, faces the
--- centre and is placed by angle (degrees, 0 = +X, 90 = +Z towards the arch). The four axis directions stay open:
--- +-X lead to the garage doors, +Z to the arch, -Z to the car meet.
+-- v30 HUB: one round square in the middle of the spawn, ringed by the garages. Every stand sits on a ring around the
+-- fountain, faces the centre and is placed by angle (degrees, 0 = +X, 90 = +Z towards the arch). The four axis
+-- directions stay open: +Z is the run road to the arch, the others lead out to the ring road and the garages.
 -- top = stand floor level (the hub paving the stands stand on).
-MapConfig.Hub = { x = 0, z = -128, r = 54, top = 0.42, island = 11.5 }
+MapConfig.Hub = { x = 0, z = -150, r = 54, top = 0.42, island = 11.5 }
+
+-- v30 garage ring: the 8 half-size garages stand round the hub on one circle, their open fronts (and the throw
+-- platforms in front of them) facing the centre. The ring leaves a 60 degree gap to the north for the run road.
+-- Angles in the order of the base index: 1-2 next to the road (the first players get the shortest run), then down.
+-- paved = radius of the round safe-zone paving (hub, ring road, platforms and the garage fronts)
+MapConfig.GarageRing = { radius = 128, gap = 60, paved = 106 }
+do
+	local ring = MapConfig.GarageRing
+	local step = (360 - ring.gap) / (MapConfig.BaseCount - 1)
+	local west, east = 90 + ring.gap / 2, 90 - ring.gap / 2 -- the two garages next to the road
+	ring.angles = {}
+	for k = 0, MapConfig.BaseCount / 2 - 1 do
+		table.insert(ring.angles, west + k * step) -- odd index: west side (x < 0), going south
+		table.insert(ring.angles, (east - k * step) % 360) -- even index: east side (x > 0)
+	end
+	MapConfig.BaseCenters = {}
+	for i, deg in ipairs(ring.angles) do
+		local a = math.rad(deg)
+		MapConfig.BaseCenters[i] = { x = MapConfig.Hub.x + ring.radius * math.cos(a), z = MapConfig.Hub.z + ring.radius * math.sin(a), angle = deg }
+	end
+end
+-- v30 run road: one wide asphalt road from the hub's north edge straight to the run apron under the arch
+MapConfig.RunRoad = { halfWidth = 22, z1 = MapConfig.Hub.z + MapConfig.Hub.r, z2 = MapConfig.RunApron.z1 }
+
 local function onRing(deg, r)
 	local a = math.rad(deg)
 	local h = MapConfig.Hub
@@ -313,42 +329,110 @@ function MapConfig.Validate()
 			table.insert(errors, "Road" .. r.id .. ": width " .. r.width .. " ~= computed " .. w)
 		end
 	end
-	for i = 1, #MapConfig.BaseCenters do
-		for j = i + 1, #MapConfig.BaseCenters do
-			local a, b = MapConfig.BaseCenters[i], MapConfig.BaseCenters[j]
-			local ox = math.abs(a.x - b.x) < MapConfig.BasePlot.x
-			local oz = math.abs(a.z - b.z) < MapConfig.BasePlot.z
-			if ox and oz then
-				table.insert(errors, "Bases " .. i .. " and " .. j .. " overlap")
-			end
-		end
-	end
-	-- v23 hub: clear of every garage plot and inside the plaza
+	-- v30 ring: every garage's footprint (the shrunken plot plus the full-size platform, terminal and spawn in front
+	-- of it) as oriented rectangles; none may touch another garage's, the hub, the run road or the apron, and all
+	-- stay inside the plaza walls
 	local hub = MapConfig.Hub
-	local PX, PZ = MapConfig.BasePlot.x / 2, MapConfig.BasePlot.z / 2
-	local function rectHitsPlot(x1, x2, z1, z2)
-		for i, b in ipairs(MapConfig.BaseCenters) do
-			if x2 > b.x - PX and x1 < b.x + PX and z2 > b.z - PZ and z1 < b.z + PZ then
-				return i
+	local okLayout, BaseLayout = pcall(require, script.Parent.BaseLayout)
+	if not okLayout or type(BaseLayout) ~= "table" then
+		table.insert(errors, "BaseLayout failed to load: " .. tostring(BaseLayout))
+		return errors
+	end
+	local function rect(cf, lx, lz, hx, hz)
+		local c = cf:PointToWorldSpace(Vector3.new(lx, 0, lz))
+		local ux, uz = cf:VectorToWorldSpace(Vector3.new(1, 0, 0)), cf:VectorToWorldSpace(Vector3.new(0, 0, 1))
+		return { c = Vector2.new(c.X, c.Z), u = { Vector2.new(ux.X, ux.Z), Vector2.new(uz.X, uz.Z) }, h = { hx, hz } }
+	end
+	local function axisRect(x1, x2, z1, z2)
+		return { c = Vector2.new((x1 + x2) / 2, (z1 + z2) / 2), u = { Vector2.new(1, 0), Vector2.new(0, 1) }, h = { (x2 - x1) / 2, (z2 - z1) / 2 } }
+	end
+	local function corners(r)
+		local out = {}
+		for _, s in ipairs({ { 1, 1 }, { 1, -1 }, { -1, -1 }, { -1, 1 } }) do
+			table.insert(out, r.c + r.u[1] * (s[1] * r.h[1]) + r.u[2] * (s[2] * r.h[2]))
+		end
+		return out
+	end
+	-- separating-axis test, with `gap` studs that must stay free between the two
+	local function hits(a, b, gap)
+		for _, axis in ipairs({ a.u[1], a.u[2], b.u[1], b.u[2] }) do
+			local function span(r)
+				local lo, hi = math.huge, -math.huge
+				for _, p in ipairs(corners(r)) do
+					local d = p:Dot(axis)
+					lo, hi = math.min(lo, d), math.max(hi, d)
+				end
+				return lo, hi
+			end
+			local a0, a1 = span(a)
+			local b0, b1 = span(b)
+			if a1 + gap <= b0 or b1 + gap <= a0 then
+				return false
 			end
 		end
-		return nil
+		return true
 	end
-	local hp = rectHitsPlot(hub.x - hub.r, hub.x + hub.r, hub.z - hub.r, hub.z + hub.r)
-	if hp then
-		table.insert(errors, "Hub overlaps base " .. hp)
+	local function circleGap(r, x, z, rad)
+		-- distance from the circle's edge to the rectangle (negative = they overlap)
+		local d = Vector2.new(x, z) - r.c
+		local lx, lz = d:Dot(r.u[1]), d:Dot(r.u[2])
+		local qx, qz = math.max(math.abs(lx) - r.h[1], 0), math.max(math.abs(lz) - r.h[2], 0)
+		return math.sqrt(qx * qx + qz * qz) - rad
+	end
+	local L = BaseLayout
+	local feet = {}
+	for i = 1, #MapConfig.BaseCenters do
+		local cf = L.GetBaseCFrame(i)
+		local t, tm, sp = L.TrapLocal, L.TerminalLocal, L.SpawnLocal
+		feet[i] = {
+			plot = rect(cf, 0, 0, L.PlotX / 2, L.PlotZ / 2),
+			trap = rect(cf, t.X, t.Z, 11, 11), -- the plinth (10.5) and the upgrade rims round it (10.7)
+			terminal = rect(cf, tm.X, tm.Z, 1.2, 2),
+			spawn = rect(cf, sp.X, sp.Z, 4, 4),
+		}
+		local f = feet[i]
+		if hits(f.trap, f.plot, 2) or hits(f.terminal, f.plot, 1) or hits(f.terminal, f.trap, 1) or hits(f.spawn, f.trap, 2) then
+			table.insert(errors, "Base " .. i .. ": its platform / terminal / spawn overlap the garage or each other")
+		end
+	end
+	local road, ap = MapConfig.RunRoad, MapConfig.RunApron
+	local roadRect = axisRect(-road.halfWidth - 1.2, road.halfWidth + 1.2, road.z1, road.z2) -- with its curbs
+	local apronRect = axisRect(-ap.half, ap.half, ap.z1, math.min(ap.z2, MapConfig.EntryZ))
+	for i, f in ipairs(feet) do
+		for key, r in pairs(f) do
+			for j = i + 1, #feet do
+				for key2, r2 in pairs(feet[j]) do
+					if hits(r, r2, 6) then
+						table.insert(errors, string.format("Bases %d and %d overlap (%s / %s)", i, j, key, key2))
+					end
+				end
+			end
+			if circleGap(r, hub.x, hub.z, hub.r) < (key == "spawn" and 4 or 10) then
+				table.insert(errors, string.format("Base %d %s is too close to the hub", i, key))
+			end
+			if hits(r, roadRect, 4) then
+				table.insert(errors, string.format("Base %d %s is on the run road", i, key))
+			end
+			if hits(r, apronRect, 4) then
+				table.insert(errors, string.format("Run apron overlaps base %d %s", i, key))
+			end
+			for _, p in ipairs(corners(r)) do
+				if math.abs(p.X) > MapConfig.MapHalfWidth - 8 or p.Y < MapConfig.StartZ + 8 or p.Y > MapConfig.EntryZ - 8 then
+					table.insert(errors, string.format("Base %d %s leaves the plaza", i, key))
+					break
+				end
+			end
+		end
 	end
 	if hub.z - hub.r < MapConfig.StartZ or hub.z + hub.r > MapConfig.EntryZ then
 		table.insert(errors, "Hub outside the plaza")
 	end
-	-- v26 run start: the arch opening sits inside the fence opening and the apron stays clear of the garage plots
+	if math.abs(road.z1 - (hub.z + hub.r)) > 1 or road.z2 ~= ap.z1 or road.halfWidth > ap.half then
+		table.insert(errors, "Run road must run from the hub's north edge to the run apron")
+	end
+	-- v26 run start: the arch opening sits inside the fence opening
 	if MapConfig.EntryHalfWidth < 40 then
 		table.insert(errors, "Entry fence opening is narrower than the arch")
-	end
-	local ap = MapConfig.RunApron
-	local ag = rectHitsPlot(-ap.half, ap.half, ap.z1, math.min(ap.z2, MapConfig.EntryZ))
-	if ag then
-		table.insert(errors, "Run apron overlaps base " .. ag)
 	end
 	if ap.z1 >= MapConfig.EntryZ or ap.z2 <= MapConfig.EntryZ + 4 or ap.z2 >= MapConfig.Roads[1].z - MapConfig.Roads[1].width / 2 - MapConfig.SidewalkWidth then
 		table.insert(errors, "Run apron must cross the arch and stop before the first road")

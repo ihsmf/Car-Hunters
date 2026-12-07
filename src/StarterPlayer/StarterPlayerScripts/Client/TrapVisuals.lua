@@ -189,7 +189,7 @@ function TrapVisuals.Burst(level, baseIndex)
 	anchor.Anchored, anchor.CanCollide, anchor.CanQuery, anchor.CanTouch, anchor.CastShadow = true, false, false, false, false
 	anchor.Transparency = 1
 	anchor.Size = Vector3.new(17, 0.2, 17)
-	anchor.CFrame = CFrame.new(pad)
+	anchor.CFrame = bcf.Rotation + pad -- square with the platform (v30: garages stand round a ring at any angle)
 	anchor.Parent = Workspace
 	-- dust: grey-beige puffs rolling out low over the deck
 	local dust = Instance.new("ParticleEmitter")
