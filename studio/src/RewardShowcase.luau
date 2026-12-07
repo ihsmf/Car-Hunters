@@ -133,7 +133,7 @@ function Showcase.Show(options)
 	local flash = label(root, C, string.upper(rarity[1]), { Position = UDim2.fromScale(0.5, (world and 0.565 or 0.665)), Size = UDim2.fromScale(0.95, world and 0.11 or 0.13), TextColor3 = accent:Lerp(WHITE, 0.5), TextTransparency = 1, ZIndex = 5 })
 	local flashScale = make("UIScale", flash, { Scale = 1 })
 
-	local nameSize = math.floor(math.min(h * 0.095, w * 0.92 / math.max(6, #C.DesignName(it) * 0.62)))
+	local nameSize = math.floor(math.min(math.min(h, w * 0.62) * 0.072, w * 0.92 / math.max(6, #C.DesignName(it) * 0.62)))
 	local nameRow, nameLetters = letters(root, C, string.upper(C.DesignName(it)), nameSize, 7)
 	local NAME_Y = world and 0.665 or 0.77
 	nameRow.Position = UDim2.fromScale(0.5, NAME_Y)
@@ -178,13 +178,40 @@ function Showcase.Show(options)
 		l.TextScaled, l.TextSize = false, sz
 		l.Size = UDim2.new(1, 0, 0, math.floor(sz * 1.3))
 	end
-	if variantLabel then px(variantLabel, H * 0.08) end
-	px(rarityLabel, H * 0.16); px(flash, H * 0.16)
-	px(oddsCaption, H * 0.05)
+	if variantLabel then px(variantLabel, H * 0.06) end
+	px(rarityLabel, H * 0.11); px(flash, H * 0.11)
+	px(oddsCaption, H * 0.04)
 	local oddsSample = "1 IN " .. string.upper(C.Short(math.max(1, C.BallOdds(it))))
-	for _, l in { odds, oddsGlow, oddsBurst } do px(l, H * 0.13, oddsSample) end
-	px(income, H * 0.11, "+$" .. C.Short(incomeValue) .. "/S")
-	px(tap, H * 0.055)
+	for _, l in { odds, oddsGlow, oddsBurst } do px(l, H * 0.10, oddsSample) end
+	px(income, H * 0.075, "+$" .. C.Short(incomeValue) .. "/S")
+	px(tap, H * 0.04)
+	-- the layout from the real line heights: the odds on top, the words stacked up from the bottom, the ball in the
+	-- band that is left between them (nothing overlaps on any screen)
+	local gap = math.max(3, H * 0.012)
+	local function hl(l) return l.TextSize * 0.55 end
+	local yCap = math.max(8, h * 0.02) + hl(oddsCaption)
+	local yOdds = yCap + hl(oddsCaption) + gap * 0.5 + hl(odds)
+	local yTap = h - math.max(10, h * 0.025) - hl(tap)
+	local yInc = yTap - hl(tap) - gap - hl(income)
+	local yName = yInc - hl(income) - gap - nameSize * 0.6
+	local yRar = yName - nameSize * 0.6 - gap - hl(rarityLabel)
+	local yVar = variantLabel and (yRar - hl(rarityLabel) - gap * 0.5 - hl(variantLabel)) or nil
+	local bandTop = yOdds + hl(odds) + gap
+	local bandBottom = (yVar and yVar - hl(variantLabel) or yRar - hl(rarityLabel)) - gap
+	local ballPx = math.max(60, math.min(bandBottom - bandTop, w * 0.5))
+	local yBall = (bandTop + bandBottom) / 2
+	local BALL_K = ballPx / (h * 0.46) -- the halo was sized for a ball of 0.46 h
+	oddsCaption.Position = UDim2.new(0.5, 0, 0, yCap)
+	ODDS_Y, INCOME_Y = yOdds / h, yInc / h
+	for _, l in { odds, oddsBurst } do l.Position = UDim2.new(0.5, 0, 0, yOdds) end
+	oddsGlow.Position = UDim2.new(0.5, 0, 0, yOdds + 5)
+	income.Position = UDim2.new(0.5, 0, 0, yInc)
+	tap.Position = UDim2.new(0.5, 0, 0, yTap)
+	nameRow.Position, glowRow.Position = UDim2.new(0.5, 0, 0, yName), UDim2.new(0.5, 0, 0, yName + 3)
+	rarityLabel.Position, flash.Position = UDim2.new(0.5, 0, 0, yRar), UDim2.new(0.5, 0, 0, yRar)
+	if variantLabel then variantLabel.Position = UDim2.new(0.5, 0, 0, yVar) end
+	if haloRays then haloRays.Position = UDim2.new(0.5, 0, 0, yBall) end
+	for _, g in halo or {} do g.f.Position = UDim2.new(0.5, 0, 0, yBall) end
 	local stars = {}
 	for i = 1, 16 do
 		local st = label(root, C, "✦", { Size = UDim2.fromOffset(16 + (i % 4) * 8, 16 + (i % 4) * 8), TextColor3 = i % 2 == 0 and WHITE or accent:Lerp(WHITE, 0.35), TextTransparency = 1, ZIndex = 4 })
@@ -197,8 +224,7 @@ function Showcase.Show(options)
 	local cam = workspace.CurrentCamera
 	local viewport, viewportCamera, shown, center, half
 	if not world then
-		viewport = make("ViewportFrame", gui, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.345), Size = UDim2.fromScale(0.46, 0.46),
-			SizeConstraint = Enum.SizeConstraint.RelativeYY, BackgroundTransparency = 1, ZIndex = 4, Ambient = rgb(205, 211, 224), LightColor = rgb(255, 234, 203), LightDirection = V(-0.55, -0.82, -1) })
+		viewport = make("ViewportFrame", gui, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, yBall), Size = UDim2.fromOffset(ballPx, ballPx), BackgroundTransparency = 1, ZIndex = 4, Ambient = rgb(205, 211, 224), LightColor = rgb(255, 234, 203), LightDirection = V(-0.55, -0.82, -1) })
 		viewportCamera = make("Camera", viewport, { FieldOfView = 32 })
 		viewport.CurrentCamera = viewportCamera
 		pcall(function() shown = options.ballArt.Make(it, 1) end)
@@ -285,7 +311,8 @@ function Showcase.Show(options)
 			for _, ray in haloRays:GetChildren() do ray.BackgroundTransparency = 1 - 0.32 * fade * (0.8 + 0.2 * math.sin(time * 2)) end
 			for k, g in halo do
 				local pulse = 1 + 0.04 * math.sin(time * 3 + k)
-				g.f.Size = UDim2.fromOffset(h * (0.36 + 0.13 * (3 - k)) * pulse * (0.4 + 0.6 * back(time / 0.5)), h * (0.36 + 0.13 * (3 - k)) * pulse * (0.4 + 0.6 * back(time / 0.5)))
+				local d = h * BALL_K * (0.36 + 0.13 * (3 - k)) * pulse * (0.4 + 0.6 * back(time / 0.5))
+				g.f.Size = UDim2.fromOffset(d, d)
 				g.f.BackgroundTransparency = 1 - (1 - g.t) * fade
 			end
 		end
@@ -320,7 +347,7 @@ function Showcase.Show(options)
 		-- digits), each new value punches the scale; at the end a burst copy flies out and the shine sweeps
 		local o0, OD = 0.1, 2.6
 		local drop = back((time - o0) / 0.4)
-		odds.Position = UDim2.new(0.5, 0, ODDS_Y, (1 - drop) * -h * 0.15)
+		odds.Position = UDim2.new(0.5, 0, 0, yOdds + (1 - drop) * -h * 0.15)
 		odds.TextTransparency = 1 - ease((time - o0) / 0.2)
 		odds:FindFirstChildOfClass("UIStroke").Transparency = odds.TextTransparency
 		oddsCaption.TextTransparency = 1 - 0.85 * ease((time - o0 - 0.2) / 0.3)
@@ -386,7 +413,7 @@ function Showcase.Show(options)
 		-- the income under the name: rises in, counts up, then a steady heartbeat pulse
 		local s0 = 0.45 + #nameLetters * 0.04 + 0.15
 		local rise = back((time - s0) / 0.4)
-		income.Position = UDim2.new(0.5, 0, INCOME_Y, (1 - rise) * h * 0.06)
+		income.Position = UDim2.new(0.5, 0, 0, yInc + (1 - rise) * h * 0.06)
 		income.TextTransparency = 1 - ease((time - s0) / 0.25)
 		income:FindFirstChildOfClass("UIStroke").Transparency = income.TextTransparency
 		local it2 = math.clamp((time - s0) / 1.2, 0, 1)
