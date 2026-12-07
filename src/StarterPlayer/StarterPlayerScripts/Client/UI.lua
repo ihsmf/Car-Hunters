@@ -2154,6 +2154,8 @@ function UI.ShowReveal(res, onClosed)
 	local bay = revealBay(res)
 	local session = { onClosed = onClosed, tweens = {}, fx = {} }
 	rv.session = session
+	-- per-session smoke layer: HideReveal clears the stage, so delayed puffs of a closed reveal never appear
+	local smokeLayer = new("Frame", { Name = "SmokeLayer", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 63 }, rv.stage)
 	local function move(o, seconds, props, style, dir)
 		table.insert(session.tweens, tween(o, seconds, props, style or Enum.EasingStyle.Sine, dir))
 	end
@@ -2270,7 +2272,7 @@ function UI.ShowReveal(res, onClosed)
 				return
 			end
 			light(lamp, true, TIME.lampOn)
-			RevealFx.Smoke(rv.stage, UDim2.fromScale(0.5, 0.5), { z = 63 }) -- the close-up looks straight at the lamp
+			RevealFx.Smoke(smokeLayer, UDim2.fromScale(0.5, 0.5), { z = 63 }) -- the close-up looks straight at the lamp
 			move(cam, TIME.hold, { CFrame = closeup(lamp.focus, TIME.pushIn) })
 			task.wait(TIME.hold)
 		end

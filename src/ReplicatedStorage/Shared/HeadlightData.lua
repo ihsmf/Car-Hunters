@@ -24,7 +24,7 @@ return {
 	lamborgini_tsentenario = { R = Vector3.new(0.405, -0.080, 0.310), L = Vector3.new(0.405, -0.080, -0.310) },
 	lamborgini_uroos = { R = Vector3.new(0.410, -0.020, 0.360), L = Vector3.new(0.412, -0.020, -0.360) },
 	lamborgini_venenno = { R = Vector3.new(0.375, -0.060, 0.360), L = Vector3.new(0.377, -0.060, -0.360) },
-	lexxus_lfa = { R = Vector3.new(0.340, -0.020, 0.370), L = Vector3.new(0.404, -0.020, -0.370) },
+	lexxus_lfa = { R = Vector3.new(0.404, -0.020, 0.370), L = Vector3.new(0.404, -0.020, -0.370) },
 	maklaren_senna = { R = Vector3.new(0.348, -0.070, 0.360), L = Vector3.new(0.348, -0.070, -0.360) },
 	maklaren_speedtayl = { R = Vector3.new(0.398, -0.050, 0.370), L = Vector3.new(0.399, -0.050, -0.370) },
 	mazeratti_gt = { R = Vector3.new(0.419, -0.110, 0.350), L = Vector3.new(0.419, -0.110, -0.350) },

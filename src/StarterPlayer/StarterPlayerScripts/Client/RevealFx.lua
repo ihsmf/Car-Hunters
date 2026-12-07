@@ -466,7 +466,7 @@ function RevealFx.BodyBox(model, pivot)
 	for _, it in ipairs(all) do
 		local n = lname(it.part.Name)
 		local dx = it.pos.X - center.X
-		if math.abs(dx) > size.X * 0.15 then
+		if not it.skip and math.abs(dx) > size.X * 0.15 then
 			if anyIn(n, HEADISH) and not anyIn(n, { "headrest", "headliner" }) then
 				vote += dx > 0 and 1 or -1
 			elseif anyIn(n, TAILISH) then
@@ -474,7 +474,8 @@ function RevealFx.BodyBox(model, pivot)
 			end
 		end
 	end
-	return center, size, vote < 0 and -1 or 1, all
+	-- the installer already puts the nose on +X (CarStoreTool front vote): only a clear majority turns it around
+	return center, size, vote <= -3 and -1 or 1, all
 end
 
 -- fractions of the body box (front-relative: f forward, u up, r = car's right) <-> car-local point

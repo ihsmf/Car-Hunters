@@ -838,13 +838,12 @@ local FRONT_YAW = {
 	[119003203375239] = 180, -- Continental
 	[12243147019] = 180, -- LFA
 	[14141792426] = 180, -- Revuelto
+	[1072890803] = 180, -- Centodieci: weak vote, the front render showed the tail light bar and exhausts
 }
 -- Keyed by CAR id, applied on top of the automatic front (seat / vote), so whichever candidate installs keeps the
 -- fix. Checked by eye with tools/orient_audit.luau + tools/orient_view.py (build/orient/<carId>.png).
 -- Tool.Flip prints the line to paste here.
-local FRONT_YAW_BY_CAR = {
-	bugati_tsentodieci = 180, -- weak vote; the front render showed the tail light bar and exhausts
-}
+local FRONT_YAW_BY_CAR = {}
 Tool.FrontYaw, Tool.FrontYawByCar = FRONT_YAW, FRONT_YAW_BY_CAR
 function Tool.Install(carId, assetId, yaw)
 	local def = CarConfig.ById[carId]
@@ -883,6 +882,7 @@ function Tool.Install(carId, assetId, yaw)
 	elseif score ~= 0 then
 		forward, source = score < 0 and -axis or axis, "vote"
 	end
+	local voted = source == "vote" -- kept for realign(): `source` below is only the FrontSource label
 	local finalYaw = yaw or assetYaw or FRONT_YAW_BY_CAR[carId] or 0
 	if yaw or FRONT_YAW_BY_CAR[carId] then
 		source = "table"
@@ -898,7 +898,7 @@ function Tool.Install(carId, assetId, yaw)
 	-- when the vote decided the front, ask it again along the new axis
 	local function realign()
 		local fwd = Vector3.new(1, 0, 0)
-		if source == "vote" and Tool.FrontScore(ev, fwd, xf) < 0 then
+		if voted and Tool.FrontScore(ev, fwd, xf) < 0 then
 			fwd = -fwd
 		end
 		local _, step = normalize(car, fwd)
