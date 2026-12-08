@@ -3,6 +3,7 @@
 --   Alt+3 docks gate timer restart       Alt+4 start the next server event (repeat to cycle)
 --   Alt+5 industrial boom gate drops in 2.5 s (both barrier roads shift together)
 --   Alt+6 desert wind gust in 3.5 s (vanes + countdown first)
+--   Alt+7 south drawbridge leaf blinks in 1 s, then clears and lifts
 local RunService = game:GetService("RunService")
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
@@ -13,7 +14,7 @@ local Net = require(Shared:WaitForChild("Net"))
 local Owner = require(Shared:WaitForChild("Owner"))
 
 local StudioTest = {}
-local KEYS = { [Enum.KeyCode.One] = "fall", [Enum.KeyCode.Two] = "bosssleep", [Enum.KeyCode.Three] = "gate", [Enum.KeyCode.Four] = "event", [Enum.KeyCode.Five] = "barrier", [Enum.KeyCode.Six] = "gust" }
+local KEYS = { [Enum.KeyCode.One] = "fall", [Enum.KeyCode.Two] = "bosssleep", [Enum.KeyCode.Three] = "gate", [Enum.KeyCode.Four] = "event", [Enum.KeyCode.Five] = "barrier", [Enum.KeyCode.Six] = "gust", [Enum.KeyCode.Seven] = "bridge" }
 
 function StudioTest.Start()
 	if not RunService:IsStudio() or not Owner.Is(Players.LocalPlayer) then

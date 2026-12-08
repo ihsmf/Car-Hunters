@@ -1195,6 +1195,75 @@ local function buildGustProps(ctx, zone)
 	end
 end
 
+-- v31 Bridge: the middle bridge = two drawbridge leaves (hinged at the banks) and a safe island between them. Each leaf
+-- is a Model tagged BridgeLeaf (pivot on the hinge, flat at rest); the client lifts it on the shared schedule
+-- (TrafficMath.BridgeState) and shows the signals; the side bridges stay put (the long way round).
+local function buildDrawbridge(ctx, riv)
+	local f = ctx.f
+	local B = MapConfig.Bridge
+	local x, w = B.x, B.w
+	local YEL, DARK = C(255, 200, 40), C(28, 28, 32)
+	-- island: a solid concrete pier, deck level, with a SAFE marking and posts
+	local isl = Part(f.Roads, "SafeIsland", Vector3.new(w + 6, 14, B.island), CFrame.new(x, -6.6, B.zc), C(176, 172, 164), M.Concrete)
+	local mark = Part(f.Roads, "SafeIslandMark", Vector3.new(w - 2, 0.1, B.island - 3), CFrame.new(x, 0.45, B.zc), C(60, 190, 90), M.SmoothPlastic, { collide = false, cast = false })
+	Label(mark, Enum.NormalId.Top, "SAFE ISLAND", C(255, 255, 255))
+	for _, sx in ipairs({ -1, 1 }) do
+		Part(f.Roads, "IslandRail", Vector3.new(0.4, 0.4, B.island), CFrame.new(x + sx * (w / 2 + 2.8), 3.2, B.zc), C(240, 240, 240), M.Metal, { collide = false })
+		for _, sz in ipairs({ -1, 1 }) do
+			Part(f.Roads, "IslandPost", Vector3.new(0.6, 3, 0.6), CFrame.new(x + sx * (w / 2 + 2.8), 1.9, B.zc + sz * (B.island / 2 - 0.5)), C(240, 240, 240), M.Metal)
+		end
+	end
+	isl:SetAttribute("SafeIsland", true)
+	for i, sp in ipairs(B.spans) do
+		local L = sp.z2 - sp.z1
+		local hinge = CFrame.new(x, -0.1, sp.hinge)
+		local leaf = Instance.new("Model")
+		leaf.Name = "BridgeLeaf"
+		local pivot = Part(leaf, "LeafHinge", Vector3.new(w, 1.2, 1.2), hinge, C(60, 62, 70), M.Metal, { shape = CYL, collide = false })
+		pivot.CFrame = hinge * CFrame.Angles(0, 0, 0)
+		local at = function(dz, y)
+			return hinge * CFrame.new(0, y or 0, sp.dir * dz)
+		end
+		local deck = Prefabs.FromTemplate("R_BridgeLeaf", leaf, hinge * CFrame.Angles(0, (sp.dir > 0) and 0 or math.pi, 0), { scale = L / 25 }) -- Blender (make_rush.py)
+		if not deck then
+			Part(leaf, "LeafDeck", Vector3.new(w, 1, L), at(L / 2), C(150, 104, 62), M.Wood)
+			for _, sx in ipairs({ -1, 1 }) do
+				Part(leaf, "LeafRail", Vector3.new(0.4, 0.4, L), at(L / 2, 3.3) * CFrame.new(sx * (w / 2 - 0.2), 0, 0), C(240, 240, 240), M.Metal, { collide = false })
+				for dz = 1, L - 1, 6 do
+					Part(leaf, "LeafPost", Vector3.new(0.4, 3, 0.4), at(dz, 2) * CFrame.new(sx * (w / 2 - 0.2), 0, 0), C(240, 240, 240), M.Metal, { collide = false })
+				end
+			end
+		end
+		-- hazard stripes across the tip and the hinge end (the client blinks them) + two tip beacons
+		for _, dz in ipairs({ 0.8, L - 0.8 }) do
+			for k = 0, 7 do
+				Part(leaf, "LeafStripe", Vector3.new(w / 8, 0.12, 1.4), at(dz, 0.46) * CFrame.new(-w / 2 + (k + 0.5) * w / 8, 0, 0), (k % 2 == 0) and YEL or DARK, M.SmoothPlastic, { collide = false, cast = false })
+			end
+		end
+		for _, sx in ipairs({ -1, 1 }) do
+			Part(leaf, "LeafLamp", Vector3.new(0.9, 0.9, 0.9), at(L - 0.6, 3.9) * CFrame.new(sx * (w / 2 - 0.2), 0, 0), C(255, 150, 30), M.SmoothPlastic, { collide = false, cast = false })
+		end
+		leaf.PrimaryPart = pivot
+		leaf:SetAttribute("Span", i)
+		leaf.Parent = f.Roads
+		CollectionService:AddTag(leaf, "BridgeLeaf")
+		-- signals at both ends of the leaf, facing whoever is about to step on: one on the bank, one on the island
+		for _, e in ipairs({ { z = sp.hinge - sp.dir * 2.5, face = -sp.dir }, { z = (sp.dir > 0) and (sp.z2 + 2) or (sp.z1 - 2), face = sp.dir } }) do
+			local hx = x + w / 2 + 1.6
+			Part(f.StreetProps, "BridgeSignalPole", Vector3.new(0.5, 9, 0.5), CFrame.new(hx, 0.4 + 4.5, e.z), C(52, 56, 64), M.Metal)
+			local head = Part(f.StreetProps, "BridgeSignalHead", Vector3.new(3.4, 4.2, 0.8), CFrame.lookAt(Vector3.new(hx, 8.4, e.z), Vector3.new(hx, 8.4, e.z + e.face * 10)), C(24, 24, 28), M.Metal)
+			head:SetAttribute("Span", i)
+			CollectionService:AddTag(head, "BridgeSignal")
+		end
+	end
+	-- sign on the south bank, read before the river
+	local sz = riv.z1 - 7
+	local sign = Part(f.StreetProps, "HazardSign", Vector3.new(22, 3, 0.6), CFrame.new(x - 20, 6, sz) * CFrame.Angles(0, math.pi, 0), C(60, 170, 230), M.SmoothPlastic)
+	Part(f.StreetProps, "HazardSignPole", Vector3.new(0.5, 6, 0.5), CFrame.new(x - 20, 3, sz + 0.5), C(52, 56, 64), M.Metal)
+	Label(sign, Enum.NormalId.Front, "DRAWBRIDGE LIFTS - WAIT ON THE ISLAND OR USE THE SIDE BRIDGES", DARK)
+	Label(sign, Enum.NormalId.Back, "DRAWBRIDGE LIFTS - WAIT ON THE ISLAND OR USE THE SIDE BRIDGES", DARK)
+end
+
 local buildRail, buildRiver, buildArena -- forward
 local function buildRoad(ctx, road, pal, zid)
 	local f = ctx.f
@@ -1591,6 +1660,10 @@ buildRiver = function(ctx, riv, pal)
 		Part(f.Ground, "RiverBank", Vector3.new(2 * PHW, 9, 2), CFrame.new(0, -4.5, zc + s * (len / 2 + 1)), C(150, 140, 126), M.Concrete)
 	end
 	for _, b in ipairs(riv.bridges) do
+		if b.lift and MapConfig.Bridge then
+			buildDrawbridge(ctx, riv)
+			continue
+		end
 		Part(f.Roads, "BridgeDeck", Vector3.new(b.w, 1, len + 6), CFrame.new(b.x, -0.1, zc), C(150, 104, 62), M.Wood)
 		for _, s in ipairs({ -1, 1 }) do
 			Part(f.Roads, "BridgeRail", Vector3.new(0.4, 0.4, len + 6), CFrame.new(b.x + s * (b.w / 2 - 0.2), 3.2, zc), C(240, 240, 240), M.Metal, { collide = false })

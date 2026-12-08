@@ -5,6 +5,8 @@
 --   Circuit: the LAST car of each pack carries a tall checkered flag; cross once it has passed
 --   Desert: wind vanes turn to the coming gust (arrow + sock) with a countdown, a HUD arrow in the district; the gust
 --           push itself is applied here (client movement, TrafficMath.GustStep: capped, never off a kerb into a lane)
+--   Bridge: drawbridge leaves blink (stripes + beacons + signals LIFTING IN n), then CLEAR OFF pushes anyone on a leaf
+--           to its nearer end (bank or island) while it is still flat, then the leaf lifts; signals count down to GO
 -- Every warning uses words / shapes / motion, never colour alone, and none needs sound.
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -486,7 +488,94 @@ local function desert(t, camCF, hrp)
 	end
 end
 
--- client movement: the gust push (desert), straight along z
+---------------------------------------------------------------- Bridge
+local BR = MapConfig.Bridge
+local leafBase = {}
+local function bridge(t, camZ)
+	if not BR or math.abs(camZ - BR.zc) > nearDist() then
+		return
+	end
+	local blink = math.floor(os.clock() * 3) % 2 == 0
+	for _, leaf in ipairs(tagList("BridgeLeaf")) do
+		local sp = BR.spans[leaf:GetAttribute("Span")]
+		if sp and leaf.PrimaryPart then
+			local base = leafBase[leaf]
+			if not base then
+				base = { cf = leaf:GetPivot(), stripes = {}, lamps = {} }
+				for _, d in ipairs(leaf:GetDescendants()) do
+					if d.Name == "LeafStripe" then
+						table.insert(base.stripes, { p = d, c = d.Color })
+					elseif d.Name == "LeafLamp" then
+						table.insert(base.lamps, d)
+					end
+				end
+				leafBase[leaf] = base
+			end
+			local st, _, lift = TrafficMath.BridgeState(sp, t)
+			local goal = base.cf * CFrame.Angles(-sp.dir * math.rad(BR.angle) * lift, 0, 0)
+			if leaf:GetPivot().LookVector:Dot(goal.LookVector) < 0.999999 then
+				leaf:PivotTo(goal)
+			end
+			local warn = st ~= "down"
+			local lampMat = (warn and blink) and Enum.Material.Neon or Enum.Material.SmoothPlastic
+			for _, l in ipairs(base.lamps) do
+				if l.Material ~= lampMat then
+					l.Material = lampMat
+				end
+			end
+			-- stripes flash (swap yellow / dark) while warning: motion, not only colour
+			local swap = warn and blink
+			if base.swapped ~= swap then
+				base.swapped = swap
+				for i, sdat in ipairs(base.stripes) do
+					local other = base.stripes[(i % 8 == 0) and (i - 1) or (i + 1)]
+					sdat.p.Color = swap and other.c or sdat.c
+				end
+			end
+		end
+	end
+	for _, head in ipairs(tagList("BridgeSignal")) do
+		local sp = BR.spans[head:GetAttribute("Span")]
+		if sp then
+			local st, left = TrafficMath.BridgeState(sp, t)
+			local icon, word, count, color, frac
+			if st == "down" then
+				local toLift = left + BR.warn + BR.push
+				icon, word, color = "✔", "GO", GREEN
+				count = toLift <= 9 and string.format("LIFTS IN %d", math.ceil(toLift)) or ""
+				frac = math.clamp(left / BR.open, 0, 1)
+			elseif st == "blink" then
+				icon, word, color = blink and "⚠" or "", "LIFTING", AMBER
+				count = string.format("IN %d", math.ceil(left + BR.push))
+				frac = left / BR.warn
+			elseif st == "clear" then
+				icon, word, color = "⇆", "CLEAR OFF", RED
+				count = "STEP OFF"
+				frac = 0
+			else
+				local toDown = (st == "lowering") and left or ((st == "up") and (left + BR.move) or (left + BR.up + BR.move))
+				icon, word, color = "✋", "BRIDGE UP", RED
+				count = string.format("DOWN IN %d", math.ceil(toDown))
+				frac = 0
+			end
+			local key = string.format("%s|%s|%s|%d", word, icon, count, math.floor(frac * 40))
+			if shownState[head] ~= key then
+				shownState[head] = key
+				for _, g in ipairs(lightGui(head)) do
+					g.icon.Text = icon
+					g.icon.TextColor3 = color
+					g.word.Text = word
+					g.word.TextColor3 = color
+					g.count.Text = count
+					g.bar.BackgroundColor3 = color
+					g.bar.Size = UDim2.fromScale(frac, 1)
+				end
+			end
+		end
+	end
+end
+
+-- client movement: the gust push (desert) and the drawbridge clear-off push (bridge), straight along z
 local function push(dt)
 	local char = Players.LocalPlayer.Character
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
@@ -499,6 +588,9 @@ local function push(dt)
 	local dz = 0
 	if G and p.Z > G.z1 - 2 and p.Z < G.z2 + 2 then
 		dz = TrafficMath.GustStep(p.X, p.Z, t, dt)
+	end
+	if BR and math.abs(p.Z - BR.zc) < 60 then
+		dz = dz + TrafficMath.BridgePush(p.X, p.Y, p.Z, t) * dt
 	end
 	if dz ~= 0 then
 		hrp.CFrame = hrp.CFrame + Vector3.new(0, 0, dz)
@@ -529,6 +621,7 @@ function Hazards.Start()
 		industrial(t, camZ, near)
 		neon(t, lanes)
 		circuit(t, lanes)
+		bridge(t, camZ)
 		if G then
 			local char = Players.LocalPlayer.Character
 			desert(t, cam.CFrame, char and char:FindFirstChild("HumanoidRootPart"))
