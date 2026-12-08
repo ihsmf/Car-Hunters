@@ -1132,6 +1132,16 @@ local function buildBarrier(ctx, road, pal)
 	Label(sign, Enum.NormalId.Back, "GATE STOPS TRAFFIC - CROSS ON WALK", DARK)
 end
 
+-- v31: a sign on the kerb before a hazard road (seen from the safe sidewalk before the first lane)
+local function hazardSign(ctx, road, x, text, color)
+	local f = ctx.f
+	local sz = road.z - road.width / 2 - MapConfig.SidewalkWidth - 6
+	local sign = Part(f.StreetProps, "HazardSign", Vector3.new(18, 3, 0.6), CFrame.new(x, 6, sz) * CFrame.Angles(0, math.pi, 0), color, M.SmoothPlastic)
+	Part(f.StreetProps, "HazardSignPole", Vector3.new(0.5, 6, 0.5), CFrame.new(x, 3, sz + 0.5), C(52, 56, 64), M.Metal)
+	Label(sign, Enum.NormalId.Front, text, C(20, 20, 24))
+	Label(sign, Enum.NormalId.Back, text, C(20, 20, 24))
+end
+
 local buildRail, buildRiver, buildArena -- forward
 local function buildRoad(ctx, road, pal, zid)
 	local f = ctx.f
@@ -1253,6 +1263,9 @@ local function buildRoad(ctx, road, pal, zid)
 	end
 	if road.barrier then
 		buildBarrier(ctx, road, pal)
+	end
+	if road.laneChange then
+		hazardSign(ctx, road, -14, "BLINKING CAR = IT CHANGES LANE", C(255, 180, 30))
 	end
 	if zid == "highway" then
 		for _, s in ipairs({ -1, 1 }) do

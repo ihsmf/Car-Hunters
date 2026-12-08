@@ -149,9 +149,9 @@ MapConfig.Roads = {
 		speed = { 45, 60 }, spacing = { 70, 95 }, kinds = { "truck", "pickup", "service" }, surge = 0.2,
 		barrier = { x = 0, offset = 9 } },
 	{ id = 7, zone = "neon", z = 886, width = 40, lanesPerSide = 2, laneWidth = 9, median = 4,
-		speed = { 68, 84 }, spacing = { 70, 95 }, kinds = { "proto", "supercar", "sport" } },
+		speed = { 68, 84 }, spacing = { 70, 95 }, kinds = { "proto", "supercar", "sport" }, laneChange = { every = 9, chance = 0.45 } },
 	{ id = 8, zone = "neon", z = 979, width = 40, lanesPerSide = 2, laneWidth = 9, median = 4,
-		speed = { 72, 90 }, spacing = { 65, 90 }, kinds = { "proto", "supercar", "sport" } },
+		speed = { 72, 90 }, spacing = { 65, 90 }, kinds = { "proto", "supercar", "sport" }, laneChange = { every = 9, chance = 0.45 } },
 }
 
 
