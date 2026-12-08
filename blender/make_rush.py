@@ -9,6 +9,10 @@ Models (1 Blender unit = 1 stud; Blender +X = Roblox +X (front), +Z = up, -Y = R
   R_SleepZzz       boss sleep prop: a big "Zzz" over the cab while it sleeps (BossFx)
   R_CoverBlock     desert wind cover: jersey-profile concrete block 8 x 3 x 4.5 with a yellow chevron band (BuildCityMap)
   R_BridgeLeaf     bridge drawbridge leaf: deck + girders + rails, origin on the hinge, 25 long to +Z (BuildCityMap)
+  R_BaggageTug     airport baggage tug: 7 x 4.6, yellow body, cab, roof beacon, front +X, origin on the ground (BuildCityMap)
+  R_BagTrailer     airport baggage cart: 8 x 4.6 flat bed with suitcases and a frame, tow bar to +X (BuildCityMap)
+  R_FloodBeacon    storm flood beacon: banded post with depth marks and a lamp ("Glow" mesh, the client flashes it)
+  R_Bollard        city safe-island bollard: white post, green reflective band, yellow cap, 3 high
 Mesh names are looks (ModelLooks.lua): ModelService colours them in Luau."""
 import math, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -200,6 +204,64 @@ for s in (-1, 1):
     g["Metal"].append(cyl((x, -0.2, 0), 0.9, 0.8, axis="x", verts=20))
 g["Dark"].append(cyl((0, -0.2, 0), 0.55, W - 2.4, axis="x", verts=16))
 roots.append(finish("R_BridgeLeaf", g))
+
+# ---------------------------------------------------------------- R_BaggageTug: 7 long (+X front), 4.6 wide, ~4.4 high
+g = G("Yellow", "Dark", "Rubber", "Window", "Orange", "Metal")
+L, W = 7.0, 4.6
+g["Dark"].append(bx(-L / 2, L / 2, -W / 2, W / 2, 0.45, 0.85))
+g["Yellow"].append(bx(-L / 2 + 0.1, L / 2 - 0.2, -W / 2 + 0.1, W / 2 - 0.1, 0.85, 2.4, bev=0.25))
+g["Dark"].append(bx(L / 2 - 0.3, L / 2 + 0.05, -W / 2 + 0.3, W / 2 - 0.3, 0.6, 1.6, bev=0.1))  # bumper
+g["Yellow"].append(bx(-2.6, -0.2, -W / 2 + 0.25, W / 2 - 0.25, 2.4, 2.7))
+for x in (-2.5, -0.3):
+    for y in (-W / 2 + 0.35, W / 2 - 0.35):
+        g["Dark"].append(bx(x - 0.1, x + 0.1, y - 0.1, y + 0.1, 2.7, 4.2))
+g["Yellow"].append(bx(-2.7, -0.1, -W / 2 + 0.15, W / 2 - 0.15, 4.2, 4.4, bev=0.08))
+g["Window"].append(bx(-0.3, -0.15, -W / 2 + 0.45, W / 2 - 0.45, 2.75, 4.1))
+g["Orange"].append(cyl((-1.4, 0, 4.65), 0.35, 0.5, verts=14))
+for x in (-L / 2 + 1.3, L / 2 - 1.3):
+    for y in (-W / 2 + 0.25, W / 2 - 0.25):
+        g["Rubber"].append(cyl((x, y, 0.7), 0.7, 0.55, axis="y", verts=18))
+g["Metal"].append(bx(-L / 2 - 0.9, -L / 2, -0.15, 0.15, 0.8, 1.0))  # tow hitch
+roots.append(finish("R_BaggageTug", g))
+
+# ---------------------------------------------------------------- R_BagTrailer: 8 long, 4.6 wide flat cart with bags
+g = G("Metal", "Frame", "Rubber", "Red", "Blue", "Green", "Yellow", "Dark")
+L, W = 8.0, 4.6
+g["Frame"].append(bx(-L / 2, L / 2, -W / 2, W / 2, 1.25, 1.75))
+for x in (-L / 2 + 0.15, L / 2 - 0.15):
+    for y in (-W / 2 + 0.15, W / 2 - 0.15):
+        g["Metal"].append(bx(x - 0.12, x + 0.12, y - 0.12, y + 0.12, 1.75, 3.9))
+for y in (-W / 2 + 0.15, W / 2 - 0.15):
+    g["Metal"].append(bx(-L / 2, L / 2, y - 0.1, y + 0.1, 3.7, 3.9))
+bags = [("Red", -2.6, -1.1, 1.3), ("Blue", -2.6, 1.0, 1.0), ("Green", -0.6, -1.0, 1.5), ("Yellow", -0.5, 1.1, 1.1),
+        ("Dark", 1.5, -1.0, 1.2), ("Red", 1.6, 1.0, 1.4), ("Blue", 3.0, 0.0, 0.9)]
+for look, x, y, h in bags:
+    g[look].append(bx(x - 0.8, x + 0.8, y - 0.9, y + 0.9, 1.75, 1.75 + h, bev=0.12))
+g["Metal"].append(bx(L / 2, L / 2 + 1.6, -0.12, 0.12, 0.9, 1.1))  # tow bar to the unit in front
+for x in (-L / 2 + 1.2, L / 2 - 1.2):
+    for y in (-W / 2 + 0.25, W / 2 - 0.25):
+        g["Rubber"].append(cyl((x, y, 0.7), 0.7, 0.5, axis="y", verts=18))
+roots.append(finish("R_BagTrailer", g))
+
+# ---------------------------------------------------------------- R_FloodBeacon: banded post, depth marks, lamp on top
+g = G("Dark", "Yellow", "White", "Glow", "Concrete")
+g["Concrete"].append(cyl((0, 0, 0.2), 0.8, 0.4, verts=16))
+g["Dark"].append(cyl((0, 0, 3.2), 0.25, 6.0, verts=12))
+for k in range(4):
+    g["Yellow"].append(cyl((0, 0, 0.7 + k * 0.5), 0.3, 0.25, verts=12))  # depth bands: the water climbs past them
+g["White"].append(bx(0.25, 0.75, -0.05, 0.05, 0.6, 2.4))
+g["Dark"].append(cyl((0, 0, 6.3), 0.55, 0.2, verts=16))
+g["Glow"].append(cyl((0, 0, 6.85), 0.6, 1.0, verts=16, bev=0.1))
+g["Dark"].append(cyl((0, 0, 7.45), 0.5, 0.2, verts=16))
+roots.append(finish("R_FloodBeacon", g))
+
+# ---------------------------------------------------------------- R_Bollard: safe-island bollard, 3 high
+g = G("White", "Green", "Yellow", "Concrete")
+g["Concrete"].append(cyl((0, 0, 0.1), 0.6, 0.2, verts=16))
+g["White"].append(cyl((0, 0, 1.5), 0.45, 2.6, verts=18))
+g["Green"].append(cyl((0, 0, 2.2), 0.48, 0.5, verts=18))
+g["Yellow"].append(cyl((0, 0, 2.95), 0.47, 0.3, verts=18, bev=0.1))
+roots.append(finish("R_Bollard", g))
 
 for r in roots:
     r.location = (0, 0, 0)
