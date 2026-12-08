@@ -68,7 +68,7 @@ for ri, road in ipairs(MapConfig.Roads) do
 				local lane = {
 					road = ri, index = #M.Lanes + 1, side = side, dir = dir, z = road.z + zoff, laneNo = i,
 					speed = sh.speed, count = #offsets, spacing = pk.spacing, offsets = offsets, kinds = kinds,
-					colors = colors, phase = sh.phase, loop = sh.loop, packLast = packLast, packFirst = packFirst,
+					colors = colors, phase = sh.phase, loop = sh.loop, packLast = packLast, packFirst = packFirst, packs = pk,
 					surgeW = sh.surgeW, surgeA = sh.surgeA, surgePhase = sh.surgePhase,
 				}
 				table.insert(lanes, lane)

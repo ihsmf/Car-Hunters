@@ -162,6 +162,9 @@ function Renderer.Start()
 							if lane.weaveA or lane.lc then -- drift weave / v31 neon lane change
 								cf = cf * CFrame.Angles(0, TrafficMath.CarYaw(lane, k, t), 0)
 							end
+							if lane.packs and math.abs(x) > -TrafficMath.MinX - 1 then
+								cf = parked -- v31 circuit packs run a double loop: hidden while out past the tunnel ends
+							end
 							table.insert(parts, root)
 							table.insert(cfs, cf)
 						end

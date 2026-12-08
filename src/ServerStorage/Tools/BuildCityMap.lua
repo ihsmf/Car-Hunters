@@ -1267,6 +1267,9 @@ local function buildRoad(ctx, road, pal, zid)
 	if road.laneChange then
 		hazardSign(ctx, road, -14, "BLINKING CAR = IT CHANGES LANE", C(255, 180, 30))
 	end
+	if road.packs then
+		hazardSign(ctx, road, -14, "RACERS IN PACKS - CROSS AFTER THE FLAG", C(255, 210, 40))
+	end
 	if zid == "highway" then
 		for _, s in ipairs({ -1, 1 }) do
 			local x = s * nx(75)
