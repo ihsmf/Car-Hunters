@@ -104,7 +104,7 @@ local function collect(roots, profile)
 		end
 	end
 	if profile then
-		for _, key in ipairs({ "coin", "backpack", "garage", "teleport", "settings", "shop", "jobs", "gift", "index" }) do
+		for _, key in ipairs({ "coin", "backpack", "garage", "teleport", "settings", "shop", "gift", "index" }) do
 			add(Icons.Get(key))
 		end
 	else

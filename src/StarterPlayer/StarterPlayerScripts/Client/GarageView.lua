@@ -1199,7 +1199,7 @@ local function buildGui(s)
 		s.goFloor(s.floor - 1)
 	end })
 
-	-- bottom bar (v31: PARK BEST, SELL COMMONS, STORAGE, BACKPACK, OTHER CARS; v32: + MORE -> REBIRTH / JOBS / TRADE)
+	-- bottom bar (v31: PARK BEST, SELL COMMONS, STORAGE, BACKPACK, OTHER CARS; v32: + MORE -> REBIRTH / TRADE)
 	-- 6 buttons: the width shrinks to the screen (the safe area insets come later: keep a margin)
 	local bh = ph and 70 or 78
 	local bw = math.clamp(math.floor((logical(s).X - 80 - 12 * 5) / 6), 80, ph and 104 or 190)
@@ -1252,16 +1252,16 @@ local function buildGui(s)
 		OnClick = function()
 			hudPanel("index")
 		end })
-	-- v32 MORE: the panels that lost their HUD buttons (REBIRTH, JOBS, TRADE) in one small pop-up above the bar
+	-- v32 MORE: the panels that lost their HUD buttons (REBIRTH, TRADE) in one small pop-up above the bar (jobs are gone)
 	s.bar.more = K.toy(bar, { Name = "More", Text = "MORE", Color = P.yellow, Size = UDim2.fromOffset(bw, bh), TextSize = ph and 15 or 22, LayoutOrder = 6, ZIndex = 12,
 		OnClick = function()
 			more.Visible = not more.Visible
 		end })
 	more = new("Frame", { Name = "MoreMenu", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -bh - 30),
-		Size = UDim2.fromOffset(bw * 3 + 24, bh), Visible = false, ZIndex = 13 }, s.safe)
+		Size = UDim2.fromOffset(bw * 2 + 12, bh), Visible = false, ZIndex = 13 }, s.safe)
 	K.list(more, Enum.FillDirection.Horizontal, 12, Enum.HorizontalAlignment.Center)
 	s.more = more
-	for i, it in ipairs({ { "Rebirth", "REBIRTH", P.cyan, "rebirth" }, { "Jobs", "JOBS", P.orange, "jobs" }, { "Trade", "TRADE", P.blue, "tradeList" } }) do
+	for i, it in ipairs({ { "Rebirth", "REBIRTH", P.cyan, "rebirth" }, { "Trade", "TRADE", P.blue, "tradeList" } }) do
 		K.toy(more, { Name = it[1], Text = it[2], Color = it[3], Size = UDim2.fromOffset(bw, bh), TextSize = ph and 15 or 22, LayoutOrder = i, ZIndex = 14,
 			OnClick = function()
 				hudPanel(it[4])

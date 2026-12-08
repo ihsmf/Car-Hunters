@@ -48,6 +48,10 @@ local function build()
 	w.btn = K.toy(holder, { Text = T("boss_throw"), Sub = T("boss_hint"), Icon = "🔧", Color = K.P.red, Size = UDim2.fromOffset(280, 130), AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0, 10), TextSize = 30, SubSize = 20, OnClick = press })
 	w.holder = holder
+	-- v32: just above the bottom run status row (CARRYING · COMBO · RISK)
+	UI.OnLayout(function(lay)
+		holder.Position = UDim2.new(0.5, 0, 1, -(lay.runTop + 10))
+	end)
 	UI.BindPadWhileVisible(holder, "PadBossThrow", Enum.KeyCode.ButtonX, press) -- gamepad: X = THROW TO SURVIVE
 end
 

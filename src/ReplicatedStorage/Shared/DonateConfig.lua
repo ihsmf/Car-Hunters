@@ -23,7 +23,8 @@ DonateConfig.Passes = {
 	{ id = "big_backpack", tab = "pass", icon = "🎒", name = "Huge Backpack", desc = "Double loot capacity", price = 149 },
 	{ id = "auto_collect", tab = "pass", icon = "🧲", name = "Mega Magnet", desc = "Double pickup radius", price = 199 },
 	{ id = "golden_car", tab = "pass", icon = "🏎️", name = "Golden Magnat GT", desc = "Gold supercar (+488K/s) + x2 income forever, kept on rebirth", price = 499 },
-	{ id = "double_contracts", tab = "pass", icon = "📜", name = "Contract Boss", desc = "x2 contract rewards", price = 149 },
+	-- v32: jobs are removed, so this pass is retired: kept for owners' saved passes, never shown or sold
+	{ id = "double_contracts", tab = "pass", icon = "📜", name = "Contract Boss", desc = "x2 contract rewards", price = 149, retired = true },
 	{ id = "fast_trap", tab = "pass", icon = "⚡", name = "Fast Trap", desc = "Throw parts twice as often", price = 99 },
 	{ id = "golden_garage", tab = "pass", icon = "👑", name = "Golden Garage", desc = "Gold garage skin, +20% income", price = 249 },
 }
@@ -40,7 +41,7 @@ end
 -- random = true: the item changes a random outcome. Roblox requires hiding paid random items where
 -- PolicyService says ArePaidRandomItemsRestricted (client hides, server refuses).
 function DonateConfig.Available(it, productIds, isStudio, randomRestricted)
-	if it.random and randomRestricted then
+	if it.retired or (it.random and randomRestricted) then
 		return false
 	end
 	local id = it.isPass and productIds.passes[it.id] or productIds.products[it.id]

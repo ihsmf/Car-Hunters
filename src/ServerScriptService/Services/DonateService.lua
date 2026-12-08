@@ -183,7 +183,7 @@ Donate.RefreshPasses = refreshPasses
 
 function Donate.Request(player, key)
 	local item = type(key) == "string" and DonateConfig.ById[key]
-	if not item or not S.Data.RateLimit(player, "donate", 1) then
+	if not item or item.retired or not S.Data.RateLimit(player, "donate", 1) then
 		return
 	end
 	local sess = S.Data.Get(player)

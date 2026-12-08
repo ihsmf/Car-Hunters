@@ -111,12 +111,16 @@ local function buildEye()
 	eyeGui.ResetOnSpawn = false
 	eyeGui.DisplayOrder = 100
 	eyeGui.Enabled = false
+	-- v32: in the Roblox topbar row, where HIDE UI was (its right end)
+	pcall(function()
+		eyeGui.ScreenInsets = Enum.ScreenInsets.TopbarSafeInsets
+	end)
 	local btn = Instance.new("TextButton")
 	btn.Name = "ShowUI"
 	btn.Text = ""
 	btn.AutoButtonColor = false
-	btn.AnchorPoint = Vector2.new(1, 0)
-	btn.Position = UDim2.new(1, -150, 0, 10)
+	btn.AnchorPoint = Vector2.new(1, 0.5)
+	btn.Position = UDim2.new(1, -12, 0.5, 0)
 	btn.Size = UDim2.fromOffset(44, 44)
 	btn.BackgroundColor3 = Color3.new(0, 0, 0)
 	btn.BackgroundTransparency = 0.8
@@ -172,9 +176,9 @@ function OwnerTools.Start(ui, tutorial)
 	started = true
 	UI, Tutorial = ui, tutorial
 	local kit = UI.Kit()
-	kit.toy(kit.root, { Text = "HIDE UI", Color = kit.P.grey, Size = UDim2.fromOffset(70, 36),
-		AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -150, 0, 10), TextSize = 14, Depth = 4,
-		Radius = 10, ZIndex = 5, OnClick = function()
+	-- v32: a small pill at the right end of the Roblox topbar row (physical px, as tall as the Roblox buttons)
+	kit.toy(UI.TopbarRight(), { Text = "HIDE UI", Color = kit.P.grey, Size = UDim2.fromOffset(92, 44), TextSize = 16, Depth = 4,
+		Radius = 22, ZIndex = 5, OnClick = function()
 			if not UI.IsCinematic() then
 				OwnerTools.SetHidden(true)
 			end

@@ -90,7 +90,6 @@ local actions = {
 	AutoPark = function() Net.Get("AutoPark"):FireServer() end,
 	BuyPerk = function(id) Net.Get("BuyPerk"):FireServer(id) end,
 	Donate = function(id) Net.Get("Donate"):FireServer(id) end,
-	Claim = function(id) Net.Get("ClaimContract"):FireServer(id) end,
 	BuyGear = function(id) Net.Get("BuyGear"):FireServer(id) end,
 	ApplyGear = function(carUid, id) Net.Get("ApplyGear"):FireServer(carUid, id) end,
 	Rebirth = function() Net.Get("Rebirth"):FireServer() end,

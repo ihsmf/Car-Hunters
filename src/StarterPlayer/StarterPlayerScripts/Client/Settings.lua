@@ -127,12 +127,10 @@ local function slider(parent, i, key, title)
 end
 
 local function build()
-	-- SETTINGS button: 4th in the left button row (same style as SHOP / JOBS / GIFTS)
-	local brow = K.hud.leftCol:FindFirstChild("Buttons")
-	local holder = K.new("Frame", { Size = UDim2.fromOffset(66, 94), BackgroundTransparency = 1, LayoutOrder = 4 }, brow)
-	local b = K.toy(holder, { Text = "", Color = P.grey, Size = UDim2.fromOffset(66, 66), OnClick = function() UI.TogglePanel("settings") end })
-	K.hud.icon(b.face, "settings", 54, UDim2.fromOffset(6, 3)).ZIndex = b.face.ZIndex + 1
-	K.text(holder, { Text = "SETTINGS", TextSize = 15, Position = UDim2.fromOffset(-6, 72), Size = UDim2.new(1, 12, 0, 20), TextXAlignment = Enum.TextXAlignment.Center, Outline = 2.5 })
+	-- SETTINGS button: third square of the left column (same style as SHOP / GIFTS)
+	UI.LeftButton("settings", "SETTINGS", P.grey, 3, function()
+		UI.TogglePanel("settings")
+	end)
 
 	-- 4 rows x 64 px = 252 px of the 276 px content (panel 380 high: 20 px more for the row shadows).
 	-- Owner: 4 more rows + the OWNER header in a scrolling list (panel 560 high)

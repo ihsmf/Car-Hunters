@@ -716,40 +716,218 @@ function UI.Notify(payload)
 end
 
 ---------------------------------------------------------------- HUD
-local function buildHud()
-	-- left column (Figma "08 — HUD Left Clean"): no cards, outlined type, real 3D icons
-	-- bottom-left corner; on phones lifted above the movement thumbstick
-	local UIS = game:GetService("UserInputService")
-	local lift = (UIS.TouchEnabled and not UIS.KeyboardEnabled) and 210 or 0
-	hud.leftLift = lift
-	local colF = new("Frame", { Name = "LeftColumn", AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 18, 1, -16 - lift), Size = UDim2.fromOffset(280, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1 }, root)
-	list(colF, Enum.FillDirection.Vertical, 12)
-	hud.leftCol = colF
-	local function outline(l, th)
-		new("UIStroke", { Color = P.ink, Thickness = th or 2.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual }, l)
-		return l
+-- v32 layout (owner feedback "a normal, beautiful and convenient button layout on any screen"):
+--   * Roblox topbar row (TopbarUI, physical px, ScreenInsets.TopbarSafeInsets): the money pill right of the Roblox
+--     buttons (coin, "$70.6B", "+24.2M/s", VIP tag attached), HIDE UI (owner) at the right end of the row
+--   * top centre: zone pill, then the event / HOT DROP banners (UI.TopBanner), the storm gust HUD, the toast lane and
+--     the tutorial card, stacked every frame (topStack) and width-capped so they never reach the side columns
+--   * left column SHOP / GIFTS / SETTINGS (UI.LeftButton), right column TELEPORT / OPEN GARAGE / CARS, both vertically
+--     centred with one shared scale, under the boost pills (top-left) and above the touch thumbstick / jump button
+--   * bottom centre: THROW + platform card, the run status row (CARRYING · COMBO · RISK) and the hint line
+-- relayout() places everything in logical root units; the numeric check + mockups: scratchpad hud/layout.py
+local GuiService = game:GetService("GuiService")
+local TextService = game:GetService("TextService")
+local LAYOUT = {
+	EDGE = 16, LEFT_BTN = 84, LEFT_GAP = 12, RIGHT_W = 150, RIGHT_GAP = 12, PILLS_TOP = 8, PILL_ROW = 30, PILL_GAP = 6,
+	ZONE_BOTTOM = 44, BANNER_W = 380, STACK_GAP = 6, RUN_W = 460, RUN_H = 36, HINT_W = 760, PILL_H = 44,
+}
+LAYOUT.COL_L_H = 3 * LAYOUT.LEFT_BTN + 2 * LAYOUT.LEFT_GAP
+LAYOUT.COL_R_H = 100 + 132 + 100 + 2 * LAYOUT.RIGHT_GAP
+UI.LAYOUT = LAYOUT
+local layoutHooks = {}
+local topBanners = {} -- { frame, order }: shown ones stack under the zone pill
+local hudTouch = false
+
+-- the money pill grows with its text and shrinks (down to 0.7) when the topbar row is narrow
+local function fitTopbar()
+	local pill = hud.moneyPill
+	if not pill then
+		return
 	end
-	local function icon(parent, name, size, pos)
-		local img = new("ImageLabel", { Size = UDim2.fromOffset(size, size), Position = pos or UDim2.new(), BackgroundTransparency = 1, Image = Icons.Get(name) or "", ScaleType = Enum.ScaleType.Fit }, parent)
-		if img.Image == "" then -- not uploaded: a plain short word instead
-			text(img, { Text = string.upper(string.sub(name, 1, 4)), TextSize = 14, Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center })
+	local function width(t, size, font)
+		local ok, v = pcall(TextService.GetTextSize, TextService, t, size, font, Vector2.new(2000, 100))
+		return ok and v.X or #t * size * 0.6
+	end
+	local tw = math.max(width(hud.money.Text, 23, HEAD), width(hud.income.Text, 13, BODY))
+	local pw = math.ceil(46 + tw + 14)
+	pill.Size = UDim2.fromOffset(pw, LAYOUT.PILL_H)
+	local vipW = hud.vipTag.Visible and (hud.vipTag.Size.X.Offset - 6) or 0
+	local barW = hud.topBar.AbsoluteSize.X
+	if barW < 1 then
+		return
+	end
+	local rightW = hud.topRight.AbsoluteSize.X
+	local avail = barW - 8 - (rightW > 0 and rightW + 24 or 12)
+	hud.topScale.Scale = math.clamp(avail / (pw + vipW), 0.7, 1)
+end
+
+-- top centre stack (every frame: the banners come and go): zone pill, banners, gust HUD, toasts, tutorial card
+local function topStack()
+	local lay = hud.layout
+	if not lay then
+		return
+	end
+	local y = LAYOUT.ZONE_BOTTOM + LAYOUT.STACK_GAP
+	for _, b in ipairs(topBanners) do
+		local f = b.frame
+		if f.Visible and f.Parent then
+			f.Position = UDim2.new(0.5, 0, 0, y)
+			if f.Size.X.Offset ~= lay.bannerW then
+				f.Size = UDim2.fromOffset(lay.bannerW, f.Size.Y.Offset)
+			end
+			y += f.Size.Y.Offset + LAYOUT.STACK_GAP
 		end
-		return img
 	end
-	-- money
-	local money = new("Frame", { Name = "Money", Size = UDim2.fromOffset(280, 64), BackgroundTransparency = 1, LayoutOrder = 5 }, colF)
-	-- v22 coin: soft gold halo behind it (stacked circles fading outwards), a shine sweep every ~4 s,
-	-- a spin-bounce whenever money comes in (UI.CoinBounce)
-	local halo = new("Frame", { Name = "CoinGlow", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(28, 32), Size = UDim2.fromOffset(56, 56),
-		BackgroundTransparency = 1, ZIndex = 1 }, money)
-	for _, k in ipairs({ { 1.9, 0.94 }, { 1.62, 0.91 }, { 1.38, 0.88 }, { 1.16, 0.84 }, { 0.96, 0.8 } }) do
+	-- the storm gust HUD (Hazards: its own ScreenGui in physical px, IgnoreGuiInset) goes under the banners
+	local pg = Players.LocalPlayer:FindFirstChildOfClass("PlayerGui")
+	local gust = pg and pg:FindFirstChild("GustHud")
+	local box = gust and gust:FindFirstChildWhichIsA("Frame")
+	if box and gust.Enabled then
+		local inset = GuiService:GetGuiInset()
+		local py = math.floor(inset.Y + y * lay.s + 0.5)
+		if box.Position.Y.Offset ~= py then
+			box.Position = UDim2.new(0.5, 0, 0, py)
+		end
+		y += box.AbsoluteSize.Y / lay.s + LAYOUT.STACK_GAP
+	end
+	if notes.top ~= y then
+		notes.top = y
+		noteLayout()
+	end
+	hud.tutTop = y + 2 * (NOTE_H + NOTE_GAP)
+	local card = hud.tutCard
+	if card and not hud.tutInPanel and card.Position.Y.Offset ~= hud.tutTop then
+		card.Position = UDim2.new(0.5, 0, 0, hud.tutTop)
+	end
+end
+
+local function hudRelayout()
+	if not hud.side or not state.logical then
+		return
+	end
+	local L = LAYOUT
+	local W, H = state.logical.X, state.logical.Y
+	local s = state.scale or 1
+	local cam = Workspace.CurrentCamera
+	local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+	local small = math.min(vp.X, vp.Y) <= 500
+	-- Roblox touch controls, physical px from the safe area's bottom / side edges: the jump button (bottom right,
+	-- 70 px at 90 px up on small screens, 120 px at 210 px up otherwise) and the thumbstick home spot (its mirror)
+	local ctrlTop = small and 90 or 210
+	local ctrlSide = small and 95 or 180
+	local pillsBottom = L.PILLS_TOP + 2 * (L.PILL_ROW + L.PILL_GAP) - L.PILL_GAP -- two rows of boost pills reserved
+	local leftTop, rightTop = pillsBottom + 10, 12
+	local bottom = hudTouch and (H - (ctrlTop + 10) / s) or (H - L.EDGE)
+	local cs = math.min((bottom - leftTop) / L.COL_L_H, (bottom - rightTop) / L.COL_R_H, (hudTouch and small) and 1.25 or 1)
+	cs = math.max(cs, 0.4)
+	local hl, hr = L.COL_L_H * cs, L.COL_R_H * cs
+	local c = (leftTop + bottom) / 2
+	local yl = math.clamp(c - hl / 2, leftTop, math.max(leftTop, bottom - hl))
+	local yr = math.clamp(c - hr / 2, rightTop, math.max(rightTop, bottom - hr))
+	hud.leftScale.Scale, hud.sideScale.Scale = cs, cs
+	hud.leftCol.Position = UDim2.fromOffset(L.EDGE, math.floor(yl))
+	hud.side.Position = UDim2.new(1, -L.EDGE, 0, math.floor(yr))
+	hud.sideRect = { x0 = W - L.EDGE - L.RIGHT_W * cs, y0 = yr, x1 = W - L.EDGE, y1 = yr + hr, cs = cs }
+	local centreW = W - 2 * (L.EDGE + math.max(L.LEFT_BTN, L.RIGHT_W) * cs) - 2 * L.EDGE
+	-- bottom lane: on touch screens it stays between the thumbstick and the jump button
+	local laneW = hudTouch and (W - 2 * (ctrlSide + 10) / s) or (W - 2 * L.EDGE)
+	local hintH = hudTouch and 40 or 20
+	local base = 4 + hintH + 6
+	hud.layout = {
+		s = s, W = W, H = H, cs = cs, centreW = centreW, bannerW = math.floor(math.min(L.BANNER_W, centreW)),
+		hintW = math.floor(math.min(L.HINT_W, laneW)), hintH = hintH, hintSize = hudTouch and 18 or 15, base = base,
+		runW = math.floor(math.min(L.RUN_W, laneW)), runTop = base + L.RUN_H, pillsW = math.max(160, math.floor(W / 2 - L.BANNER_W / 2 - 2 * L.EDGE)),
+	}
+	hud.run.Size = UDim2.fromOffset(hud.layout.runW, L.RUN_H)
+	hud.run.Position = UDim2.new(0.5, 0, 1, -base)
+	hud.throw.holder.Position = UDim2.new(0.5, 0, 1, -base)
+	if hud.trapCard then
+		hud.trapCard.Position = UDim2.new(0.5, 0, 1, -base - 104 - 12)
+	end
+	for _, fn in ipairs(layoutHooks) do
+		task.spawn(fn, hud.layout)
+	end
+	topStack()
+	fitTopbar()
+end
+
+-- other modules: fn(layout) now and after every relayout (layout: s, W, H, cs, hintW, hintH, hintSize, base, runTop, pillsW...)
+function UI.OnLayout(fn)
+	table.insert(layoutHooks, fn)
+	if hud.layout then
+		task.spawn(fn, hud.layout)
+	end
+end
+
+-- a top-centre banner (event, hot drop): stacked under the zone pill while Visible, in `order`
+function UI.TopBanner(frame, order)
+	frame.AnchorPoint = Vector2.new(0.5, 0)
+	table.insert(topBanners, { frame = frame, order = order or 0 })
+	table.sort(topBanners, function(a, b)
+		return a.order < b.order
+	end)
+end
+
+-- the topbar row's right end (HIDE UI): children line up right to left
+function UI.TopbarRight()
+	return hud.topRight
+end
+
+-- the right column's rect in root units (DROP sits left of its bottom end)
+function UI.SideRect()
+	return hud.sideRect or { x0 = 1100, y0 = 100, x1 = 1264, y1 = 456, cs = 1 }
+end
+
+-- left column button: a square toy with the 3D icon and its label inside the bottom edge -> button api, holder
+function UI.LeftButton(iconName, label, color, order, onClick)
+	local n = LAYOUT.LEFT_BTN
+	local holder = new("Frame", { Name = label, Size = UDim2.fromOffset(n, n), BackgroundTransparency = 1, LayoutOrder = order }, hud.leftButtons)
+	local b = toy(holder, { Name = label .. "Btn", Text = "", Color = color, Size = UDim2.fromOffset(n, n), OnClick = onClick })
+	hud.icon(b.face, iconName, 52, UDim2.fromOffset((n - 52) / 2, 1)).ZIndex = b.face.ZIndex + 1
+	text(b.face, { Text = label, TextSize = 17, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -3), Size = UDim2.new(1, -8, 0, 20),
+		TextXAlignment = Enum.TextXAlignment.Center, Outline = 2.5, ZIndex = b.face.ZIndex + 2 })
+	return b, holder
+end
+
+local function refreshTopbarVisible()
+	if hud.topBar then
+		hud.topBar.Visible = not state.cine and not state.garageView
+	end
+end
+
+local function buildTopbar()
+	local tg = new("ScreenGui", { Name = "TopbarUI", ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 10 })
+	local bar = new("Frame", { Name = "Bar", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1) }, tg)
+	local inTopbar = pcall(function()
+		tg.ScreenInsets = Enum.ScreenInsets.TopbarSafeInsets
+	end)
+	if not inTopbar then
+		-- older clients: the topbar row by hand (the Roblox buttons take the first ~236 px)
+		pcall(function()
+			tg.ScreenInsets = Enum.ScreenInsets.None
+		end)
+		local top = GuiService:GetGuiInset().Y
+		bar.Position = UDim2.fromOffset(236, 0)
+		bar.Size = UDim2.new(1, -236, 0, math.max(top, LAYOUT.PILL_H))
+	end
+	hud.topGui, hud.topBar = tg, bar
+	local pill = new("Frame", { Name = "Money", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 8, 0.5, 0), Size = UDim2.fromOffset(170, LAYOUT.PILL_H),
+		BackgroundColor3 = C(16, 18, 24), BackgroundTransparency = 0.25, BorderSizePixel = 0 }, bar)
+	new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, pill)
+	new("UIStroke", { Color = C(255, 204, 51), Thickness = 1.5, Transparency = 0.35 }, pill)
+	hud.moneyPill = pill
+	hud.topScale = new("UIScale", {}, pill)
+	-- coin: soft gold halo, a shine sweep every ~4 s, a spin-bounce whenever money comes in (UI.CoinBounce)
+	local halo = new("Frame", { Name = "CoinGlow", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(23, 22), Size = UDim2.fromOffset(34, 34),
+		BackgroundTransparency = 1, ZIndex = 1 }, pill)
+	for _, k in ipairs({ { 1.3, 0.9 }, { 1.12, 0.85 }, { 0.96, 0.8 } }) do
 		local g = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(k[1], k[1]), BackgroundColor3 = C(255, 196, 48),
 			BackgroundTransparency = k[2], BorderSizePixel = 0, ZIndex = 1 }, halo)
 		new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, g)
 	end
 	local haloScale = new("UIScale", {}, halo)
-	TweenService:Create(haloScale, TweenInfo.new(1.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Scale = 1.12 }):Play() -- lives as long as the HUD
-	local coin = icon(money, "coin", 56, UDim2.fromOffset(0, 4))
+	TweenService:Create(haloScale, TweenInfo.new(1.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Scale = 1.1 }):Play() -- lives as long as the HUD
+	local coin = hud.icon(pill, "coin", 34, UDim2.fromOffset(6, 5))
 	coin.ZIndex = 2
 	hud.coin = coin
 	hud.coinScale = new("UIScale", {}, coin)
@@ -758,21 +936,59 @@ local function buildHud()
 	new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, shine)
 	local shineGrad = new("UIGradient", { Transparency = RevealFx.ShineBand(0.35, 0.14), Rotation = 25 }, shine)
 	RevealFx.Sweep(shineGrad, 0.7, 3.4)
-	hud.money = text(money, { Position = UDim2.fromOffset(64, 0), Size = UDim2.new(1, -64, 0, 42), TextSize = 40, TextColor3 = P.white, Outline = 3, ZIndex = 3 })
-	hud.income = outline(text(money, { Position = UDim2.fromOffset(65, 42), Size = UDim2.new(1, -65, 0, 20), TextSize = 18, Font = BODY, TextColor3 = C(70, 220, 100), ZIndex = 3 }), 2.5)
-	hud.moneyScale = new("UIScale", {}, money)
-	-- loot carried on this run (only while carrying)
-	local bag = new("Frame", { Name = "Carrying", Size = UDim2.fromOffset(280, 28), BackgroundTransparency = 1, Visible = false, LayoutOrder = 3 }, colF)
-	hud.bag = bag
-	hud.bagText = text(bag, { Text = "", TextSize = 17, TextColor3 = C(255, 80, 70), Size = UDim2.new(1, 0, 0, 20), Outline = 2.5 })
-	local bbar = new("Frame", { Position = UDim2.fromOffset(0, 23), Size = UDim2.fromOffset(200, 4), BackgroundColor3 = P.ink, BackgroundTransparency = 0.45, BorderSizePixel = 0 }, bag)
-	corner(bbar, 2)
-	hud.bagFill = new("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = C(255, 80, 70), BorderSizePixel = 0 }, bbar)
-	corner(hud.bagFill, 2)
-	hud.icon = icon
+	hud.money = text(pill, { Position = UDim2.fromOffset(46, 2), Size = UDim2.new(1, -52, 0, 25), TextSize = 23, TextColor3 = P.white, Outline = 2.5, ZIndex = 3, NoFit = true })
+	hud.moneyScale = new("UIScale", {}, hud.money)
+	hud.income = text(pill, { Position = UDim2.fromOffset(47, 26), Size = UDim2.new(1, -52, 0, 15), TextSize = 13, Font = BODY, TextColor3 = C(70, 220, 100), ZIndex = 3, NoFit = true })
+	-- VIP: a small gold tag hooked onto the pill's right end
+	local vip = new("Frame", { Name = "VIP", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(1, -6, 0.5, 0), Size = UDim2.fromOffset(40, 20),
+		BackgroundColor3 = C(255, 196, 48), BorderSizePixel = 0, Visible = false, ZIndex = 4 }, pill)
+	corner(vip, 10)
+	stroke(vip, P.ink, 2)
+	text(vip, { Text = "VIP", TextSize = 13, Size = UDim2.fromScale(1, 1), Position = UDim2.fromOffset(0, 1), TextXAlignment = Enum.TextXAlignment.Center, Outline = 1.5, ZIndex = 5 })
+	hud.vipTag = vip
+	local right = new("Frame", { Name = "Right", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), Size = UDim2.fromOffset(0, LAYOUT.PILL_H),
+		AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1 }, bar)
+	list(right, Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center)
+	hud.topRight = right
+	right:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitTopbar)
+	bar:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitTopbar)
+	vip:GetPropertyChangedSignal("Visible"):Connect(fitTopbar)
+end
 
-	-- zone banner + hint
-	-- zone banner: top centre (the top-left corner belongs to the Roblox chat); notifications start under it
+local function buildHud()
+	local UIS = game:GetService("UserInputService")
+	hudTouch = UIS.TouchEnabled and not UIS.KeyboardEnabled
+	local function icon(parent, name, size, pos)
+		local img = new("ImageLabel", { Size = UDim2.fromOffset(size, size), Position = pos or UDim2.new(), BackgroundTransparency = 1, Image = Icons.Get(name) or "", ScaleType = Enum.ScaleType.Fit }, parent)
+		if img.Image == "" then -- not uploaded: a plain short word instead
+			text(img, { Text = string.upper(string.sub(name, 1, 4)), TextSize = 14, Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center })
+		end
+		return img
+	end
+	hud.icon = icon
+	buildTopbar()
+
+	-- left column: SHOP (UIExtra), GIFTS (Rewards), SETTINGS (Settings) through UI.LeftButton
+	local colF = new("Frame", { Name = "LeftColumn", Position = UDim2.fromOffset(LAYOUT.EDGE, 100), Size = UDim2.fromOffset(LAYOUT.LEFT_BTN, LAYOUT.COL_L_H),
+		BackgroundTransparency = 1 }, root)
+	hud.leftScale = new("UIScale", {}, colF)
+	hud.leftCol = colF
+	hud.leftButtons = new("Frame", { Name = "Buttons", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, colF)
+	list(hud.leftButtons, Enum.FillDirection.Vertical, LAYOUT.LEFT_GAP, Enum.HorizontalAlignment.Center)
+
+	-- run status (only while carrying): "CARRYING 22/40 · COMBO x3 · RISK x2.5" + a thin fill bar
+	local run = new("Frame", { Name = "RunStatus", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -30), Size = UDim2.fromOffset(LAYOUT.RUN_W, LAYOUT.RUN_H),
+		BackgroundTransparency = 1, Visible = false }, root)
+	hud.run = run
+	hud.runScale = new("UIScale", {}, run)
+	hud.runText = text(run, { Text = "", RichText = true, TextSize = 22, Size = UDim2.new(1, 0, 0, 28), TextXAlignment = Enum.TextXAlignment.Center, Outline = 2.5 })
+	local rbar = new("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, 0), Size = UDim2.new(0.6, 0, 0, 5), BackgroundColor3 = P.ink,
+		BackgroundTransparency = 0.4, BorderSizePixel = 0 }, run)
+	corner(rbar, 3)
+	hud.runFill = new("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = C(255, 80, 70), BorderSizePixel = 0 }, rbar)
+	corner(hud.runFill, 3)
+
+	-- zone banner: top centre, right under the Roblox topbar row; banners, toasts and the tutorial card stack under it
 	local banner = new("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 6), Size = UDim2.fromOffset(240, 38), BackgroundColor3 = P.white, BorderSizePixel = 0 }, root)
 	hud.banner = banner
 	corner(banner, 14)
@@ -788,35 +1004,14 @@ local function buildHud()
 	hud.hintFrame = hint
 	hud.hint = text(hint, { Text = "", Font = BODY, TextSize = 20, TextColor3 = P.ink, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromScale(0, 1) })
 
-	-- side buttons (v31: TELEPORT, GARAGE, CARS only; TRADE / BACKPACK moved into the garage menu / pop-ups)
-	-- GARAGE is ~15% bigger (140 x 120) with a gold outline and a slow glow; the column is 104 + 120 + 104 + 2 x 12
-	local touch = (UIS.TouchEnabled and not UIS.KeyboardEnabled)
-	local SIDE_W, SIDE_H = 140, 104 + 120 + 104 + 2 * 12
-	local side = new("Frame", { Name = "SideButtons", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, touch and 64 or 100), Size = UDim2.fromOffset(SIDE_W, SIDE_H), BackgroundTransparency = 1 }, root)
-	if touch then
-		-- phones: the column must end above the jump button (Roblox: 70 px at 90 px from the bottom on small screens,
-		-- 120 px at 210 px from the bottom otherwise); scale to the space that is left, 0.8 at most
-		local sideScale = new("UIScale", { Scale = 0.8 }, side)
-		hud.sideScale = sideScale
-		local function fitSide()
-			local cam = Workspace.CurrentCamera
-			local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
-			local jumpTop = math.min(vp.X, vp.Y) < 500 and 90 or 210
-			-- v31 review fix: in logical units (the column sits inside root's UIScale, 0.5 on phones; the jump button
-			-- is in physical px), so the column is not shrunk twice
-			local s = math.clamp(math.min(vp.Y / 760, vp.X / 1240), 0.5, 1.2) -- = root's UIScale (rescale)
-			sideScale.Scale = math.clamp((vp.Y / s - (jumpTop + 10) / s - 64) / SIDE_H, 0.55, 0.8)
-		end
-		fitSide()
-		if Workspace.CurrentCamera then
-			Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fitSide)
-		end
-	end
+	-- right column: TELEPORT, OPEN GARAGE (biggest, gold outline + glow, two-line label), CARS
+	local side = new("Frame", { Name = "SideButtons", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -LAYOUT.EDGE, 0, 100), Size = UDim2.fromOffset(LAYOUT.RIGHT_W, LAYOUT.COL_R_H),
+		BackgroundTransparency = 1 }, root)
+	hud.sideScale = new("UIScale", {}, side)
 	hud.side = side
-	hud.sideH = SIDE_H
-	list(side, Enum.FillDirection.Vertical, 12, Enum.HorizontalAlignment.Right)
-	local tpBtn = toy(side, { Text = T("btn_teleport"), Image = "teleport", Icon = "🚀", Color = P.blue, Size = UDim2.fromOffset(122, 104), LayoutOrder = 1, OnClick = function() UI.TogglePanel("teleport") end })
-	hud.garageBtn = toy(side, { Text = T("btn_garage"), Image = "garage", Icon = "🏁", Color = P.orange, Size = UDim2.fromOffset(SIDE_W, 120), LayoutOrder = 2, TextSize = 24, OnClick = function()
+	list(side, Enum.FillDirection.Vertical, LAYOUT.RIGHT_GAP, Enum.HorizontalAlignment.Center)
+	local tpBtn = toy(side, { Text = T("btn_teleport"), Image = "teleport", Icon = "🚀", Color = P.blue, Size = UDim2.fromOffset(120, 100), LayoutOrder = 1, OnClick = function() UI.TogglePanel("teleport") end })
+	hud.garageBtn = toy(side, { Text = T("btn_openGarage"), Image = "garage", Icon = "🏁", Color = P.orange, Size = UDim2.fromOffset(LAYOUT.RIGHT_W, 132), LayoutOrder = 2, TextSize = 22, OnClick = function()
 		-- v30: the garage opens as a menu mode on the player's own garage (GarageView); the old panel is the fallback
 		if UI.OnGarageButton then
 			UI.OnGarageButton()
@@ -833,6 +1028,13 @@ local function buildHud()
 			st.Color = GOLD
 			st.Thickness = 4
 		end
+		-- two-line label ("OPEN" / "GARAGE"): a smaller sticker and a taller label, the text shrinks before it clips
+		if gb.icon and gb.icon:IsA("ImageLabel") then
+			gb.icon.Size = UDim2.fromOffset(60, 60)
+		end
+		gb.label.Size = UDim2.new(1, -12, 0, 48)
+		gb.label.TextWrapped = true
+		gb.label.Text = string.gsub(T("btn_openGarage"), " ", "\n", 1)
 		local glow = new("Frame", { Name = "Glow", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, -3), Size = UDim2.new(1, 14, 1, 8),
 			BackgroundColor3 = GOLD, BackgroundTransparency = 0.82, BorderSizePixel = 0, ZIndex = 0 }, gb.holder)
 		corner(glow, 24)
@@ -844,13 +1046,12 @@ local function buildHud()
 			gb.icon.ZIndex = gb.face.ZIndex + 1
 		end
 	end
-	toy(side, { Text = T("btn_index"), Image = "index", Icon = "🚗", Color = P.green, Size = UDim2.fromOffset(122, 104), LayoutOrder = 3, OnClick = function() UI.TogglePanel("index") end })
+	toy(side, { Text = T("btn_index"), Image = "index", Icon = "🚗", Color = P.green, Size = UDim2.fromOffset(120, 100), LayoutOrder = 3, OnClick = function() UI.TogglePanel("index") end })
 	-- on the TELEPORT button itself (as a child of the list it used to push every button down)
 	hud.teleportBtn = tpBtn
 	hud.newDot = new("Frame", { Size = UDim2.fromOffset(22, 22), Position = UDim2.new(1, -16, 0, -6), BackgroundColor3 = P.red, Visible = false, ZIndex = 5 }, tpBtn.holder)
 	corner(hud.newDot, 11)
 	stroke(hud.newDot, P.white, 3)
-
 	-- THROW (only near own trap; the PLATFORM card sits above it, buildTrapCard)
 	hud.throw = toy(playLayer, { Name = "Throw", Text = T("btn_throw"), Sub = "", Color = P.yellow, Size = UDim2.fromOffset(300, 104),
 		AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -24), OnClick = function()
@@ -2097,6 +2298,7 @@ function UI.SetCinematic(on)
 	playLayer.Visible = not active
 	overlay.Visible = not active
 	sceneOverlay.Visible = active
+	refreshTopbarVisible()
 	Players.LocalPlayer:SetAttribute("Cinematic", active)
 	refreshWorldPrompts()
 	refreshCoreGui()
@@ -2148,6 +2350,7 @@ function UI.SetGarageMode(on)
 		playLayer.Visible = not on
 		setSceneHudHidden(on)
 	end
+	refreshTopbarVisible()
 	refreshCoreGui()
 	refreshWorldPrompts()
 	pcall(refreshThrowHud)
@@ -2578,18 +2781,43 @@ function UI.CoinBounce(gain)
 end
 
 ---------------------------------------------------------------- refresh
+-- v32 run status: one row at the bottom centre while carrying (replaces the left CARRYING line and the floating combo)
+local lastMult = 1
+local function refreshRun()
+	local st = store.State
+	local carried = store.CarriedTotal()
+	hud.run.Visible = carried > 0 and state.open == nil
+	if carried <= 0 then
+		lastMult = 1
+		return
+	end
+	local cap = st.carryCap or EconomyConfig.CarryCapacity
+	local run = st.run or {}
+	local mult, risk = run.mult or 1, run.risk or 1
+	local parts = { string.format("CARRYING %d/%d", carried, cap) }
+	if mult > 1 then
+		table.insert(parts, string.format('<font color="#FFD23F">%s</font>', T("combo", tostring(mult))))
+	end
+	if risk > 1 then
+		table.insert(parts, string.format('<font color="#FF6A5A">RISK x%s</font>', tostring(risk)))
+	end
+	hud.runText.Text = table.concat(parts, "  ·  ")
+	hud.runFill.Size = UDim2.fromScale(math.clamp(carried / cap, 0, 1), 1)
+	if mult > lastMult then
+		hud.runScale.Scale = 1.15
+		tween(hud.runScale, 0.35, { Scale = 1 }, Enum.EasingStyle.Back)
+		UI.Sfx("combo")
+	end
+	lastMult = mult
+end
+
 local function refreshHud()
 	local st = store.State
 	hud.money.Text = "$" .. Util.FormatNumber(store.Money)
-	hud.income.Text = "+" .. Util.FormatNumber(store.Income) .. " / sec"
-	local carried = store.CarriedTotal()
-	hud.bag.Visible = carried > 0
-	if carried > 0 then
-		local cap = st.carryCap or EconomyConfig.CarryCapacity
-		local risk = st.run and st.run.risk or 1
-		hud.bagText.Text = string.format("CARRYING  %d / %d", carried, cap) .. (risk > 1 and string.format("   RISK x%s", risk) or "")
-		hud.bagFill.Size = UDim2.fromScale(math.clamp(carried / cap, 0, 1), 1)
-	end
+	hud.income.Text = "+" .. Util.FormatNumber(store.Income) .. "/s"
+	hud.vipTag.Visible = st.passes ~= nil and st.passes.vip == true
+	fitTopbar()
+	refreshRun()
 	refreshThrowHud()
 	-- "can unlock" dot on TELEPORT
 	local dot = false
@@ -2687,7 +2915,9 @@ function UI.Init(storeModule, actionTable)
 		playLayer.Size = root.Size
 		-- the logical screen (what the panels are laid out in); the garage picks its desktop / phone layout from it
 		state.logical = Vector2.new(vp.X / s, vp.Y / s)
+		state.scale = s
 		garageRelayout()
+		hudRelayout()
 	end
 	rescale()
 	if Workspace.CurrentCamera then
@@ -2731,6 +2961,9 @@ function UI.Init(storeModule, actionTable)
 	end
 	buildHud()
 	buildTrapCard()
+	hud.topGui.Parent = player:WaitForChild("PlayerGui")
+	hudRelayout()
+	RunService.Heartbeat:Connect(topStack) -- banners / gust HUD come and go: restack (only writes on a change)
 	buildTeleport()
 	buildGarage()
 	buildIndex()
@@ -2785,13 +3018,9 @@ function UI.BindPadWhileVisible(obj, name, key, fn)
 	sync()
 end
 
--- v31: the right column's bottom edge in root (logical) units: HUD items below it (DROP) start there
+-- the right column's bottom edge in root (logical) units (kept for older callers; see UI.SideRect)
 function UI.SideBottom()
-	local side = hud.side
-	if not side then
-		return 452
-	end
-	return side.Position.Y.Offset + (hud.sideH or 352) * (hud.sideScale and hud.sideScale.Scale or 1)
+	return UI.SideRect().y1
 end
 
 function UI.Kit()

@@ -183,7 +183,7 @@ local function sceneHub()
 		end
 	end
 	local HOLD, MOVE = 2.9, 1.1
-	caption(1, "WELCOME TO THE HUB", "Your home square: shops, gears and jobs - no traffic here", 3, 3 + #tour * HOLD)
+	caption(1, "WELCOME TO THE HUB", "Your home square: shops and gears - no traffic here", 3, 3 + #tour * HOLD)
 	if not during(3, function(t)
 		local a = 0.9 + t * 0.12
 		-- v30: the orbit stays inside the garage ring (platforms from ~75 studs out), over the ring road

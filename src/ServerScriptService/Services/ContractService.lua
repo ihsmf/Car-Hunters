@@ -1,5 +1,8 @@
 -- Jobs: five active jobs per player. Finished jobs wait as "ready" until claimed in the safe zone
 -- (v25: from the HUD JOBS panel only; the plaza Job Board and Dispatcher Dee are gone).
+-- v32: JOBS ARE REMOVED from the game (owner request). Contracts.Enabled = false turns every entry point into a no-op
+-- (Fill / Claim / Progress / Start), so the call sites stay harmless; the saved `contracts` list is left untouched
+-- so old saves still load (DataService keeps validating it).
 local Players = game:GetService("Players")
 local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -16,6 +19,7 @@ local S
 local rng = Random.new()
 
 Contracts.Active = 5
+Contracts.Enabled = false
 
 -- bank_part contracts ask for the two most common parts that really spawn in that district (safe + risky spots),
 -- so every job can be finished by farming the district
@@ -164,6 +168,9 @@ function Contracts.New(s)
 end
 
 function Contracts.Fill(s)
+	if not Contracts.Enabled then
+		return
+	end
 	local d = s.data
 	-- old saves: drop jobs that ask for a part the district never drops (they could never be finished)
 	for i = #d.contracts, 1, -1 do
@@ -202,7 +209,7 @@ end
 
 -- claim one finished job (id) or every finished job ("all"); only inside the safe zone
 function Contracts.Claim(player, id)
-	if id ~= "all" and type(id) ~= "string" then
+	if not Contracts.Enabled or (id ~= "all" and type(id) ~= "string") then
 		return
 	end
 	local s = S.Data.Get(player)
@@ -231,6 +238,9 @@ end
 
 -- event: "bank_part"(partId, n, zoneCounts) | "combo"(mult) | "speed"(seconds) | "throw" | "road" | "hotdrop"
 function Contracts.Progress(player, event, amount, extra)
+	if not Contracts.Enabled then
+		return
+	end
 	local s = S.Data.Get(player)
 	if not s or not s.ready then
 		return
@@ -290,6 +300,9 @@ end
 
 -- new sessions are filled by ServerBootstrap the moment the profile is ready; this covers players already in game
 function Contracts.Start()
+	if not Contracts.Enabled then
+		return
+	end
 	for _, p in ipairs(Players:GetPlayers()) do
 		local s = S.Data.Get(p)
 		if s and s.data then

@@ -1,4 +1,4 @@
--- Extra HUD + panels: Pit Stop perks, Golden Magnate donations, combo meter, contracts, hot drop banner, boosts.
+-- Extra HUD + panels: Pit Stop perks, Golden Magnate donations, hot drop banner, boosts (v32: jobs removed).
 local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
 local ProximityPromptService = game:GetService("ProximityPromptService")
@@ -38,7 +38,6 @@ local shopTab = "perks"
 local TONY = C(72, 96, 156) -- v23: steel blue (the old near-black navy swallowed the panel's ink outline)
 local GOLD = C(232, 178, 50)
 local TEAL = C(40, 150, 140) -- rebirth teal (no purple in this UI)
-local contractText -- defined with the HUD widgets
 
 local function fmtTime(sec)
 	sec = math.max(0, math.floor(sec))
@@ -632,85 +631,6 @@ local function refreshPicker(st, open)
 	end
 end
 
----------------------------------------------------------------- Jobs: active contracts, claimed anywhere in the safe zone
-local JOBS = C(170, 120, 70)
-
--- "+$1,200   ⚙️ Engine x2" (sep: optional separator before the part)
-local function rewardText(c, st, sep)
-	local rw = c.reward
-	if type(rw) ~= "table" then
-		return ""
-	end
-	local mult = (st.passes and st.passes.double_contracts == true) and 2 or 1
-	local def = PartConfig.Parts[rw.part]
-	local part = def and string.format("%s%s %s x%d", sep or "   ", def.emoji, def.name, (rw.n or 1) * mult) or ""
-	return "+$" .. Util.FormatNumber((rw.money or 0) * mult) .. part
-end
-
-local function anyReady(st)
-	for _, c in ipairs(st.contracts or {}) do
-		if c.ready then
-			return true
-		end
-	end
-	return false
-end
-
-local function buildJobs()
-	local p = K.panelShell("jobs", T("jobs_title"), 880, 580, JOBS)
-	w.jobsHint = K.text(p.content, { Text = T("jobs_hint"), Font = K.BODY, TextSize = 16, TextColor3 = P.muted, Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, -230, 0, 58),
-		TextWrapped = true, ZIndex = 23 })
-	w.jobsAll = K.toy(p.content, { Text = T("jobs_claimAll"), Color = P.green, Size = UDim2.fromOffset(210, 58), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0),
-		ZIndex = 24, TextSize = 22, OnClick = function()
-			if K.store.State and anyReady(K.store.State) then
-				K.actions.Claim("all")
-			end
-		end })
-	w.jobsList = K.scroller(p.content, UDim2.fromOffset(0, 70), UDim2.new(1, 0, 1, -70))
-end
-
-local JOB_ROW_H = 104
-local function inSafeZone()
-	local char = game:GetService("Players").LocalPlayer.Character
-	local hrp = char and char:FindFirstChild("HumanoidRootPart")
-	return hrp ~= nil and MapConfig.ZoneAt(hrp.Position.Z) == "plaza"
-end
-
-local function refreshJobs(st, open)
-	if open ~= "jobs" then
-		return
-	end
-	local here = inSafeZone() -- claiming only works in the safe zone: outside, the buttons say where to go
-	w.jobsAll.holder.Visible = anyReady(st) and here
-	K.clear(w.jobsList)
-	local list = st.contracts or {}
-	if #list == 0 then
-		K.text(w.jobsList, { Text = T("jobs_none"), Font = K.BODY, TextSize = 18, TextColor3 = P.muted, Size = UDim2.new(1, 0, 0, 40), LayoutOrder = 0, ZIndex = 23,
-			TextXAlignment = Enum.TextXAlignment.Center })
-	end
-	for i, c in ipairs(list) do
-		local n = math.max(math.floor(tonumber(c.n) or 1), 1)
-		local prog = math.clamp(math.floor(tonumber(c.progress) or 0), 0, n)
-		local r = row(w.jobsList, i, JOB_ROW_H, c.ready and P.green or nil)
-		K.text(r, { Text = contractText(c), TextSize = 20, TextColor3 = P.ink, Outline = false, Position = UDim2.fromOffset(18, 10), Size = UDim2.new(1, -250, 0, 28), ZIndex = 24 })
-		local bar = K.inset(r, { Position = UDim2.fromOffset(18, 48), Size = UDim2.new(1, -330, 0, 14), Radius = 7, ZIndex = 24 })
-		local fill = K.new("Frame", { Size = UDim2.fromScale(c.ready and 1 or prog / n, 1), BackgroundColor3 = c.ready and P.yellow or C(70, 200, 100), BorderSizePixel = 0, ZIndex = 25 }, bar)
-		K.corner(fill, 7)
-		K.text(r, { Text = c.ready and "✅" or string.format("%d / %d", prog, n), Font = K.BODY, TextSize = 16, TextColor3 = P.ink, Position = UDim2.new(1, -306, 0, 42),
-			Size = UDim2.fromOffset(60, 26), ZIndex = 24, TextXAlignment = Enum.TextXAlignment.Center })
-		K.text(r, { Text = T("jobs_reward") .. "  " .. rewardText(c, st), Font = K.BODY, TextSize = 17, TextColor3 = GREEN_TXT, Position = UDim2.fromOffset(18, 72),
-			Size = UDim2.new(1, -250, 0, 24), ZIndex = 24 })
-		local canClaim = c.ready and here
-		K.toy(r, { Text = canClaim and T("jobs_claim") or (c.ready and T("jobs_goSafe") or T("jobs_working")), Color = canClaim and P.green or P.grey,
-			Size = UDim2.fromOffset(200, 60), AnchorPoint = Vector2.new(1, 0.5),
-			Position = UDim2.new(1, -12, 0.5, 0), ZIndex = 25, TextSize = canClaim and 24 or 16, OnClick = function()
-				if c.ready and inSafeZone() then
-					K.actions.Claim(c.id)
-				end
-			end })
-	end
-end
-
 ---------------------------------------------------------------- Welcome back (offline earnings)
 local function showOffline(info)
 	local dim = K.new("TextButton", { Name = "WelcomeBack", Text = "", AutoButtonColor = false, Size = UDim2.fromScale(1, 1), BackgroundColor3 = C(0, 0, 0), BackgroundTransparency = 0.45, ZIndex = 80 }, K.overlay)
@@ -850,77 +770,25 @@ end
 ---------------------------------------------------------------- HUD widgets
 local function buildHud()
 	local root = K.root
-	local colF = K.hud.leftCol
-	-- SHOP (+ GIFTS 3, SETTINGS 4 added by their modules): square toy buttons with the 3D icons, label underneath;
-	-- v31: JOBS and REBIRTH have no HUD button any more (their panels stay); 3 x 66 + 2 x 12 = 222 px
-	local brow = K.new("Frame", { Name = "Buttons", Size = UDim2.fromOffset(222, 94), BackgroundTransparency = 1, LayoutOrder = 2 }, colF)
-	K.list(brow, Enum.FillDirection.Horizontal, 12)
-	local function iconButton(name, label, color, order, onClick)
-		-- bigger 3D sticker (54 px) and a clear gap to the label below the button
-		local holder = K.new("Frame", { Size = UDim2.fromOffset(66, 94), BackgroundTransparency = 1, LayoutOrder = order }, brow)
-		local b = K.toy(holder, { Name = label .. "Btn", Text = "", Color = color, Size = UDim2.fromOffset(66, 66), OnClick = onClick })
-		K.hud.icon(b.face, name, 54, UDim2.fromOffset(6, 3)).ZIndex = b.face.ZIndex + 1
-		local l = K.text(holder, { Text = label, TextSize = 15, Position = UDim2.fromOffset(0, 72), Size = UDim2.new(1, 0, 0, 20), TextXAlignment = Enum.TextXAlignment.Center, Outline = 2.5 })
-		return b, l
-	end
-	w.shopBtn = iconButton("shop", T("btn_magnate"), GOLD, 1, function()
+	-- v32: SHOP is the first square of the left column (GIFTS and SETTINGS are added by their modules)
+	w.shopBtn = UI.LeftButton("shop", T("btn_magnate"), GOLD, 1, function()
 		UI.TogglePanel("donate")
 	end)
-	-- (no JOBS / REBIRTH buttons: the tutorial skips its jobs step, jobs show on the HUD and are claimed in the safe zone)
-	w.jobsDot = K.new("Frame", { Visible = false }) -- kept unparented so the refresh code stays the same
-	-- active boosts strip to the right of the wallet card (clear of the 222 px button row and the 280 px column)
-	w.boosts = K.new("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 310, 1, -24 - (K.hud.leftLift or 0)),
-		-- v31 review fix: it ends at W/2 - 190 (clear of THROW / the boss button, 300 wide at the centre, and the 360 wide
-		-- platform card) and wraps upward (bottom-anchored, automatic height) instead of running under them; 170..560 wide
-		Size = UDim2.new(0.5, -500, 0, 40), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1 }, root)
-	K.new("UISizeConstraint", { MinSize = Vector2.new(170, 0), MaxSize = Vector2.new(560, math.huge) }, w.boosts)
-	K.list(w.boosts, Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Bottom).Wraps = true
-	-- combo: one compact text line above THROW ("COMBO x1.5" + small speed-bonus timer), no card
-	local combo = K.new("Frame", { Name = "Combo", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -138), Size = UDim2.fromOffset(360, 30), BackgroundTransparency = 1, Visible = false }, root)
-	K.list(combo, Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center)
-	w.combo = combo
-	w.comboText = K.text(combo, { Text = "", TextSize = 24, TextColor3 = P.yellow, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 28), LayoutOrder = 1, Outline = 2.5 })
-	w.comboSub = K.text(combo, { Text = "", Font = K.BODY, TextSize = 15, TextColor3 = P.white, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 20), LayoutOrder = 2 })
-	K.new("UIStroke", { Color = P.ink, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual }, w.comboSub)
-	w.comboScale = K.new("UIScale", {}, combo)
-	-- contracts: plain outlined lines with a thin progress line (no card)
-	local cw = K.new("Frame", { Name = "Contracts", Size = UDim2.fromOffset(280, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = 1 }, colF)
-	K.list(cw, Enum.FillDirection.Vertical, 7)
-	w.contracts = cw
-	w.contractRows = {}
-	-- the active jobs are always on screen; rewards are paid automatically in the safe zone (tap a line for the jobs panel)
-	K.text(cw, { Text = T("jobs_hud"), TextSize = 16, TextColor3 = P.orange, Size = UDim2.new(1, 0, 0, 20), LayoutOrder = 0, Outline = 2.5 })
-	-- hot drop banner
-	-- top-right corner, same row as the zone banner: the very top, never under notifications or the objective card
-	local hb = K.new("Frame", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 12), Size = UDim2.fromOffset(380, 42),
-		BackgroundColor3 = P.red, Visible = false }, root)
+	-- active boosts: a strip at the top-left under the Roblox topbar row (the left column starts below its two rows),
+	-- capped before the zone pill / banner stack; VIP is a tag on the money pill now
+	w.boosts = K.new("Frame", { Name = "Boosts", Position = UDim2.fromOffset(UI.LAYOUT.EDGE, UI.LAYOUT.PILLS_TOP), Size = UDim2.fromOffset(400, UI.LAYOUT.PILL_ROW),
+		AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1 }, root)
+	K.list(w.boosts, Enum.FillDirection.Horizontal, UI.LAYOUT.PILL_GAP, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Top).Wraps = true
+	UI.OnLayout(function(lay)
+		w.boosts.Size = UDim2.fromOffset(lay.pillsW, UI.LAYOUT.PILL_ROW)
+	end)
+	-- hot drop banner: stacked under the zone pill (UI.TopBanner), after the event banner
+	local hb = K.new("Frame", { Name = "HotDrop", Size = UDim2.fromOffset(380, 40), BackgroundColor3 = P.red, Visible = false }, root)
 	K.corner(hb, 14)
 	K.stroke(hb, P.ink, 3)
+	UI.TopBanner(hb, 2)
 	w.hot = hb
 	w.hotText = K.text(hb, { Text = "", TextSize = 20, Size = UDim2.new(1, -12, 1, 0), Position = UDim2.fromOffset(6, 0), TextXAlignment = Enum.TextXAlignment.Center })
-end
-
-local CONTRACT_PART = function(c)
-	return PartConfig.Parts[c.part] and (K.PART_ICON[c.part] .. " " .. T("part_" .. c.part)) or ""
-end
-
-contractText = function(c)
-	if c.kind == "bank_rarity" then
-		return T("c_bank_rarity", c.n, T("rarity_" .. tostring(c.rarity)))
-	elseif c.kind == "catch_rarity" then
-		return T("c_catch_rarity", T("rarity_" .. tostring(c.rarity)))
-	elseif c.kind == "bank_part" then
-		return T("c_bank_part", c.n, CONTRACT_PART(c), T("zone_" .. tostring(c.zone)))
-	elseif c.kind == "combo" then
-		return T("c_combo", tostring(c.mult))
-	elseif c.kind == "speed" then
-		return T("c_speed", c.seconds or 40)
-	elseif c.kind == "throw" then
-		return T("c_throw", c.n)
-	elseif c.kind == "road" then
-		return T("c_road", c.n)
-	end
-	return T("c_hotdrop")
 end
 
 -- player-wide gear effect: time left = the longest running parked car giving it, colour of the strongest gear
@@ -944,13 +812,13 @@ local function gearKind(st, kind)
 end
 
 -- the HUD pills are made once per kind (in display order) and only change text / colour / visibility
-local PILL_ORDER = { "boost_income", "boost_luck", "gear_speed", "gear_luck", "vip" }
+local PILL_ORDER = { "boost_income", "boost_luck", "gear_speed", "gear_luck" }
 local function pillFor(key)
 	w.pills = w.pills or {}
 	local p = w.pills[key]
 	if not p or not p.frame.Parent then
 		local order = table.find(PILL_ORDER, key) or 0
-		local frame, label = K.pill(w.boosts, "", GOLD, { H = 34, TextSize = 18, LayoutOrder = order })
+		local frame, label = K.pill(w.boosts, "", GOLD, { H = UI.LAYOUT.PILL_ROW, TextSize = 16, LayoutOrder = order })
 		p = { frame = frame, label = label }
 		w.pills[key] = p
 	end
@@ -982,67 +850,14 @@ local function refreshPills(st)
 		end
 		setPill("gear_" .. kind, txt, col)
 	end
-	setPill("vip", (st.passes and st.passes.vip) and "VIP" or nil, GOLD)
 end
 
 local function refreshHud(st)
-	-- boosts + gear effects
-	refreshPills(st)
-	-- contracts
-	for _, r in ipairs(w.contractRows) do
-		r:Destroy()
-	end
-	w.contractRows = {}
-	for i, c in ipairs(st.contracts or {}) do
-		-- v32: the lines open the jobs panel (no JOBS button on the HUD any more)
-		local row = K.new("TextButton", { Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, LayoutOrder = i }, w.contracts)
-		row.Activated:Connect(function()
-			UI.TogglePanel("jobs")
-		end)
-		local line = c.ready and T("jobs_ready") or string.format("%d/%d   %s", c.progress, c.n, contractText(c))
-		local lbl = K.text(row, { Text = line, Font = K.BODY, TextSize = 14, TextColor3 = c.ready and P.yellow or P.white, TextTruncate = Enum.TextTruncate.AtEnd, Size = UDim2.new(1, 0, 0, 18) })
-		K.new("UIStroke", { Color = P.ink, Thickness = 2.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual }, lbl)
-		local bar = K.new("Frame", { Position = UDim2.fromOffset(0, 21), Size = UDim2.fromOffset(250, 2), BackgroundColor3 = P.ink, BackgroundTransparency = 0.5, BorderSizePixel = 0 }, row)
-		K.new("Frame", { Size = UDim2.fromScale(c.progress / c.n, 1), BackgroundColor3 = c.ready and P.yellow or C(70, 220, 100), BorderSizePixel = 0 }, bar)
-		table.insert(w.contractRows, row)
-	end
-	w.contracts.Visible = #(st.contracts or {}) > 0 and K.state.open == nil
-	w.jobsDot.Visible = anyReady(st)
+	refreshPills(st) -- boosts + gear effects
 	K.hud.leftCol.Visible = K.state.open == nil
 end
 
-local lastMult = 1
-local lastAutoClaim = 0
-
 local function tick()
-	local st = K.store.State
-	if not st then
-		return
-	end
-	-- v32: finished jobs pay out by themselves in the safe zone (the server re-checks the zone)
-	if anyReady(st) and os.clock() - lastAutoClaim >= 1 and inSafeZone() then
-		lastAutoClaim = os.clock()
-		K.actions.Claim("all")
-	end
-	local run = st.run or {}
-	local picked = run.picked or 0
-	w.combo.Visible = picked > 0 and K.state.open == nil
-	if picked > 0 then
-		local mult = run.mult or 1
-		w.comboText.Text = T("combo", tostring(mult))
-		local elapsed = run.firstAt and (Workspace:GetServerTimeNow() - run.firstAt) or 999
-		local left = 40 - elapsed
-		w.comboSub.Text = left > 0 and string.format("speed bonus %ds", math.ceil(left)) or "bank it at home"
-		w.comboSub.TextColor3 = left > 0 and (left <= 10 and C(255, 120, 100) or P.white) or C(200, 200, 205)
-		if mult > lastMult then
-			w.comboScale.Scale = 1.2
-			K.tween(w.comboScale, 0.35, { Scale = 1 }, Enum.EasingStyle.Back)
-			UI.Sfx("combo")
-		end
-		lastMult = mult
-	else
-		lastMult = 1
-	end
 	if hot then
 		local now = Workspace:GetServerTimeNow()
 		if hot.kind == "warn" then
@@ -1093,7 +908,6 @@ function X.Init(ui)
 	buildShop()
 	buildDonate()
 	buildTony()
-	buildJobs()
 	buildRebirth()
 	buildHud()
 	-- garage GEAR button (UI.lua): its "x2 4:12" text and the gear chooser for that car
@@ -1105,7 +919,6 @@ function X.Init(ui)
 		refreshShop(st, open)
 		refreshDonate(st, open)
 		refreshTony(st, open)
-		refreshJobs(st, open)
 		refreshRebirth(st, open)
 		refreshHud(st)
 		refreshGearBoard(st)

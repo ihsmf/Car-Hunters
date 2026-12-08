@@ -3,7 +3,7 @@
 -- (DataService.TutorialSteps must match DONE - 1).
 --   1 run to the City (sprint, arch)          6 upgrade your platform (skipped if it can't be paid)
 --   2 grab 3 glowing parts                    7 Big Tony: apply your free gear to a car
---   3 run home: the safe zone banks the loot  8 jobs (no HUD button: passes at once)
+--   3 run home: the safe zone banks the loot  8 (retired step: passes at once)
 --   4 throw parts at your platform            9 reach a checkpoint
 --   5 open your garage                       10 unlock the Highway
 -- Every step is a check on the client state, so a player who already did something passes that step at once.
@@ -139,8 +139,8 @@ local STEPS = {
 		function(st)
 			return anyCarGeared(st) or events.gearUsed or #(st.cars or {}) == 0 or (gearTotal(st) == 0 and since(7) > 12)
 		end },
-	-- v31: no JOBS button any more; the step passes at once (the step count stays 10 = DataService.TutorialSteps)
-	{ "JOBS", "Your jobs show on the left and pay cash. Rewards are claimed automatically in the safe zone.", nil,
+	-- v32: retired step (jobs are gone); it passes at once (the step count stays 10 = DataService.TutorialSteps)
+	{ "KEEP GOING", "", nil,
 		function() return nil end,
 		function() return true end },
 	{ "REACH A CHECKPOINT", "Carry parts to the yellow arch at the far end of the City, then SAVE or RISK", nil,
@@ -155,13 +155,23 @@ assert(#STEPS == DONE - 1, "Tutorial: STEPS / DONE mismatch")
 
 local function build()
 	w.goal = K.text(K.root, { Text = "", TextSize = 15, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -4), Size = UDim2.fromOffset(760, 18),
-		TextXAlignment = Enum.TextXAlignment.Center, Visible = false, Outline = 2 })
+		TextXAlignment = Enum.TextXAlignment.Center, TextWrapped = true, Visible = false, Outline = 2 })
+	-- v32: the hint line fits the bottom lane (between the thumbstick and the jump button on touch screens):
+	-- two lines on touch, and the text shrinks before it would clip
+	UI.OnLayout(function(lay)
+		w.goal.Size = UDim2.fromOffset(lay.hintW, lay.hintH)
+		local c = w.goal:FindFirstChildOfClass("UITextSizeConstraint")
+		if c then
+			c.MaxTextSize = lay.hintSize
+		end
+	end)
 	-- v23: K.card (white face, ink outline, dark tan shadow slab under it); w.card is the holder (position / z / visible /
 	-- pop scale), the content goes on the face
 	local card, holder = K.card(K.root, { Name = "Objective", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 118), Size = UDim2.fromOffset(600, 108),
 		Radius = 20, Stroke = 4, ShadowColor = Color3.fromRGB(150, 138, 112), Visible = false })
 	card.ClipsDescendants = true
 	w.card = holder
+	K.hud.tutCard = holder -- UI topStack keeps it under the banners / toasts (outside panels)
 	-- the colour badge follows the card's rounded left corners (ClipsDescendants ignores UICorner, so a square badge
 	-- used to stick out of the outline): rounded badge + a square filler on its right half
 	w.badge = K.new("Frame", { Size = UDim2.fromOffset(108, 108), BackgroundColor3 = P.yellow, BorderSizePixel = 0 }, card)
@@ -309,11 +319,11 @@ local function tick()
 		d.Size = UDim2.fromOffset(i == step and 9 or 6, i == step and 9 or 6)
 	end
 	show("step" .. step .. def[1], step .. "/" .. (DONE - 1), "STEP", color, def[1], body, prog, progText, true)
-	-- steps that happen inside a panel (garage, Tony, jobs): the card goes on top of the panel's dim, at the very top
+	-- steps that happen inside a panel (garage, Tony): the card goes on top of the panel's dim, at the very top
 	local inPanel = K.state.open ~= nil
 	w.card.ZIndex = inPanel and 30 or 1
 	K.hud.tutInPanel = inPanel
-	w.card.Position = UDim2.new(0.5, 0, 0, inPanel and 4 or 118)
+	w.card.Position = UDim2.new(0.5, 0, 0, inPanel and 4 or (K.hud.tutTop or 118)) -- v32: under the banner / toast stack (UI topStack)
 	Guide.Point(target)
 	pulse(def[7] and def[7](st) or nil)
 	if def == STEPS[step] and def[5](st, hrp) then
