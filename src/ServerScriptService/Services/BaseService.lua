@@ -101,7 +101,7 @@ local function ownerTag(b)
 	bb.MaxDistance = 140
 	bb.Parent = p
 	local l = Instance.new("TextLabel")
-	l.Name = "Name"
+	l.Name = "OwnerLabel"
 	l.BackgroundTransparency = 1
 	l.AnchorPoint = Vector2.new(0.5, 1)
 	l.Position = UDim2.fromScale(0.5, 1)
@@ -131,7 +131,7 @@ local function placeOwnerTag(b)
 end
 
 local function setOwnerName(b, player)
-	local l = ownerTag(b).OwnerName.Name
+	local l = ownerTag(b).OwnerName.OwnerLabel
 	l.Text = player and ("@" .. player.Name) or "VACANT"
 	l.TextColor3 = player and Color3.new(1, 1, 1) or Color3.fromRGB(190, 196, 206)
 	b.tag:SetAttribute("OwnerUserId", player and player.UserId or nil)
