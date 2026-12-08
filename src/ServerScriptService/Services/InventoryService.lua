@@ -45,7 +45,7 @@ end
 Inv.ComboMult = comboMult
 
 -- zone = district the part came from (contracts), force = ignore the backpack limit (hot drops)
-function Inv.AddCarried(player, partId, n, zone, force)
+function Inv.AddCarried(player, partId, n, zone, force, comboN)
 	local s = S.Data.Get(player)
 	if not s or not s.ready or not PartConfig.Parts[partId] then
 		return false
@@ -64,7 +64,8 @@ function Inv.AddCarried(player, partId, n, zone, force)
 		s.run.firstAt = workspace:GetServerTimeNow()
 		s.run.firstClock = os.clock()
 	end
-	s.run.picked = s.run.picked + n
+	-- comboN: event bonuses (x3 Parts) add parts but must not speed up the combo
+	s.run.picked = s.run.picked + (comboN or n)
 	s.run.mult = comboMult(s.run.picked)
 	S.Data.Push(player)
 	return true

@@ -155,10 +155,11 @@ function PartSpawn.Start()
 									end
 									-- v31 x3 Parts event: this new pickup counts x3, up to the backpack limit (never less than normal)
 									local em = S.Events and S.Events.Mult("parts") or 1
+									local baseAmount = amount
 									if em > 1 then
 										amount = math.max(amount, math.min(amount * em, S.Shop.CarryCap(s) - S.Inventory.CarriedTotal(s)))
 									end
-									if S.Inventory.AddCarried(player, partId, amount, pt.zone) then
+									if S.Inventory.AddCarried(player, partId, amount, pt.zone, nil, baseAmount) then
 										S.Data.Notify(player, "picked", { partId }, "pickup")
 										Net.Get("PickupFx"):FireClient(player, { partId = partId, amount = amount, pos = pt.pos, risk = pt.risk })
 										if pt.risk == "road" then

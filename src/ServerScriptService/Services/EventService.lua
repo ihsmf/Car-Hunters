@@ -35,6 +35,15 @@ function Events.Mult(kind)
 	return 1
 end
 
+-- the x2 Luck event changes the odds preview in every player's payload
+local function pushAll()
+	for _, p in ipairs(game:GetService("Players"):GetPlayers()) do
+		S.Data.Push(p)
+	end
+end
+
+local LEAD = 0.5 -- s: traffic clock changes are scheduled this far ahead (> typical ping)
+
 function Events.Stop()
 	local c = Events.current
 	if not c then
@@ -42,11 +51,15 @@ function Events.Stop()
 	end
 	Events.current = nil
 	if c.def.kind == "traffic" then
-		local t = now()
-		TrafficMath.SetSlow(t, t, 1) -- closes the window at now: the cars carry on from where they are
+		-- close the window LEAD s ahead: clients get the attribute before the clock bends, so server hit tests and
+		-- client cars stay in step (the cars carry on from where they are, no jump)
+		TrafficMath.EndSlowAt(now() + LEAD)
 	end
 	Workspace:SetAttribute("EventId", nil)
 	Workspace:SetAttribute("EventEnds", nil)
+	if c.def.kind == "luck" then
+		pushAll()
+	end
 end
 
 function Events.Begin(id, dur)
@@ -60,10 +73,13 @@ function Events.Begin(id, dur)
 	Events.current = { id = id, def = def, ends = t + dur }
 	Events.last = id
 	if def.kind == "traffic" then
-		TrafficMath.SetSlow(t, t + dur, def.factor)
+		TrafficMath.SetSlow(t + LEAD, t + LEAD + dur, def.factor) -- starts LEAD s ahead, see Events.Stop
 	end
 	Workspace:SetAttribute("EventId", id)
 	Workspace:SetAttribute("EventEnds", t + dur)
+	if def.kind == "luck" then
+		pushAll()
+	end
 	Events.nextAt = t + cfg.every
 	return true
 end

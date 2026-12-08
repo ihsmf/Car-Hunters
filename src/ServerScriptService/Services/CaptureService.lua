@@ -116,8 +116,9 @@ function Capture.Throw(player)
 		S.Inventory.SpendBanked(player, id, n)
 	end
 	-- v31 heavy loot: one of each banked heavy part steers the car style inside the rolled rarity
-	local bias, heavyUsed = S.Heavy.TakeBias(s)
+	local bias, heavyIds = S.Heavy.PeekBias(s)
 	local rarity, def, isNew, bonus, pityUsed = rollOne(s, plan, bias)
+	local heavyUsed = S.Heavy.SpendBias(s, heavyIds, rarity)
 	local r = { partId = bestPart, typeId = def.id, rarity = rarity, isNew = isNew, bonus = bonus }
 	local copy = not isNew and bestCopy(d, def.id)
 	local showcaseCar

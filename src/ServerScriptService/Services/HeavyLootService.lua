@@ -12,6 +12,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared:WaitForChild("Net"))
 local PartConfig = require(Shared:WaitForChild("PartConfig"))
+local CarConfig = require(Shared:WaitForChild("CarConfig"))
 
 local Heavy = {}
 local S
@@ -162,6 +163,8 @@ function Heavy.Take(player, id)
 	return true
 end
 
+local DROP_LIFETIME = 120 -- s a dropped heavy part stays on the ground
+
 -- G / DROP: back on the ground in front of the player
 function Heavy.Drop(player)
 	local s = S.Data.Get(player)
@@ -174,7 +177,14 @@ function Heavy.Drop(player)
 	unweld(player)
 	if hrp then
 		local p = hrp.CFrame.Position + hrp.CFrame.LookVector * 3
-		Heavy.SpawnPickup(id, CFrame.new(p.X, math.max(0.2, p.Y - 3), p.Z) * CFrame.Angles(0, math.random() * 6.28, 0))
+		local m = Heavy.SpawnPickup(id, CFrame.new(p.X, math.max(0.2, p.Y - 3), p.Z) * CFrame.Angles(0, math.random() * 6.28, 0))
+		if m then
+			task.delay(DROP_LIFETIME, function()
+				if m.Parent then
+					m:Destroy() -- nobody picked it back up: gone, so drops never pile up on a long server
+				end
+			end)
+		end
 	end
 	S.Data.Push(player)
 end
@@ -203,22 +213,44 @@ function Heavy.Bank(player, s)
 	return true
 end
 
--- the platform throw uses one of each banked heavy part: { style = weight } for CarConfig.RollParts
-function Heavy.TakeBias(s)
-	local bias, used = nil, {}
+-- the platform throw uses one of each banked heavy part: { style = weight } for CarConfig.RollParts.
+-- PeekBias only looks; SpendBias(s, ids, rarity) spends just the parts whose style exists in the rolled
+-- rarity's pool, so a Common/Legendary/Mythic roll (no sport/suv cars) never burns an engine for nothing.
+function Heavy.PeekBias(s)
+	local bias, ids = nil, {}
 	local h = s.data.heavy or {}
 	for _, id in ipairs(PartConfig.HeavyOrder) do
 		if (h[id] or 0) > 0 then
+			bias = bias or {}
+			bias[PartConfig.Heavy[id].bias] = PartConfig.HeavyBias
+			table.insert(ids, id)
+		end
+	end
+	return bias, ids
+end
+
+function Heavy.SpendBias(s, ids, rarity)
+	local used = {}
+	local h = s.data.heavy or {}
+	local pool = CarConfig.ByRarity[rarity] or {}
+	for _, id in ipairs(ids) do
+		local style = PartConfig.Heavy[id].bias
+		local fits = false
+		for _, def in ipairs(pool) do
+			if def.style == style then
+				fits = true
+				break
+			end
+		end
+		if fits and (h[id] or 0) > 0 then
 			h[id] = h[id] - 1
 			if h[id] <= 0 then
 				h[id] = nil
 			end
-			bias = bias or {}
-			bias[PartConfig.Heavy[id].bias] = PartConfig.HeavyBias
 			table.insert(used, id)
 		end
 	end
-	return bias, used
+	return used
 end
 
 function Heavy.Start()

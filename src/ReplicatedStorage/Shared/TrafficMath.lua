@@ -117,6 +117,18 @@ function M.SetSlow(from, untilT, factor)
 	workspace:SetAttribute("TrafficClock", clockStr)
 end
 
+-- server: end the running slow window at server time t (a little in the future, so every client has the new
+-- attribute before the clock bends; no jump). No-op when no window is running or it already ends by t.
+function M.EndSlowAt(t)
+	readClock()
+	local cl = M.Clock
+	if cl.untilT > t and cl.from < cl.untilT then
+		cl.untilT = math.max(t, cl.from)
+		clockStr = string.format("%.4f,%.4f,%.4f,%.4f", cl.offset, cl.from, cl.untilT, cl.factor)
+		workspace:SetAttribute("TrafficClock", clockStr)
+	end
+end
+
 function M.CarX(lane, k, t)
 	local surge = lane.surgeA and lane.surgeA * math.sin(lane.surgeW * t + lane.surgePhase) or 0
 	local d = (lane.speed * t + surge + lane.phase + lane.offsets[k]) % lane.loop

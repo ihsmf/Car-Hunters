@@ -71,7 +71,7 @@ local function impact(c)
 		local hrp = S.Data.GetRoot(p)
 		if hrp then
 			local d = Vector3.new(hrp.Position.X - c.pos.X, 0, hrp.Position.Z - c.pos.Z)
-			if d.Magnitude <= cfg.radius and hrp.Position.Y < c.pos.Y + 9 then
+			if d.Magnitude <= cfg.radius - 1.5 and hrp.Position.Y < c.pos.Y + 9 then -- 1.5 studs of ping slack: a player who stepped out on screen is not hit
 				local dirX = math.sign(d.X)
 				S.Traffic.Wreck(p, dirX ~= 0 and dirX or 1)
 			end

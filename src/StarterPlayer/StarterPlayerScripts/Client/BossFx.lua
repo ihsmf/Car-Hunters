@@ -299,7 +299,7 @@ function BossFx.Start(ui, cine)
 				local boss, d = nearestBoss(hrp.Position)
 				if boss and d < RANGE then
 					show = true
-					local asleep = sleepLeft(boss) ~= nil
+					local asleep = sleepLeft(boss) ~= nil or boss:GetAttribute("Mode") == "sleep" -- parts in flight: already booked
 					local enough = partCount(st) >= COST
 					w.ready = enough and not asleep
 					w.btn.SetColor(w.ready and K.P.red or K.P.grey)

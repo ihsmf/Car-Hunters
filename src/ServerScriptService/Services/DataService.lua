@@ -701,7 +701,7 @@ function DataService.BuildState(s)
 		peakIncome = d.peakIncome,
 		peakCarIncome = d.peakCarIncome,
 		trapLevel = d.trapLevel,
-		luckMult = S.Shop.LuckMult(s),
+		luckMult = S.Shop.LuckMult(s) * (S.Events and S.Events.Mult("luck") or 1), -- v31: x2 Luck event in the odds preview
 		gearMults = { speed = S.Gears.PlayerMult(s, "speed"), luck = S.Gears.PlayerMult(s, "luck") },
 		serverTime = now,
 		tutorial = d.tutorial,
