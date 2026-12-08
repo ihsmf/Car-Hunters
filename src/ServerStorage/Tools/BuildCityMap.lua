@@ -21,7 +21,12 @@ local C = Color3.fromRGB
 local M = Enum.Material
 local Part, Label = Prefabs.Part, Prefabs.Label
 local pick, rr = Prefabs.Pick, Prefabs.RR
-local HW = MapConfig.MapHalfWidth
+local HW = MapConfig.MapHalfWidth -- v31: run zones (narrowed); the plaza and the arenas use PHW
+local PHW = MapConfig.PlazaHalfWidth
+local KX = HW / PHW -- inner decor / spawn x values scale with the narrowing
+local function nx(x)
+	return math.floor(x * KX + 0.5)
+end
 local CYL = Enum.PartType.Cylinder
 local TL = MapConfig.TunnelLength
 local UPRIGHT = CFrame.Angles(0, 0, math.pi / 2)
@@ -111,7 +116,7 @@ local function buildSkyline(ctx)
 	local rng = TrafficMath.NewRng(MapConfig.Seed + 4242) -- own stream: the rest of the World section stays as it was
 	local zS, zE = MapConfig.StartZ, MapConfig.EndZ
 	-- keep the road corridors free (traffic loops run on past the tunnel mouths), and the industrial cranes
-	-- outside the wall (buildZone: x -(HW + 40) at mid - 60, x +(HW + 40) at mid + 60; counterweight reaches 11 out)
+	-- outside the wall (buildZone: x -(PHW + 40) at mid - 60, x +(PHW + 40) at mid + 60; counterweight reaches 11 out)
 	local cranes = { [-1] = {}, [1] = {} }
 	for _, zid in ipairs(MapConfig.ZoneOrder) do
 		local zone = MapConfig.Zones[zid]
@@ -189,10 +194,11 @@ local function buildWorld(ctx)
 
 	for _, sx in ipairs({ -1, 1 }) do
 		local cursor = zS - 2
-		local function seg(a, b)
+		local function seg1(a, b)
 			local len = b - a
 			if len > 0.5 then
 				local zm = (a + b) / 2
+				local HW = MapConfig.HalfWidthAt(zm) -- v31: plaza / arenas wide, run districts narrow
 				local zone = MapConfig.ZoneAt(zm)
 				local col = (zone == "plaza") and C(140, 146, 160) or MapConfig.Zones[zone].palette.curb
 				-- brick wall with stone piers, a light cap, a district-coloured band and a hedge strip in front
@@ -211,6 +217,21 @@ local function buildWorld(ctx)
 					Part(f.Buildings, "Hedge", Vector3.new(3, 3.2, len - 8), CFrame.new(sx * (HW - 2.5), 1.6, zm), C(72, 140, 70), M.Grass)
 				end
 			end
+		end
+		-- v31: split the wall where the width steps; a short cross wall closes each step
+		local function seg(a, b)
+			for _, st in ipairs(MapConfig.WidthSteps) do
+				if st > a + 0.5 and st < b - 0.5 then
+					seg1(a, st)
+					a = st
+				end
+			end
+			seg1(a, b)
+		end
+		for _, st in ipairs(MapConfig.WidthSteps) do
+			local w = PHW - HW + 4
+			Part(f.Buildings, "PerimeterWall", Vector3.new(w, 24, 4), CFrame.new(sx * (HW + w / 2), 12, st), C(158, 78, 60), M.Brick)
+			Part(f.Buildings, "WallCap", Vector3.new(w, 1, 4.8), CFrame.new(sx * (HW + w / 2), 24.5, st), C(214, 206, 192), M.Slate, { collide = false })
 		end
 		for _, o in ipairs(openings) do
 			seg(cursor, o[1])
@@ -235,9 +256,9 @@ local function buildWorld(ctx)
 		Prefabs.Cloud(f.StreetProps, Vector3.new(rr(crng, -520, 520), rr(crng, 150, 230), rr(crng, zS - 200, zE + 200)), crng)
 	end
 	for _, ez in ipairs({ zS - 2, zE + 2 }) do
-		Part(f.Buildings, "EndWall", Vector3.new(2 * HW + 8, 24, 4), CFrame.new(0, 12, ez), C(158, 78, 60), M.Brick)
-		Part(f.Buildings, "EndWallCap", Vector3.new(2 * HW + 8, 1, 4.8), CFrame.new(0, 24.5, ez), C(214, 206, 192), M.Slate, { collide = false })
-		for x = -HW, HW, 24 do
+		Part(f.Buildings, "EndWall", Vector3.new(2 * PHW + 8, 24, 4), CFrame.new(0, 12, ez), C(158, 78, 60), M.Brick)
+		Part(f.Buildings, "EndWallCap", Vector3.new(2 * PHW + 8, 1, 4.8), CFrame.new(0, 24.5, ez), C(214, 206, 192), M.Slate, { collide = false })
+		for x = -PHW, PHW, 24 do
 			Part(f.Buildings, "WallPier", Vector3.new(6, 26, 6), CFrame.new(x, 13, ez), C(214, 206, 192), M.Slate)
 			Part(f.Buildings, "PierCap", Vector3.new(7, 1.2, 7), CFrame.new(x, 26.6, ez), C(232, 226, 214), M.Slate, { collide = false })
 		end
@@ -851,7 +872,7 @@ local function buildPlaza(ctx)
 	local hub = MapConfig.Hub
 	local ring = MapConfig.GarageRing
 	local road = MapConfig.RunRoad
-	Part(f.Ground, "PlazaGround", Vector3.new(2 * HW, 2, len), CFrame.new(0, -1, zm), P.ground, M.Grass)
+	Part(f.Ground, "PlazaGround", Vector3.new(2 * PHW, 2, len), CFrame.new(0, -1, zm), P.ground, M.Grass)
 	-- v30 safe-zone floor: one round paved square round the hub (the ring road, the platforms and the garage fronts).
 	-- A slate rim disc (top 0.07) under a stone disc (top 0.135) under light warm stone pavers (top 0.2) whose 0.25-stud
 	-- joints show the stone below (no coplanar overlays -> no flicker). Pavers sit only where they fit whole inside the
@@ -1080,7 +1101,7 @@ local function buildRoad(ctx, road, pal, zid)
 	Part(f.Sidewalks, "MedianTop", Vector3.new(2 * HW - 4, 0.1, M_ - 1.4), CFrame.new(0, 0.85, z0), top, (zid == "city" or zid == "highway") and M.Grass or M.Concrete)
 
 	for ri, lane in ipairs(TrafficMath.RoadLanes[rid]) do
-		for _, x in ipairs({ -HW + 25, -75, 75, HW - 25 }) do
+		for _, x in ipairs({ -HW + 25, -nx(75), nx(75), HW - 25 }) do
 			for _, s in ipairs({ -1, 1 }) do
 				Part(f.Roads, "Arrow", Vector3.new(3.5, 0.1, 0.5), CFrame.new(x, 0.24, lane.z + s * 0.9) * CFrame.Angles(0, math.atan2(-s * 1.8, -3 * lane.dir), 0), WHITE, M.SmoothPlastic, { collide = false, cast = false })
 			end
@@ -1168,7 +1189,7 @@ local function buildRoad(ctx, road, pal, zid)
 	end
 	if zid == "highway" then
 		for _, s in ipairs({ -1, 1 }) do
-			local x = s * 75
+			local x = s * nx(75)
 			Part(f.Buildings, "OverpassDeck", Vector3.new(14, 2, W + 28), CFrame.new(x, 16, z0), C(150, 154, 162), M.Concrete)
 			Part(f.Buildings, "OverpassRailA", Vector3.new(0.6, 1.4, W + 28), CFrame.new(x - 6.7, 17.7, z0), C(190, 192, 198), M.Metal, { collide = false })
 			Part(f.Buildings, "OverpassRailB", Vector3.new(0.6, 1.4, W + 28), CFrame.new(x + 6.7, 17.7, z0), C(190, 192, 198), M.Metal, { collide = false })
@@ -1208,7 +1229,7 @@ local function placeBlock(ctx, blk, pal, zid)
 				guard = guard + 1
 				local a = pick(rng, arche)
 				local w = rr(rng, a[2], a[3])
-				if cursor - w < 94 then break end
+				if cursor - w < nx(94) then break end
 				local d = a[1] == "billboard" and 8 or math.max(12, rd - rr(rng, 0, 3))
 				local h = rr(rng, a[4], a[5])
 				local cx = side * (cursor - w / 2)
@@ -1333,7 +1354,7 @@ local function genSpawnPoints(ctx, zid, blocks, roads)
 		return true
 	end
 
-	local xs = { -(HW - 30), -90, 90, HW - 30 }
+	local xs = { -(HW - 30), -nx(90), nx(90), HW - 30 }
 	local rcount = 0
 	for _, r in ipairs(roads) do
 		for _, x in ipairs(xs) do
@@ -1421,14 +1442,14 @@ buildRiver = function(ctx, riv, pal)
 	local f = ctx.f
 	local len = riv.z2 - riv.z1
 	local zc = (riv.z1 + riv.z2) / 2
-	Part(f.Ground, "RiverBed", Vector3.new(2 * HW, 2, len), CFrame.new(0, -14, zc), C(60, 80, 90), M.Slate)
-	Part(f.Ground, "RiverWater", Vector3.new(2 * HW, 6, len), CFrame.new(0, -6.2, zc), C(50, 140, 200), M.Glass, { collide = false, t = 0.25 })
-	local kill = Part(f.Ground, "RiverKill", Vector3.new(2 * HW, 2, len - 2), CFrame.new(0, -7, zc), C(0, 0, 0), M.SmoothPlastic, { t = 1 })
+	Part(f.Ground, "RiverBed", Vector3.new(2 * PHW, 2, len), CFrame.new(0, -14, zc), C(60, 80, 90), M.Slate)
+	Part(f.Ground, "RiverWater", Vector3.new(2 * PHW, 6, len), CFrame.new(0, -6.2, zc), C(50, 140, 200), M.Glass, { collide = false, t = 0.25 })
+	local kill = Part(f.Ground, "RiverKill", Vector3.new(2 * PHW, 2, len - 2), CFrame.new(0, -7, zc), C(0, 0, 0), M.SmoothPlastic, { t = 1 })
 	kill.CanCollide = false
 	kill.CanTouch = true
 	CollectionService:AddTag(kill, "KillZone")
 	for _, s in ipairs({ -1, 1 }) do
-		Part(f.Ground, "RiverBank", Vector3.new(2 * HW, 9, 2), CFrame.new(0, -4.5, zc + s * (len / 2 + 1)), C(150, 140, 126), M.Concrete)
+		Part(f.Ground, "RiverBank", Vector3.new(2 * PHW, 9, 2), CFrame.new(0, -4.5, zc + s * (len / 2 + 1)), C(150, 140, 126), M.Concrete)
 	end
 	for _, b in ipairs(riv.bridges) do
 		Part(f.Roads, "BridgeDeck", Vector3.new(b.w, 1, len + 6), CFrame.new(b.x, -0.1, zc), C(150, 104, 62), M.Wood)
@@ -1451,6 +1472,7 @@ end
 
 -- Boss arena: open ground with cover; the truck is driven by BossService
 buildArena = function(ctx, zid)
+	local HW = PHW -- v31: the arenas keep their full width (BossService reads HalfX)
 	local f = ctx.f
 	local zone = MapConfig.Zones[zid]
 	local pal = zone.palette
@@ -1685,7 +1707,7 @@ local function buildZone(ctx, zid)
 	local riv = MapConfig.River.zone == zid and MapConfig.River or nil
 	local function groundSeg(a, b)
 		if b - a > 0.5 then
-			Part(f.Ground, "Ground_" .. zid, Vector3.new(2 * HW, 2, b - a), CFrame.new(0, -1, (a + b) / 2), pal.ground, ground)
+			Part(f.Ground, "Ground_" .. zid, Vector3.new(2 * PHW, 2, b - a), CFrame.new(0, -1, (a + b) / 2), pal.ground, ground)
 		end
 	end
 	if riv then
@@ -1703,6 +1725,7 @@ local function buildZone(ctx, zid)
 	-- checkpoint at the far end: SAVE & GO HOME or RISK IT (CheckpointService)
 	do
 		local cz = zone.zMax - 5
+		local HW = zone.arena and PHW or HW -- v31: arenas keep the full width
 		local trig = Part(f.StreetProps, "CheckpointTrigger", Vector3.new(2 * HW - 12, 8, 3), CFrame.new(0, 4, cz), C(255, 255, 255), M.SmoothPlastic, { t = 1, collide = false })
 		trig.CanTouch = true
 		trig:SetAttribute("ZoneId", zid)
@@ -1746,8 +1769,8 @@ local function buildZone(ctx, zid)
 
 	Prefabs.DistrictSign(f.StreetProps, Vector3.new(-45, 0, blocks[1][1] + 10), zone.name, pal.accent2 or pal.accent, 0)
 	if sty == "industrial" then
-		Prefabs.Crane(f.Buildings, Vector3.new(-(HW + 40), 0, (zone.zMin + zone.zMax) / 2 - 60), 0, pal.accent2)
-		Prefabs.Crane(f.Buildings, Vector3.new(HW + 40, 0, (zone.zMin + zone.zMax) / 2 + 60), math.pi, pal.accent)
+		Prefabs.Crane(f.Buildings, Vector3.new(-(PHW + 40), 0, (zone.zMin + zone.zMax) / 2 - 60), 0, pal.accent2)
+		Prefabs.Crane(f.Buildings, Vector3.new(PHW + 40, 0, (zone.zMin + zone.zMax) / 2 + 60), math.pi, pal.accent)
 	end
 	genSpawnPoints(ctx, zid, blocks, roads)
 end

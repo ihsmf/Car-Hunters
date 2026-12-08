@@ -3,8 +3,11 @@ local C = Color3.fromRGB
 local MapConfig = {}
 
 MapConfig.Seed = 12345
-MapConfig.Version = 25 -- bump when the map changes: a saved older GeneratedMap is rebuilt at server start
-MapConfig.MapHalfWidth = 190
+MapConfig.Version = 26 -- bump when the map changes: a saved older GeneratedMap is rebuilt at server start
+-- v31: the run zones are ~10% narrower than the plaza (the empty strips by the walls went); the plaza, its walls, the
+-- garage ring and the three boss arenas keep the full PlazaHalfWidth. Lanes, z order and distances are unchanged.
+MapConfig.PlazaHalfWidth = 190
+MapConfig.MapHalfWidth = 171 -- run zones (walls, tunnels, traffic loop, spawns)
 MapConfig.StartZ = -330
 MapConfig.EndZ = 1056 -- recomputed below once every district is placed
 MapConfig.PlazaEndZ = 70
@@ -277,7 +280,33 @@ do
 end
 
 -- river crossing in the bridge district: z range of water between its two roads
-MapConfig.River = { zone = "bridge", z1 = MapConfig.Zones.bridge.zMin + 84, z2 = MapConfig.Zones.bridge.zMin + 146, bridges = { { x = 0, w = 16 }, { x = -96, w = 8 }, { x = 96, w = 8 } } }
+MapConfig.River = { zone = "bridge", z1 = MapConfig.Zones.bridge.zMin + 84, z2 = MapConfig.Zones.bridge.zMin + 146, bridges = { { x = 0, w = 16 }, { x = -86, w = 8 }, { x = 86, w = 8 } } }
+
+-- v31 narrowing: half width of the walled area at z. The plaza (up to the entry fence line), the boss arenas (gate to
+-- gate) and the end keep PlazaHalfWidth; every other district uses MapHalfWidth. WidthSteps = the z where it changes.
+MapConfig.EntryStepZ = MapConfig.EntryZ + 1.5 -- the entry fence line
+function MapConfig.HalfWidthAt(z)
+	if z < MapConfig.EntryStepZ or z > MapConfig.EndZ - 0.5 then
+		return MapConfig.PlazaHalfWidth
+	end
+	for _, zone in pairs(MapConfig.Zones) do
+		if zone.arena and z >= zone.zMin - 8 and z <= zone.zMax + 8 then
+			return MapConfig.PlazaHalfWidth
+		end
+	end
+	return MapConfig.MapHalfWidth
+end
+MapConfig.WidthSteps = { MapConfig.EntryStepZ }
+for _, id in ipairs(MapConfig.ZoneOrder) do
+	local zone = MapConfig.Zones[id]
+	if zone.arena then
+		for _, z in ipairs({ zone.zMin - 8, zone.zMax + 8 }) do
+			if z < MapConfig.EndZ - 0.5 then
+				table.insert(MapConfig.WidthSteps, z)
+			end
+		end
+	end
+end
 
 -- Lane "surge": whole lane periodically speeds up/slows down (deterministic, client == server)
 MapConfig.Surge = { amp = 0.35, period = { 5, 9 } }
@@ -457,7 +486,7 @@ function MapConfig.Validate()
 				table.insert(errors, string.format("Run apron overlaps base %d %s", i, key))
 			end
 			for _, p in ipairs(corners(r)) do
-				if math.abs(p.X) > MapConfig.MapHalfWidth - 8 or p.Y < MapConfig.StartZ + 8 or p.Y > MapConfig.EntryZ - 8 then
+				if math.abs(p.X) > MapConfig.PlazaHalfWidth - 8 or p.Y < MapConfig.StartZ + 8 or p.Y > MapConfig.EntryZ - 8 then
 					table.insert(errors, string.format("Base %d %s leaves the plaza", i, key))
 					break
 				end
@@ -476,6 +505,20 @@ function MapConfig.Validate()
 	end
 	if ap.z1 >= MapConfig.EntryZ or ap.z2 <= MapConfig.EntryZ + 4 or ap.z2 >= MapConfig.Roads[1].z - MapConfig.Roads[1].width / 2 - MapConfig.SidewalkWidth then
 		table.insert(errors, "Run apron must cross the arch and stop before the first road")
+	end
+	-- v31 narrowing: the run zones fit inside the plaza width, and the docks extras stay inside the narrowed walls
+	local HW = MapConfig.MapHalfWidth
+	if HW > MapConfig.PlazaHalfWidth or HW < MapConfig.EntryHalfWidth + 40 then
+		table.insert(errors, "MapHalfWidth must sit between the entry opening and the plaza width")
+	end
+	local dv = MapConfig.Docks.vault
+	if dv.x2 > HW - 12 or MapConfig.Docks.canal.crossX - MapConfig.Docks.canal.crossW / 2 < -HW + 6 then
+		table.insert(errors, "Docks vault / canal crossing leave the narrowed run area")
+	end
+	for _, b in ipairs(MapConfig.River.bridges) do
+		if math.abs(b.x) + b.w / 2 > HW - 20 then
+			table.insert(errors, "River bridge at x " .. b.x .. " is too close to the wall")
+		end
 	end
 	for _, key in ipairs({ "Shop", "DonateStall", "MagnatPodium", "Leaderboard", "Tony" }) do
 		local s = MapConfig[key]
