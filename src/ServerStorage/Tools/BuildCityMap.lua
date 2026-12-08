@@ -1321,7 +1321,7 @@ local function buildRoad(ctx, road, pal, zid)
 		hazardSign(ctx, road, -14, "BLINKING CAR = IT CHANGES LANE", C(255, 180, 30))
 	end
 	if road.packs then
-		hazardSign(ctx, road, -14, "RACERS IN PACKS - CROSS AFTER THE FLAG", C(255, 210, 40))
+		hazardSign(ctx, road, -14, "CROSS AFTER THE FLAG - WAIT ON THE MEDIAN", C(255, 210, 40))
 	end
 	if MapConfig.Gust and road.zone == MapConfig.Gust.zone then
 		hazardSign(ctx, road, -14, "WIND GUSTS - HIDE BEHIND THE CONCRETE", C(255, 160, 50))
@@ -1439,7 +1439,7 @@ local function placeBlock(ctx, blk, pal, zid)
 	local rngd = MapConfig.DecorationDensity
 	local n = math.floor(depth / 14 * rngd)
 	for _ = 1, n do
-		local x = rr(rng, 14, 85) * (rng() < 0.5 and -1 or 1)
+		local x = rr(rng, 14, nx(85)) * (rng() < 0.5 and -1 or 1) -- v31 review fix: buildings start at nx(94)
 		local z = rr(rng, zA + 6, zB - 6)
 		if not clearSpot(x) then
 			continue

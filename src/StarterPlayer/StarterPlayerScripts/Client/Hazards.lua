@@ -21,7 +21,36 @@ local C = Color3.fromRGB
 local Hazards = {}
 
 local RED, AMBER, GREEN, WHITE, DARK = C(235, 50, 40), C(255, 180, 30), C(60, 220, 90), C(255, 255, 255), C(20, 20, 24)
-local NEAR = 320 -- studs from the camera (z) to animate a road's hazards
+local Perf = require(script.Parent:WaitForChild("Perf"))
+-- studs from the camera (z) to animate a road's hazards: the same distance TrafficRenderer shows the cars at, so no
+-- flag / lamp ever floats where the cars are not drawn (review fix)
+local ACTIVE = { HIGH = 380, MED = 260, LOW = 190 }
+local function nearDist()
+	return ACTIVE[Perf.Level()] or ACTIVE.HIGH
+end
+
+-- tagged instances, cached (no GetTagged per frame)
+local tagged = {}
+local function tagList(tag)
+	local list = tagged[tag]
+	if not list then
+		list = {}
+		tagged[tag] = list
+		for _, inst in ipairs(CollectionService:GetTagged(tag)) do
+			table.insert(list, inst)
+		end
+		CollectionService:GetInstanceAddedSignal(tag):Connect(function(inst)
+			table.insert(list, inst)
+		end)
+		CollectionService:GetInstanceRemovedSignal(tag):Connect(function(inst)
+			local i = table.find(list, inst)
+			if i then
+				table.remove(list, i)
+			end
+		end)
+	end
+	return list
+end
 
 local folder
 local function part(name, size, color, mat)
@@ -71,6 +100,7 @@ end
 ---------------------------------------------------------------- Industrial
 local LABEL = { open = "STOP", closing = "READY", down = "READY", walk = "WALK", hurry = "HURRY", rising = "STOP" }
 local guis = {}
+local shownState = {} -- head -> the last state string written to its SurfaceGuis
 local function lightGui(head)
 	local g = guis[head]
 	if g then
@@ -123,7 +153,7 @@ end
 local function industrial(t, camZ, roadsNear)
 	local now = os.clock()
 	local blink = math.floor(now * 3) % 2 == 0
-	for _, head in ipairs(CollectionService:GetTagged("WalkLight")) do
+	for _, head in ipairs(tagList("WalkLight")) do
 		local road = MapConfig.Roads[head:GetAttribute("RoadId")]
 		if road and road.barrier and roadsNear[road.id] then
 			local b = road.barrier
@@ -154,6 +184,12 @@ local function industrial(t, camZ, roadsNear)
 				count = untilWalk <= 9 and string.format("WALK IN %d", math.ceil(untilWalk)) or ""
 				frac = 0
 			end
+			-- write the guis only when something shown changes (state, whole second, blink, bar step)
+			local key = string.format("%s|%s|%s|%s|%d", st, icon, count, tostring(color), math.floor(math.clamp(frac, 0, 1) * 40))
+			if shownState[head] == key then
+				continue
+			end
+			shownState[head] = key
 			for _, g in ipairs(lightGui(head)) do
 				g.icon.Text = icon
 				g.icon.TextColor3 = color
@@ -165,7 +201,7 @@ local function industrial(t, camZ, roadsNear)
 			end
 		end
 	end
-	for _, arm in ipairs(CollectionService:GetTagged("BoomArm")) do
+	for _, arm in ipairs(tagList("BoomArm")) do
 		local road = MapConfig.Roads[arm:GetAttribute("RoadId")]
 		if road and road.barrier and roadsNear[road.id] and arm.PrimaryPart then
 			local b = road.barrier
@@ -481,8 +517,9 @@ function Hazards.Start()
 		local camZ = cam.CFrame.Position.Z
 		local t = TrafficMath.Now()
 		local near, lanes = {}, {}
+		local dist = nearDist()
 		for _, road in ipairs(MapConfig.Roads) do
-			if math.abs(road.z - camZ) < NEAR and (road.barrier or road.laneChange or road.packs) then
+			if math.abs(road.z - camZ) < dist and (road.barrier or road.laneChange or road.packs) then
 				near[road.id] = true
 				for _, lane in ipairs(TrafficMath.RoadLanes[road.id]) do
 					table.insert(lanes, lane)

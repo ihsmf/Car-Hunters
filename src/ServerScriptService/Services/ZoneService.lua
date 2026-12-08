@@ -96,7 +96,9 @@ function Zone.Start()
 						if not Zone.IsUnlocked(s, zone) then
 							local gate = MapConfig.GateOfZone(zone)
 							local p = hrp.Position
-							hrp.CFrame = CFrame.new(p.X, p.Y + 1, gate.z - 14)
+							-- v31 review fix: keep x inside the (narrowed) wall at the target z
+							local hx = MapConfig.HalfWidthAt(gate.z - 14) - 4
+							hrp.CFrame = CFrame.new(math.clamp(p.X, -hx, hx), p.Y + 1, gate.z - 14)
 							hrp.AssemblyLinearVelocity = Vector3.zero
 							S.Data.Notify(player, "zoneLocked", nil, "warn")
 						end

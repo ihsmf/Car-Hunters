@@ -37,7 +37,9 @@ for ri, road in ipairs(MapConfig.Roads) do
 				-- v31 Circuit: every lane of a side runs one shared schedule of dense packs with long gaps between
 				-- them (cross after the LAST car of a pack). Own rng draws: the other roads are unchanged.
 				local pk = road.packs
-				local sh = sideShared[side]
+				-- one schedule for BOTH sides (review fix): the two directions meet at the middle crossing (x = 0) at the
+				-- same moments, so the gap after the LAST car is open on both sides of the median together
+				local sh = sideShared.all
 				if not sh then
 					sh = { speed = road.speed[1] + (road.speed[2] - road.speed[1]) * rng(), loop = M.Length * pk.loopMul, packs = {} }
 					local per = sh.loop / pk.count
@@ -51,7 +53,7 @@ for ri, road in ipairs(MapConfig.Roads) do
 					sh.surgeW = 2 * math.pi / period
 					sh.surgeA = (road.surge or sg.amp) * sh.speed / sh.surgeW
 					sh.surgePhase = rng() * 2 * math.pi
-					sideShared[side] = sh
+					sideShared.all = sh
 				end
 				local offsets, kinds, colors, packLast, packFirst = {}, {}, {}, {}, {}
 				local shift = (i - 1) * pk.spacing / lps

@@ -174,7 +174,7 @@ MapConfig.Docks = {
 
 -- v31 Circuit: racers come in dense packs of 3-4 (both lanes of a side together, `spacing` studs apart) with long gaps;
 -- the loop is loopMul x the tunnel-to-tunnel length so a gap after the LAST car lasts >= SafeCross seconds
-local CIRCUIT_PACKS = { size = { 3, 4 }, spacing = 22, count = 3, loopMul = 2, jitter = 0.08, safeCross = 2.0 }
+local CIRCUIT_PACKS = { size = { 3, 4 }, spacing = 22, count = 3, loopMul = 2.3, jitter = 0.08, safeCross = 2.0 }
 -- v31 Drift: every `every` s some inner-lane cars drift out in an arc over the outer lane and back (`dur` s); the arc
 -- is painted on the road `preview` s before. Inner lanes never weave, outer lanes weave a little (`weave` on the road),
 -- so the wide median behind its low barriers (`median`) is always safe.
@@ -212,8 +212,8 @@ local EXTRA = {
 	{ id = "circuit", tier = 3, name = "RACE CIRCUIT", len = 230, style = "highway", hazard = "racers",
 		palette = { ground = C(96, 170, 90), road = C(44, 46, 52), sidewalk = C(230, 230, 230), curb = C(214, 52, 44), accent = C(255, 210, 40), accent2 = C(214, 52, 44),
 			buildings = { C(230, 230, 236), C(214, 52, 44), C(40, 44, 52), C(255, 210, 40) } },
-		roads = { { off = 66, lanes = 2, lw = 9.5, speed = { 96, 112 }, spacing = { 100, 140 }, kinds = { "racer" }, surge = 0.12, packs = CIRCUIT_PACKS },
-			{ off = 161, lanes = 2, lw = 9.5, speed = { 100, 118 }, spacing = { 95, 130 }, kinds = { "racer" }, surge = 0.12, packs = CIRCUIT_PACKS } } },
+		roads = { { off = 66, lanes = 2, lw = 9.5, speed = { 96, 112 }, spacing = { 100, 140 }, kinds = { "racer" }, surge = 0.12, packs = CIRCUIT_PACKS, median = 10 },
+			{ off = 161, lanes = 2, lw = 9.5, speed = { 100, 118 }, spacing = { 95, 130 }, kinds = { "racer" }, surge = 0.12, packs = CIRCUIT_PACKS, median = 10 } } },
 	{ id = "drift", tier = 3, name = "DRIFT DISTRICT", len = 230, style = "neon", hazard = "weave",
 		palette = { ground = C(52, 56, 70), road = C(32, 34, 40), sidewalk = C(100, 104, 116), curb = C(76, 80, 92), accent = C(255, 90, 140), accent2 = C(80, 200, 255),
 			buildings = { C(70, 60, 90), C(50, 56, 72), C(90, 70, 80), C(40, 46, 60) } },
@@ -448,6 +448,30 @@ function MapConfig.Validate()
 		local w = 2 * r.lanesPerSide * r.laneWidth + r.median
 		if w ~= r.width then
 			table.insert(errors, "Road" .. r.id .. ": width " .. r.width .. " ~= computed " .. w)
+		end
+	end
+	-- v31 review fix: hazard roads need what their code assumes
+	for _, r in ipairs(MapConfig.Roads) do
+		if (r.laneChange or r.drift) and r.lanesPerSide < 2 then
+			table.insert(errors, "Road" .. r.id .. ": lane changes / drifts need lanesPerSide >= 2")
+		end
+		local b = r.barrier
+		if b then
+			local hw = MapConfig.MapHalfWidth
+			local onPath = false
+			for _, cx in ipairs({ 0, -hw * 0.5, hw * 0.5 }) do -- the zebra crossings (BuildCityMap)
+				if math.abs(b.x - cx) <= 1 then
+					onPath = true
+				end
+			end
+			if math.abs(b.x) + b.half + 10 > hw or not onPath then
+				table.insert(errors, "Road" .. r.id .. ": barrier x " .. b.x .. " is off the road or off the crossing path")
+			end
+		end
+		for _, z in ipairs(MapConfig.WidthSteps or {}) do
+			if math.abs(z - r.z) < r.width / 2 + MapConfig.SidewalkWidth then
+				table.insert(errors, "Road" .. r.id .. ": a wall width step (z " .. z .. ") falls inside the road / its tunnels")
+			end
 		end
 	end
 	-- v30 ring: every garage's footprint (the shrunken plot plus the full-size platform, terminal and spawn in front
