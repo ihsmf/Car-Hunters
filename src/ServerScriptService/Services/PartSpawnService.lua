@@ -130,7 +130,14 @@ function PartSpawn.Start()
 						local pt = points[i]
 						if pt.active then
 							local d = pt.pos - pos
-							if d.X * d.X + d.Z * d.Z <= r2 and math.abs(d.Y) < 12 then
+							local locked = pt.risk == "prize" and not (S.Checkpoint and S.Checkpoint.HasPrize(s))
+							if locked and d.X * d.X + d.Z * d.Z <= r2 and math.abs(d.Y) < 12 then
+								-- v31 Rush: RISK PRIZE parts are for players who chose RISK at the half-way checkpoint
+								if t - (warnedAt[player] or 0) > 3 then
+									warnedAt[player] = t
+									S.Data.Notify(player, "prizeLocked", nil, "warn")
+								end
+							elseif d.X * d.X + d.Z * d.Z <= r2 and math.abs(d.Y) < 12 then
 								local amount = PartSpawn.Amount(pt)
 								if S.Inventory.CarriedTotal(s) + amount > S.Shop.CarryCap(s) then
 									if t - (warnedAt[player] or 0) > 3 then

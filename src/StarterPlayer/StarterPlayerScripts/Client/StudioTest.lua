@@ -7,6 +7,7 @@
 --   Alt+8 drift district: inner-lane cars drift in 2.5 s (pink arc preview from 0.5 s)
 --   Alt+9 airport: the baggage tug reaches the middle crossing in 4 s (lane lamps + signals first)
 --   Alt+0 storm: the lowlands start to flood in 1 s (beacons flash, water rises; slows only)
+--   Alt+- rush: a car falls on the Rush drop yard near you (ring 1.6 s first)
 local RunService = game:GetService("RunService")
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
@@ -17,7 +18,7 @@ local Net = require(Shared:WaitForChild("Net"))
 local Owner = require(Shared:WaitForChild("Owner"))
 
 local StudioTest = {}
-local KEYS = { [Enum.KeyCode.One] = "fall", [Enum.KeyCode.Two] = "bosssleep", [Enum.KeyCode.Three] = "gate", [Enum.KeyCode.Four] = "event", [Enum.KeyCode.Five] = "barrier", [Enum.KeyCode.Six] = "gust", [Enum.KeyCode.Seven] = "bridge", [Enum.KeyCode.Eight] = "drift", [Enum.KeyCode.Nine] = "tug", [Enum.KeyCode.Zero] = "flood" }
+local KEYS = { [Enum.KeyCode.One] = "fall", [Enum.KeyCode.Two] = "bosssleep", [Enum.KeyCode.Three] = "gate", [Enum.KeyCode.Four] = "event", [Enum.KeyCode.Five] = "barrier", [Enum.KeyCode.Six] = "gust", [Enum.KeyCode.Seven] = "bridge", [Enum.KeyCode.Eight] = "drift", [Enum.KeyCode.Nine] = "tug", [Enum.KeyCode.Zero] = "flood", [Enum.KeyCode.Minus] = "rushfall" }
 
 function StudioTest.Start()
 	if not RunService:IsStudio() or not Owner.Is(Players.LocalPlayer) then

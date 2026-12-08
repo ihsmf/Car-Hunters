@@ -27,20 +27,48 @@ local function nextZone(zid)
 	return MapConfig.ZoneOrder[i + 1]
 end
 
+-- v31 Rush half-way pad (attribute Mid): SAVE banks and goes home as usual; RISK keeps you where you are (no
+-- teleport), raises the run's risk like any RISK and opens the RISK PRIZE parts behind the last road for a while
+-- (session only: no save key). Crossing it with nothing to lose opens them too.
+CP.PrizeWindow = 180
+function CP.HasPrize(s)
+	return s ~= nil and s.rushPrize ~= nil and os.clock() - s.rushPrize < CP.PrizeWindow
+end
+
 local function offer(player, pad)
 	local s = S.Data.Get(player)
-	if not s or not s.ready or (S.Inventory.CarriedTotal(s) <= 0 and not s.heavy) then
+	if not s or not s.ready then
+		return
+	end
+	local mid = pad:GetAttribute("Mid") == true
+	if S.Inventory.CarriedTotal(s) <= 0 and not s.heavy then
+		if mid then
+			s.rushPrize = os.clock()
+		end
 		return
 	end
 	local zid = pad:GetAttribute("ZoneId")
+	local key = mid and (zid .. "_mid") or zid
 	local now = os.clock()
-	if s.checkpoint and s.checkpoint.zone == zid and now - s.checkpoint.at < 6 then
+	if s.checkpoint and s.checkpoint.key == key and now - s.checkpoint.at < 6 then
+		return
+	end
+	if mid and CP.HasPrize(s) then
+		return -- already chose RISK on this run
+	end
+	if mid then
+		s.checkpoint = { zone = zid, key = key, at = now, pad = pad, mid = true }
+		local risk = (s.run and s.run.risk) or 1
+		Net.Get("CheckpointOffer"):FireClient(player, {
+			zone = zid, mid = true, nextOpen = true, carried = S.Inventory.CarriedTotal(s), combo = (s.run and s.run.mult) or 1,
+			risk = risk, nextRisk = math.min(CP.MaxRisk, risk + CP.RiskStep), heavy = s.heavy,
+		})
 		return
 	end
 	local nz = nextZone(zid)
 	local open = nz ~= nil and S.Zone.IsUnlocked(s, nz)
 	local req = nz and EconomyConfig.ZoneUnlock[nz]
-	s.checkpoint = { zone = zid, at = now, pad = pad }
+	s.checkpoint = { zone = zid, key = key, at = now, pad = pad }
 	local risk = (s.run and s.run.risk) or 1
 	Net.Get("CheckpointOffer"):FireClient(player, {
 		zone = zid, nextZone = nz, nextOpen = open, price = req and req.cost or nil,
@@ -58,7 +86,7 @@ function CP.Choose(player, choice)
 	end
 	s.checkpoint = nil
 	local hrp = S.Data.GetRoot(player)
-	if not hrp or (hrp.Position - cp.pad.Position).Magnitude > 60 or os.clock() - cp.at > 60 then
+	if not hrp or math.abs(hrp.Position.Z - cp.pad.Position.Z) > 60 or os.clock() - cp.at > 60 then -- (z only: the pads span the width)
 		return
 	end
 	if S.Inventory.CarriedTotal(s) <= 0 and not s.heavy then
@@ -72,6 +100,14 @@ function CP.Choose(player, choice)
 		hrp.CFrame = CFrame.lookAt(target, Vector3.new(trap.X, target.Y, trap.Z))
 		S.Traffic.Protect(player, 1.5)
 		Net.Get("CheckpointFx"):FireClient(player, { choice = "save" })
+	elseif cp.mid then
+		-- Rush half-way RISK: stay, risk up, the prize parts open
+		s.run = s.run or { picked = 0, mult = 1 }
+		s.run.risk = math.min(CP.MaxRisk, (s.run.risk or 1) + CP.RiskStep)
+		s.rushPrize = os.clock()
+		S.Data.Notify(player, "riskOn", { s.run.risk, MapConfig.Zones[cp.zone].name }, "warn")
+		Net.Get("CheckpointFx"):FireClient(player, { choice = "risk", risk = s.run.risk, zone = cp.zone, mid = true })
+		S.Data.Push(player)
 	else
 		local nz = nextZone(cp.zone)
 		if not nz or not S.Zone.IsUnlocked(s, nz) then

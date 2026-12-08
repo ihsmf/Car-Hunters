@@ -55,7 +55,7 @@ local function show(o)
 	local card, shell, head = K.dialogShell(dim, { Size = UDim2.fromOffset(760, 420), Radius = 28, ZIndex = 81, Color = P.yellow, HeadH = 70 })
 	local sc = K.new("UIScale", { Scale = 0.6 }, shell)
 	K.tween(sc, 0.3, { Scale = 1 }, Enum.EasingStyle.Back)
-	K.text(head, { Text = string.upper(zoneName(o.zone)) .. " CLEARED!", TextSize = 36, Position = UDim2.fromOffset(28, 0), Size = UDim2.new(1, -56, 1, 0), ZIndex = 83, Outline = 3 })
+	K.text(head, { Text = o.mid and (string.upper(zoneName(o.zone)) .. " - HALF WAY") or (string.upper(zoneName(o.zone)) .. " CLEARED!"), TextSize = 36, Position = UDim2.fromOffset(28, 0), Size = UDim2.new(1, -56, 1, 0), ZIndex = 83, Outline = 3 })
 	local banked = math.floor(o.carried * o.combo * o.risk + 0.5)
 	K.text(card, { Text = string.format("You carry <b>%d parts</b>  ·  combo %s  ·  risk %s", o.carried, fmtMult(o.combo), fmtMult(o.risk)), Font = K.BODY, TextSize = 19, TextColor3 = P.ink,
 		RichText = true, Position = UDim2.fromOffset(28, 84), Size = UDim2.new(1, -56, 0, 26), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 82 })
@@ -98,7 +98,12 @@ local function show(o)
 		Net.Get("CheckpointChoice"):FireServer("save")
 	end)
 	local riskText, can
-	if not o.nextZone then
+	if o.mid then
+		-- v31 Rush half-way: stay for the last section, the RISK PRIZE parts behind it open
+		local after = math.floor(o.carried * o.combo * o.nextRisk + 0.5)
+		riskText = string.format("Cross the last road for a <b>RISK PRIZE</b> part (one tier higher).\nLoot becomes <b>%s</b> (%d parts)\n<font color=\"#D6342C\">one hit = lose everything</font>", fmtMult(o.nextRisk), after)
+		can = true
+	elseif not o.nextZone then
 		riskText, can = "This is the last district. Bank your loot!", false
 	elseif not o.nextOpen then
 		riskText, can = string.format("Unlock <b>%s</b> first\n($%s in TELEPORT).", zoneName(o.nextZone), Util.FormatNumber(o.price or 0)), false
@@ -107,7 +112,7 @@ local function show(o)
 		riskText = string.format("Jump to <b>%s</b> and cross it.\nLoot becomes <b>%s</b> (%d parts)\n<font color=\"#D6342C\">one hit = lose everything</font>", zoneName(o.nextZone), fmtMult(o.nextRisk), after)
 		can = true
 	end
-	choice(392, P.red, "RISK IT", riskText, "RISK & CONTINUE", can, function()
+	choice(392, P.red, "RISK IT", riskText, o.mid and "RISK FOR THE PRIZE" or "RISK & CONTINUE", can, function()
 		Net.Get("CheckpointChoice"):FireServer("risk")
 	end)
 	K.toy(card, { Text = "X", Color = P.red, Size = UDim2.fromOffset(60, 64), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 14, 0, -18), ZIndex = 85, OnClick = close })
@@ -123,7 +128,7 @@ function CP.Start(ui, cine)
 	Net.Get("CheckpointFx").OnClientEvent:Connect(function(fx)
 		if fx.choice == "risk" then
 			Cine.Flash(Color3.fromRGB(255, 80, 60), 0.3, 0.6)
-			Cine.Title("RISK " .. fmtMult(fx.risk), Color3.fromRGB(255, 90, 70), 1.2, 110, 0.35)
+			Cine.Title(fx.mid and ("RISK " .. fmtMult(fx.risk) .. " - PRIZE OPEN") or ("RISK " .. fmtMult(fx.risk)), Color3.fromRGB(255, 90, 70), 1.2, 110, 0.35)
 			UI.Sfx("whoosh")
 		else
 			Cine.Flash(Color3.fromRGB(80, 220, 120), 0.2, 0.5) -- (the bank sound already played: no second chime)

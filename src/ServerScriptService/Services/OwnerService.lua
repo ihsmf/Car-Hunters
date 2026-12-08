@@ -191,6 +191,9 @@ OwnerService.Tests = {
 	flood = function() -- v31: the storm lowlands start to flood (WARN) in 1 s
 		require(Shared:WaitForChild("TrafficMath")).TestFlood(1)
 	end,
+	rushfall = function(p) -- v31: a falling car on the Rush drop yard near the player
+		S.Falling.ForceRush(p)
+	end,
 }
 function OwnerService.StudioTest(player, key, arg)
 	if not RunService:IsStudio() or not Owner.Is(player) or type(key) ~= "string" then

@@ -2100,7 +2100,7 @@ local function floodBeacon(f, pos)
 	local tpl = Prefabs.FromTemplate("R_FloodBeacon", m, CFrame.new(pos)) -- Blender (make_rush.py)
 	local lamp
 	if tpl then
-		lamp = tpl:FindFirstChild("Lamp", true)
+		lamp = tpl:FindFirstChild("Glow", true) -- the lamp mesh (its look name)
 	end
 	if not lamp then
 		if tpl then
@@ -2153,6 +2153,70 @@ local function buildFloodBasins(ctx)
 	end
 	local zone = MapConfig.Zones[FL.zone]
 	hazardSign(ctx, MapConfig.Roads[zone.roads[1]], -14, "BEACONS FLASH = LOWLANDS FLOOD - WATER SLOWS YOU", C(120, 170, 255))
+end
+
+-- v31 Rush: section 1 the DROP YARD (falling cars, MapConfig.FallingCars.rush), the half-way SAVE / RISK pad between
+-- the pack road and the drift road (CheckpointService, attribute Mid), and the RISK PRIZE spots behind the drift road
+-- (PartSpawn risk "prize", only for RISK takers)
+local function buildRushExtras(ctx, zone)
+	local f = ctx.f
+	local fc = MapConfig.FallingCars.rush
+	local z0 = zone.zMin
+	local RED, DARKC = C(214, 52, 44), C(28, 28, 32)
+	-- drop yard: red / white dashed border where the rings can land (radius included), words on the ground
+	local ya, yb = z0 + fc.zFrom - fc.radius, z0 + fc.zTo + fc.radius
+	local n = 0
+	for x = -fc.half - fc.radius + 1, fc.half + fc.radius - 1, 4 do
+		for _, z in ipairs({ ya, yb }) do
+			n = n + 1
+			Part(f.Ground, "DropYardEdge", Vector3.new(2, 0.1, 0.7), CFrame.new(x, 0.18, z), (n % 2 == 0) and RED or WHITE, M.SmoothPlastic, { collide = false, cast = false })
+		end
+	end
+	for _, sx in ipairs({ -1, 1 }) do
+		for z = ya + 1, yb - 1, 4 do
+			n = n + 1
+			Part(f.Ground, "DropYardEdge", Vector3.new(0.7, 0.1, 2), CFrame.new(sx * (fc.half + fc.radius), 0.18, z), (n % 2 == 0) and RED or WHITE, M.SmoothPlastic, { collide = false, cast = false })
+		end
+	end
+	local word = Part(f.Ground, "DropYardWord", Vector3.new(30, 0.1, 4), CFrame.new(-40, 0.2, ya + 2.6), C(0, 0, 0), M.SmoothPlastic, { collide = false, cast = false, t = 1 })
+	Label(word, Enum.NormalId.Top, "DROP YARD - WATCH THE RED RINGS", RED)
+	local sign = Part(f.StreetProps, "HazardSign", Vector3.new(22, 3, 0.6), CFrame.new(-30, 6, z0 + 6) * CFrame.Angles(0, math.pi, 0), C(255, 120, 40), M.SmoothPlastic)
+	Part(f.StreetProps, "HazardSignPole", Vector3.new(0.5, 6, 0.5), CFrame.new(-30, 3, z0 + 6.5), C(52, 56, 64), M.Metal)
+	Label(sign, Enum.NormalId.Front, "RUSH: CARS DROP - PACKS - DRIFTS", DARKC)
+	Label(sign, Enum.NormalId.Back, "RUSH: CARS DROP - PACKS - DRIFTS", DARKC)
+	table.insert(ctx.foot, { x1 = -fc.half - fc.radius, x2 = fc.half + fc.radius, z1 = ya, z2 = yb })
+	-- half-way checkpoint: between the two roads
+	local rA, rB = MapConfig.Roads[zone.roads[1]], MapConfig.Roads[zone.roads[2]]
+	local cz = ((rA.z + rA.width / 2) + (rB.z - rB.width / 2)) / 2
+	local trig = Part(f.StreetProps, "CheckpointTrigger", Vector3.new(2 * HW - 12, 8, 3), CFrame.new(0, 4, cz), C(255, 255, 255), M.SmoothPlastic, { t = 1, collide = false })
+	trig.CanTouch = true
+	trig:SetAttribute("ZoneId", zone.id)
+	trig:SetAttribute("Mid", true)
+	CollectionService:AddTag(trig, "Checkpoint")
+	for k = 0, 39 do
+		local x = -HW + 6 + (k + 0.5) * (2 * HW - 12) / 40
+		Part(f.StreetProps, "CheckpointStripe", Vector3.new((2 * HW - 12) / 40, 0.12, 2), CFrame.new(x, 0.3, cz), (k % 2 == 0) and RED or WHITE, M.SmoothPlastic, { collide = false, cast = false })
+	end
+	for _, sx in ipairs({ -1, 1 }) do
+		Part(f.StreetProps, "CheckpointPost", Vector3.new(1.6, 15, 1.6), CFrame.new(sx * 17.7, 7.5, cz), C(40, 44, 52), M.Metal)
+	end
+	local cb = Part(f.StreetProps, "CheckpointSign", Vector3.new(34, 3.4, 1.2), CFrame.new(0, 13.6, cz), C(255, 120, 40), M.SmoothPlastic)
+	Label(cb, Enum.NormalId.Front, "HALF WAY - SAVE OR RISK FOR A PRIZE", DARKC)
+	Label(cb, Enum.NormalId.Back, "HALF WAY - SAVE OR RISK FOR A PRIZE", DARKC)
+	table.insert(ctx.foot, { x1 = -HW, x2 = HW, z1 = cz - 3, z2 = cz + 3 })
+	-- RISK PRIZE spots behind the drift road, on plinths with a sign
+	local pz = (rB.z + rB.width / 2 + MapConfig.SidewalkWidth + zone.zMax - 8) / 2
+	for i, px in ipairs({ -50, 0, 50 }) do
+		Part(f.StreetProps, "PrizePlinth", Vector3.new(6, 0.6, 6), CFrame.new(px, 0.3, pz), C(255, 120, 40), M.SmoothPlastic)
+		local p = Part(f.PartSpawnPoints, string.format("SP_%s_prize_%02d", zone.id, i), Vector3.new(2, 0.4, 2), CFrame.new(px, 0.8, pz), C(255, 255, 255), M.SmoothPlastic, { t = 1, collide = false })
+		p:SetAttribute("ZoneId", zone.id)
+		p:SetAttribute("Risk", "prize")
+		local board = Part(f.StreetProps, "PrizeBoard", Vector3.new(5, 1.6, 0.3), CFrame.new(px, 7.6, pz + 3.4), C(255, 120, 40), M.SmoothPlastic, { collide = false })
+		Part(f.StreetProps, "PrizePost", Vector3.new(0.4, 7, 0.4), CFrame.new(px, 3.5, pz + 3.4), C(52, 56, 64), M.Metal)
+		Label(board, Enum.NormalId.Front, "RISK PRIZE", DARKC)
+		Label(board, Enum.NormalId.Back, "RISK PRIZE", DARKC)
+		table.insert(ctx.foot, { x1 = px - 5, x2 = px + 5, z1 = pz - 5, z2 = pz + 5 })
+	end
 end
 
 local function buildZone(ctx, zid)
@@ -2237,6 +2301,9 @@ local function buildZone(ctx, zid)
 	end
 	if MapConfig.Flood and zid == MapConfig.Flood.zone then
 		buildFloodBasins(ctx)
+	end
+	if zid == "rush" and MapConfig.FallingCars.rush then
+		buildRushExtras(ctx, zone)
 	end
 	local blocks = MapConfig.ZoneBlocks(zid)
 	for _, blk in ipairs(blocks) do

@@ -70,6 +70,10 @@ for zi, zone in ipairs(ZONES) do
 	local c = 1 + (zi - 1) * 0.6 * NOTCH
 	local m = MYTHIC_ZONES[zone] == true
 	PartConfig.SpawnTables[zone] = { safe = table_for(c, m), risky = table_for(c + NOTCH, m), road = table_for(c + 2 * NOTCH, m) }
+	if zone == "rush" then
+		-- v31 Rush: RISK PRIZE spots behind the last road, one notch deeper than a road crate, only for RISK takers
+		PartConfig.SpawnTables[zone].prize = table_for(c + 3 * NOTCH, m)
+	end
 	PartConfig.PointCounts[zone] = ARENAS[zone] and { safe = 18, risky = 10, road = 0 } or { safe = zi == 1 and 14 or 12, risky = 8, road = 4 }
 end
 
@@ -85,7 +89,7 @@ PartConfig.GearDrops = {
 PartConfig.RoadGearDrops = { "nitro", "clover" } -- the gears a pickup can drop
 PartConfig.BossGearDrops = { "cashturbo", "rocket" } -- the gears a scared boss gives
 
-PartConfig.Cooldowns = { safe = { 45, 70 }, risky = { 60, 95 }, road = { 50, 80 } }
+PartConfig.Cooldowns = { safe = { 45, 70 }, risky = { 60, 95 }, road = { 50, 80 }, prize = { 40, 60 } }
 PartConfig.CrateAmount = { road = 2 } -- road crates hold several parts
 PartConfig.CrateAmountTier = { [2] = 3, [3] = 4 } -- deeper districts: fatter crates
 

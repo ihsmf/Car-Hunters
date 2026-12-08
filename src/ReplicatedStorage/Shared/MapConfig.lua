@@ -3,7 +3,7 @@ local C = Color3.fromRGB
 local MapConfig = {}
 
 MapConfig.Seed = 12345
-MapConfig.Version = 31 -- bump when the map changes: a saved older GeneratedMap is rebuilt at server start
+MapConfig.Version = 32 -- bump when the map changes: a saved older GeneratedMap is rebuilt at server start
 -- v31: the run zones are ~10% narrower than the plaza (the empty strips by the walls went); the plaza, its walls, the
 -- garage ring and the three boss arenas keep the full PlazaHalfWidth. Lanes, z order and distances are unchanged.
 MapConfig.PlazaHalfWidth = 190
@@ -160,6 +160,9 @@ MapConfig.Roads = {
 -- Highway hazard: cars fall from the sky onto the roads (FallingCarService + client FallFx). A red ring with a
 -- shrinking outline marks the spot for `warn` seconds; only the ring at the impact moment wrecks. One at a time.
 MapConfig.FallingCars = { zone = "highway", warn = 1.6, radius = 7, every = { 3.5, 6 }, spread = 22, kinds = { "sedan", "sport", "minibus", "supercar" } }
+-- v31 Rush section 1: the same falling cars on the DROP YARD between the Rush gate and its first road (zFrom..zTo from
+-- the zone's zMin; |x| <= half). The first `zFrom` studs after the gate stay clear: watch the rings from there.
+MapConfig.FallingCars.rush = { zone = "rush", warn = 1.6, radius = 7, every = { 2.5, 4.5 }, spread = 18, zFrom = 20, zTo = 28, half = 80 }
 
 -- Docks extras (BuildCityMap builds them, DocksService runs them). Offsets are from the docks zone's zMin / zMax.
 --   vault: a fenced yard next to the checkpoint with a rare heavy part on a pedestal behind a timed gate (west side,
@@ -177,6 +180,8 @@ MapConfig.Docks = {
 -- v31 Circuit: racers come in dense packs of 3-4 (both lanes of a side together, `spacing` studs apart) with long gaps;
 -- the loop is loopMul x the tunnel-to-tunnel length so a gap after the LAST car lasts >= SafeCross seconds
 local CIRCUIT_PACKS = { size = { 3, 4 }, spacing = 22, count = 3, loopMul = 2.3, jitter = 0.08, safeCross = 2.0 }
+-- v31 Rush section 2: the same packs, fewer per loop (Rush traffic is faster, so the gaps need more length)
+local RUSH_PACKS = { size = { 3, 4 }, spacing = 22, count = 2, loopMul = 2.3, jitter = 0.08, safeCross = 2.0 }
 -- v31 Drift: every `every` s some inner-lane cars drift out in an arc over the outer lane and back (`dur` s); the arc
 -- is painted on the road `preview` s before. Inner lanes never weave, outer lanes weave a little (`weave` on the road),
 -- so the wide median behind its low barriers (`median`) is always safe.
@@ -229,8 +234,11 @@ local EXTRA = {
 	{ id = "rush", tier = 3, name = "RUSH HOUR", len = 230, style = "highway", hazard = "rush",
 		palette = { ground = C(110, 150, 110), road = C(48, 50, 56), sidewalk = C(186, 186, 190), curb = C(146, 146, 152), accent = C(255, 120, 40), accent2 = C(255, 210, 40),
 			buildings = { C(200, 205, 215), C(120, 150, 190), C(255, 190, 70), C(90, 100, 120) } },
-		roads = { { off = 66, lanes = 3, lw = 8.5, speed = { 84, 104 }, spacing = { 58, 80 }, kinds = { "sedan", "taxi", "sport", "truck", "supercar" }, surge = 0.6 },
-			{ off = 166, lanes = 3, lw = 8.5, speed = { 88, 108 }, spacing = { 56, 78 }, kinds = { "van", "minibus", "proto", "racer" }, surge = 0.6 } } },
+		-- v31 Rush: three short sections reusing earlier hazards: 1) the DROP YARD after the gate (falling cars,
+		-- MapConfig.FallingCars.rush), 2) a Circuit-style pack road, then a half-way SAVE / RISK checkpoint, 3) a
+		-- Drift-style road with RISK PRIZE parts behind it (one notch deeper, only for those who chose RISK)
+		roads = { { off = 66, lanes = 2, lw = 9.5, speed = { 84, 104 }, spacing = { 100, 140 }, kinds = { "sedan", "taxi", "sport", "supercar" }, surge = 0.12, packs = RUSH_PACKS, median = 10 },
+			{ off = 166, lanes = 2, lw = 10.5, speed = { 88, 108 }, spacing = { 62, 86 }, kinds = { "sport", "muscle", "proto" }, weave = 1.2, median = 8, drift = DRIFT } } },
 	{ id = "colosseum", tier = 3, arena = true, boss = "titan", name = "COLOSSEUM", len = 300, style = "neon",
 		palette = { ground = C(214, 196, 160), road = C(60, 56, 52), sidewalk = C(230, 220, 196), curb = C(190, 176, 150), accent = C(255, 200, 60), accent2 = C(214, 52, 44),
 			buildings = { C(230, 216, 186), C(200, 186, 156), C(240, 230, 210) } } },
@@ -732,6 +740,18 @@ function MapConfig.Validate()
 					table.insert(errors, "Flood basin " .. i .. " touches road " .. rid)
 				end
 			end
+		end
+	end
+	-- v31 Rush: the drop yard (rings included) stays between the gate's safe strip and the first road's sidewalk
+	local fr = MapConfig.FallingCars.rush
+	if fr then
+		local zone = MapConfig.Zones[fr.zone]
+		local rA = MapConfig.Roads[zone.roads[1]]
+		if fr.zFrom - fr.radius < 12 or zone.zMin + fr.zTo + fr.radius > rA.z - rA.width / 2 - MapConfig.SidewalkWidth or fr.half + fr.radius > HW - 8 or fr.warn < 1.5 then
+			table.insert(errors, "Rush drop yard overlaps the gate strip, the first road or the walls (or warns < 1.5 s)")
+		end
+		if not (rA.packs and MapConfig.Roads[zone.roads[2]].drift) then
+			table.insert(errors, "Rush: road 1 must run packs and road 2 drifts")
 		end
 	end
 	-- v31 Airport tug: its path keeps every unit's box inside the apron block (never on a road or a sidewalk), starts
