@@ -182,6 +182,9 @@ OwnerService.Tests = {
 	bridge = function() -- v31: the south drawbridge leaf starts to blink in 1 s, then clears and lifts
 		require(Shared:WaitForChild("TrafficMath")).TestBridge(1)
 	end,
+	drift = function() -- v31: every inner drift-lane car with a clear outer lane drifts in 2.5 s (arc from +0.5 s)
+		require(Shared:WaitForChild("TrafficMath")).TestDrift(2.5)
+	end,
 }
 function OwnerService.StudioTest(player, key, arg)
 	if not RunService:IsStudio() or not Owner.Is(player) or type(key) ~= "string" then

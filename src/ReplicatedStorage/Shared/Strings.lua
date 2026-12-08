@@ -33,7 +33,7 @@ local en = {
 	zone_desc_docks = "Freight trains cross the docks. Watch the lights!", zone_desc_desert = "Three-lane highway + wind gusts. Hide behind the concrete!",
 	zone_desc_bridge = "The drawbridge lifts! Wait on the island or take a side bridge.", zone_desc_airport = "Taxiing jets. Stay out of the blast!",
 	zone_desc_canyon = "BOSS: Juggernaut. Faster, wider, angrier.",
-	zone_desc_circuit = "Race cars at 110 studs/s. Gears drop here.", zone_desc_drift = "Cars weave between lanes. Gears drop.",
+	zone_desc_circuit = "Race cars at 110 studs/s. Gears drop here.", zone_desc_drift = "Cars drift along the pink arcs. Wait behind the inner barrier!",
 	zone_desc_storm = "Night storm, low visibility. Gears drop.", zone_desc_rush = "Everything, everywhere, all at once.",
 	zone_desc_colosseum = "FINAL BOSS: Titan. Jackpot gear loot.",
 	n_needRebirth = "Needs %d rebirth(s) first.", n_gearDrop = "GEAR DROP: %s!",

@@ -247,7 +247,7 @@ do
 			local width = 2 * r.lanes * r.lw + med
 			local road = { id = #MapConfig.Roads + 1, zone = e.id, z = z.zMin + r.off, width = width, lanesPerSide = r.lanes, laneWidth = r.lw, median = med,
 				speed = r.speed, spacing = r.spacing or { 80, 100 }, kinds = r.kinds, loop = r.loop, count = r.count, weave = r.weave, surge = r.surge, rail = r.rail,
-				packs = r.packs }
+				packs = r.packs, drift = r.drift }
 			table.insert(MapConfig.Roads, road)
 			table.insert(z.roads, road.id)
 		end

@@ -1392,6 +1392,30 @@ local function buildRoad(ctx, road, pal, zid)
 	if road.packs then
 		hazardSign(ctx, road, -14, "CROSS AFTER THE FLAG - WAIT ON THE MEDIAN", C(255, 210, 40))
 	end
+	if road.drift then
+		-- v31 Drift: low concrete barriers along both edges of the wide median (gaps at the crossings and every 30
+		-- studs to step in); inner lanes never weave and drift outwards, so behind them nothing can reach you
+		local cuts = { -HW * 0.5, 0, HW * 0.5 }
+		for xs = -HW + 6, HW - 28, 30 do
+			local a, b = xs, xs + 22
+			for _, cx in ipairs(cuts) do
+				if cx + 6 > a and cx - 6 < b then
+					if cx - 6 - a > cx + 6 - b then -- keep the longer piece
+						b = cx - 6
+					else
+						a = cx + 6
+					end
+				end
+			end
+			if b - a >= 6 then
+				for _, s in ipairs({ -1, 1 }) do
+					Part(f.StreetProps, "InnerBarrier", Vector3.new(b - a, 2.2, 0.9), CFrame.new((a + b) / 2, 0.8 + 1.1, z0 + s * (M_ / 2 - 0.6)), C(196, 196, 200), M.Concrete)
+					Part(f.StreetProps, "InnerBarrierStripe", Vector3.new(b - a, 0.4, 0.95), CFrame.new((a + b) / 2, 0.8 + 1.8, z0 + s * (M_ / 2 - 0.6)), C(255, 90, 140), M.SmoothPlastic, { collide = false, cast = false })
+				end
+			end
+		end
+		hazardSign(ctx, road, -14, "PINK ARC = DRIFT PATH - WAIT BEHIND THE INNER BARRIER", C(255, 120, 170))
+	end
 	if MapConfig.Gust and road.zone == MapConfig.Gust.zone then
 		hazardSign(ctx, road, -14, "WIND GUSTS - HIDE BEHIND THE CONCRETE", C(255, 160, 50))
 	end

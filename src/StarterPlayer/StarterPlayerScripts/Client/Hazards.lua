@@ -5,6 +5,8 @@
 --   Circuit: the LAST car of each pack carries a tall checkered flag; cross once it has passed
 --   Desert: wind vanes turn to the coming gust (arrow + sock) with a countdown, a HUD arrow in the district; the gust
 --           push itself is applied here (client movement, TrafficMath.GustStep: capped, never off a kerb into a lane)
+--   Drift: a pink chevron arc is painted on the road along the exact path of every drift, 2 s before it starts, with
+--          lights marching along it towards the car's way
 --   Bridge: drawbridge leaves blink (stripes + beacons + signals LIFTING IN n), then CLEAR OFF pushes anyone on a leaf
 --           to its nearer end (bank or island) while it is still flat, then the leaf lifts; signals count down to GO
 -- Every warning uses words / shapes / motion, never colour alone, and none needs sound.
@@ -488,6 +490,64 @@ local function desert(t, camCF, hrp)
 	end
 end
 
+---------------------------------------------------------------- Drift
+local PINK = C(255, 90, 140)
+local ARC_N = 14
+local function makeArc()
+	local o = { parts = {}, bars = {} }
+	for i = 1, ARC_N * 2 do
+		local b = part("DriftArc", Vector3.new(0.6, 0.15, 2.5), PINK)
+		table.insert(o.bars, b)
+		table.insert(o.parts, b)
+	end
+	return o
+end
+
+local function drift(t, lanes)
+	local p = pool("arc", makeArc)
+	local clock = os.clock()
+	local y = MapConfig.RoadTopY + 0.12
+	for _, lane in ipairs(lanes) do
+		if lane.drift then
+			local dur = lane.drift.dur
+			for k = 1, lane.count do
+				local T = TrafficMath.DriftPreview(lane, k, t)
+				if T then
+					local o = take(p, lane.index * 1000 + k)
+					local x0 = TrafficMath.CarX(lane, k, t)
+					for i = 1, ARC_N do
+						local tau = T + (i - 1) * dur / (ARC_N - 1)
+						local b1, b2 = o.bars[2 * i - 1], o.bars[2 * i]
+						local x = TrafficMath.CarX(lane, k, tau)
+						if tau <= t or math.abs(x) > TrafficMath.VisibleHalfX or (x - x0) * lane.dir < 0 then
+							b1.CFrame, b2.CFrame = PARK, PARK
+						else
+							local z = TrafficMath.CarZ(lane, k, tau)
+							local x2, z2 = TrafficMath.CarX(lane, k, tau + 0.02), TrafficMath.CarZ(lane, k, tau + 0.02)
+							local d = Vector3.new(x2 - x, 0, z2 - z)
+							d = (d.Magnitude > 1e-4) and d.Unit or Vector3.new(lane.dir, 0, 0)
+							local perp = Vector3.new(-d.Z, 0, d.X)
+							-- marching light: one chevron in four lifts and glows, moving along the path
+							local lit = ((clock * 8 - i) % 4) < 1
+							local tip = Vector3.new(x, y + (lit and 0.12 or 0), z) + d * 1.1
+							for s, bar in ipairs({ b1, b2 }) do
+								local side = (s == 1) and 1 or -1
+								local tail = tip - d * 2.2 + perp * side * 1.2
+								bar.CFrame = CFrame.lookAt((tip + tail) / 2, tip)
+								local mat = lit and Enum.Material.Neon or Enum.Material.SmoothPlastic
+								if bar.Material ~= mat then
+									bar.Material = mat
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+	sweep(p)
+end
+
 ---------------------------------------------------------------- Bridge
 local BR = MapConfig.Bridge
 local leafBase = {}
@@ -611,7 +671,7 @@ function Hazards.Start()
 		local near, lanes = {}, {}
 		local dist = nearDist()
 		for _, road in ipairs(MapConfig.Roads) do
-			if math.abs(road.z - camZ) < dist and (road.barrier or road.laneChange or road.packs) then
+			if math.abs(road.z - camZ) < dist and (road.barrier or road.laneChange or road.packs or road.drift) then
 				near[road.id] = true
 				for _, lane in ipairs(TrafficMath.RoadLanes[road.id]) do
 					table.insert(lanes, lane)
@@ -621,6 +681,7 @@ function Hazards.Start()
 		industrial(t, camZ, near)
 		neon(t, lanes)
 		circuit(t, lanes)
+		drift(t, lanes)
 		bridge(t, camZ)
 		if G then
 			local char = Players.LocalPlayer.Character
