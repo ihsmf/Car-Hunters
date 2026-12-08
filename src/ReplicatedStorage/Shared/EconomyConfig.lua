@@ -67,4 +67,20 @@ EconomyConfig.AutosaveInterval = 60
 EconomyConfig.TeleportCooldown = 4
 EconomyConfig.ActionCooldown = 0.12
 
+-- v31 server events (EventService): one at a time, a new one every `every` s (start to start) lasting `duration` s.
+-- Replicated as Workspace attributes EventId / EventEnds (server time): banner + timer for everyone, late joiners too.
+--   parts3: ordinary NEW pickups count x3 (within the backpack limit); heavy loot and hot drops are not multiplied
+--   luck2:  the normal throw luck parameter x2 (wider +1 tier step, no rarity guarantee)
+--   slow:   normal traffic runs at `factor` speed (TrafficMath traffic clock); bosses, falling cars, the ship do not
+-- Nothing stacks, nothing already carried is recounted; Hot Drop and paid boosts are unchanged.
+EconomyConfig.Events = {
+	every = 12 * 60, duration = 3 * 60, firstDelay = 5 * 60,
+	order = { "parts3", "luck2", "slow" },
+	list = {
+		parts3 = { name = "x3 PARTS", desc = "New pickups count x3!", kind = "parts", mult = 3 },
+		luck2 = { name = "x2 LUCK", desc = "Throw luck x2!", kind = "luck", mult = 2 },
+		slow = { name = "SLOW TRAFFIC", desc = "Traffic at half speed!", kind = "traffic", factor = 0.5 },
+	},
+}
+
 return EconomyConfig

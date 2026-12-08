@@ -132,6 +132,7 @@ ZoneFx.Start()
 BossFx.Start(UI, CineFx)
 require(Client:WaitForChild("FallFx")).Start(UI) -- highway: cars falling from the sky
 require(Client:WaitForChild("DocksFx")).Start(UI) -- docks: vault gate timer, ship crossing, heavy-loot DROP
+require(Client:WaitForChild("EventFx")).Start(UI) -- server events banner (x3 Parts / x2 Luck / Slow Traffic)
 Checkpoint.Start(UI, CineFx)
 Rewards.Start(UI)
 local cameraRow = Settings.Start(UI)

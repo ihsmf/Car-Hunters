@@ -74,7 +74,7 @@ function Traffic.Start()
 		if not s then
 			return
 		end
-		local t = Workspace:GetServerTimeNow()
+		local t = TrafficMath.Now() -- v31: traffic clock (Slow Traffic event)
 		for back = 0, 0.5, 0.1 do
 			local lane = Traffic.HitTest(pos, t - back, ri, 2.5)
 			if lane then
@@ -91,7 +91,7 @@ function Traffic.Start()
 			return
 		end
 		acc = 0
-		local t = Workspace:GetServerTimeNow()
+		local t = TrafficMath.Now() -- v31: traffic clock (Slow Traffic event)
 		for _, player in ipairs(Players:GetPlayers()) do
 			local s, hum, pos, ri = eligible(player)
 			if s then

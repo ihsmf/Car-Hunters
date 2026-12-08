@@ -69,6 +69,54 @@ for ri, road in ipairs(MapConfig.Roads) do
 	M.RoadLanes[ri] = lanes
 end
 
+-- v31 Slow Traffic event: traffic runs on its own clock tau(t) = t - offset - (1 - factor) * (time spent inside the
+-- current slow window), continuous whenever the speed changes. Server and clients read ONE replicated string attribute
+-- on Workspace ("TrafficClock" = "offset,from,until,factor"), so every car stays exactly where the server has it.
+-- Bosses, falling cars and the ship do not use this clock.
+M.Clock = { offset = 0, from = 0, untilT = 0, factor = 1 }
+local clockStr
+local function readClock()
+	local str = workspace:GetAttribute("TrafficClock")
+	if str ~= clockStr then
+		clockStr = str
+		local a, b, c, d = string.match(str or "", "^([%-%d%.]+),([%-%d%.]+),([%-%d%.]+),([%-%d%.]+)$")
+		local cl = M.Clock
+		if a then
+			cl.offset, cl.from, cl.untilT, cl.factor = tonumber(a), tonumber(b), tonumber(c), tonumber(d)
+		else
+			cl.offset, cl.from, cl.untilT, cl.factor = 0, 0, 0, 1
+		end
+	end
+end
+
+-- traffic time for server time t
+function M.TrafficTime(t)
+	local cl = M.Clock
+	local inside = math.clamp(t - cl.from, 0, math.max(0, cl.untilT - cl.from))
+	return t - cl.offset - (1 - cl.factor) * inside
+end
+
+-- traffic time now (use this instead of GetServerTimeNow() for car positions)
+function M.Now()
+	readClock()
+	return M.TrafficTime(workspace:GetServerTimeNow())
+end
+
+-- server: run traffic at `factor` from `from` until `untilT` (server times). The previous window is folded into the
+-- offset first, so the clock never jumps; ending a window early = calling this with untilT = now.
+function M.SetSlow(from, untilT, factor)
+	readClock()
+	local cl = M.Clock
+	local now = workspace:GetServerTimeNow()
+	if cl.from <= now and now < cl.untilT then
+		cl.untilT = now -- cut the running window at now
+	end
+	cl.offset = cl.offset + (1 - cl.factor) * math.max(0, cl.untilT - cl.from)
+	cl.from, cl.untilT, cl.factor = from, untilT, factor
+	clockStr = string.format("%.4f,%.4f,%.4f,%.4f", cl.offset, cl.from, cl.untilT, cl.factor)
+	workspace:SetAttribute("TrafficClock", clockStr)
+end
+
 function M.CarX(lane, k, t)
 	local surge = lane.surgeA and lane.surgeA * math.sin(lane.surgeW * t + lane.surgePhase) or 0
 	local d = (lane.speed * t + surge + lane.phase + lane.offsets[k]) % lane.loop

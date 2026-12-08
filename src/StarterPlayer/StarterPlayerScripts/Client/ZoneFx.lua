@@ -177,7 +177,7 @@ function ZoneFx.Start()
 		if not cam then
 			return
 		end
-		local t = Workspace:GetServerTimeNow()
+		local t = TrafficMath.Now() -- v31: traffic clock (Slow Traffic event)
 		local camPos = cam.CFrame.Position
 		local zid = MapConfig.ZoneAt(camPos.Z)
 		if zid == "docks" then

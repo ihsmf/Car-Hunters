@@ -128,7 +128,7 @@ function Renderer.Start()
 			return
 		end
 		local camZ = cam.CFrame.Position.Z
-		local t = Workspace:GetServerTimeNow()
+		local t = TrafficMath.Now() -- v31: traffic clock (Slow Traffic event)
 		local dist = activeDist()
 		local inlineLeft = INLINE_BUILDS
 		table.clear(parts)
