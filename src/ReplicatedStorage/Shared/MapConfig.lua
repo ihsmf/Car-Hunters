@@ -143,9 +143,11 @@ MapConfig.Roads = {
 	{ id = 4, zone = "highway", z = 488, width = 40, lanesPerSide = 2, laneWidth = 9, median = 4,
 		speed = { 55, 70 }, spacing = { 65, 90 }, kinds = { "sedan", "sport", "minibus", "supercar" } },
 	{ id = 5, zone = "industrial", z = 640, width = 38, lanesPerSide = 2, laneWidth = 8.5, median = 4,
-		speed = { 42, 58 }, spacing = { 75, 100 }, kinds = { "truck", "pickup", "service" } },
+		speed = { 42, 58 }, spacing = { 75, 100 }, kinds = { "truck", "pickup", "service" }, surge = 0.2,
+		barrier = { x = 0, offset = 0 } },
 	{ id = 6, zone = "industrial", z = 733, width = 38, lanesPerSide = 2, laneWidth = 8.5, median = 4,
-		speed = { 45, 60 }, spacing = { 70, 95 }, kinds = { "truck", "pickup", "service" } },
+		speed = { 45, 60 }, spacing = { 70, 95 }, kinds = { "truck", "pickup", "service" }, surge = 0.2,
+		barrier = { x = 0, offset = 9 } },
 	{ id = 7, zone = "neon", z = 886, width = 40, lanesPerSide = 2, laneWidth = 9, median = 4,
 		speed = { 68, 84 }, spacing = { 70, 95 }, kinds = { "proto", "supercar", "sport" } },
 	{ id = 8, zone = "neon", z = 979, width = 40, lanesPerSide = 2, laneWidth = 9, median = 4,
@@ -169,6 +171,10 @@ MapConfig.Docks = {
 	canal = { zFromMin = 20, halfW = 5, xEnd = -24, crossX = -70, crossW = 12 },
 	ship = { len = 64, width = 10, speed = 26, warn = 6, berth = 9, away = { 30, 45 } },
 }
+
+-- v31 Circuit: racers come in dense packs of 3-4 (both lanes of a side together, `spacing` studs apart) with long gaps;
+-- the loop is loopMul x the tunnel-to-tunnel length so a gap after the LAST car lasts >= SafeCross seconds
+local CIRCUIT_PACKS = { size = { 3, 4 }, spacing = 22, count = 3, loopMul = 2, jitter = 0.08, safeCross = 2.0 }
 
 -- Tier 2-3 districts and the three boss arenas. style = which Tier 1 look the builder reuses.
 -- Each road: { off from zMin, lanesPerSide, laneWidth, speed, spacing, kinds, [loop, count, weave, surge] }
@@ -236,7 +242,8 @@ do
 			local med = r.median or 4
 			local width = 2 * r.lanes * r.lw + med
 			local road = { id = #MapConfig.Roads + 1, zone = e.id, z = z.zMin + r.off, width = width, lanesPerSide = r.lanes, laneWidth = r.lw, median = med,
-				speed = r.speed, spacing = r.spacing or { 80, 100 }, kinds = r.kinds, loop = r.loop, count = r.count, weave = r.weave, surge = r.surge, rail = r.rail }
+				speed = r.speed, spacing = r.spacing or { 80, 100 }, kinds = r.kinds, loop = r.loop, count = r.count, weave = r.weave, surge = r.surge, rail = r.rail,
+				packs = r.packs }
 			table.insert(MapConfig.Roads, road)
 			table.insert(z.roads, road.id)
 		end
@@ -275,6 +282,27 @@ do
 			if r.spacing then
 				r.spacing = { r.spacing[1] * cfg.gap, r.spacing[2] * cfg.gap }
 			end
+		end
+	end
+end
+
+-- v31 Industrial barrier timing (traffic seconds). Each cycle: gate down `hold` s; the walk light shows READY while
+-- the cars already past the stop line clear the crossing (`clear`, from the slowest car's speed), then WALK, then
+-- HURRY for the last `hurry` s and STOP `endGap` s before the gate rises. `warn` s of READY before the gate drops.
+do
+	local amp = 0.2
+	for _, r in ipairs(MapConfig.Roads) do
+		local b = r.barrier
+		if b then
+			b.half, b.gap, b.period, b.hold, b.recover = 6, 5, 18, 9, 8
+			b.warn, b.hurry, b.endGap = 2.5, 1.5, 1.2
+			local VehicleKinds = require(script.Parent.VehicleKinds)
+			local longest = 0
+			for _, kind in ipairs(r.kinds) do
+				longest = math.max(longest, VehicleKinds[kind].L)
+			end
+			local travel = 2 * b.half + b.gap + longest + 3.5 + 1
+			b.clear = math.ceil(travel / (r.speed[1] * (1 - (r.surge or amp))) * 10) / 10
 		end
 	end
 end

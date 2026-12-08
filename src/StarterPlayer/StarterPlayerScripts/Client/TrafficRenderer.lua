@@ -159,9 +159,8 @@ function Renderer.Start()
 							if lane.dir < 0 then
 								cf = cf * flip
 							end
-							if lane.weaveA then
-								local dz = lane.weaveA * lane.weaveW * math.cos(lane.weaveW * t + lane.weavePh[k])
-								cf = cf * CFrame.Angles(0, -math.atan2(dz, lane.speed) * lane.dir, 0)
+							if lane.weaveA or lane.lc then -- drift weave / v31 neon lane change
+								cf = cf * CFrame.Angles(0, TrafficMath.CarYaw(lane, k, t), 0)
 							end
 							table.insert(parts, root)
 							table.insert(cfs, cf)

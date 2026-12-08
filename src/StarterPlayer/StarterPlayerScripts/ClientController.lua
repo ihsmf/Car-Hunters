@@ -133,11 +133,12 @@ BossFx.Start(UI, CineFx)
 require(Client:WaitForChild("FallFx")).Start(UI) -- highway: cars falling from the sky
 require(Client:WaitForChild("DocksFx")).Start(UI) -- docks: vault gate timer, ship crossing, heavy-loot DROP
 require(Client:WaitForChild("EventFx")).Start(UI) -- server events banner (x3 Parts / x2 Luck / Slow Traffic)
+require(Client:WaitForChild("Hazards")).Start() -- v31 district telegraphs: boom gates + walk lights, turn signals, last-car flags
 Checkpoint.Start(UI, CineFx)
 Rewards.Start(UI)
 local cameraRow = Settings.Start(UI)
 OwnerTools.Start(UI, Tutorial) -- owner only: HIDE ALL UI (eye button / H), tutorial reset on a sandbox swap
-require(Client:WaitForChild("StudioTest")).Start() -- Studio + owner only: Alt+1..4 test triggers
+require(Client:WaitForChild("StudioTest")).Start() -- Studio + owner only: Alt+1..5 test triggers
 Trade.Start(UI)
 Backpack.Start(UI)
 PhotoMode.Start(UI, CineFx, cameraRow)

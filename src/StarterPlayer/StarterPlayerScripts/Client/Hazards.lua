@@ -1,0 +1,337 @@
+-- v31 district hazard telegraphs (client only, read-only): everything is computed from the shared traffic clock
+-- (TrafficMath.Now), the same numbers the server hit test uses, so what a warning shows is what will happen.
+--   Industrial: boom gates lower / rise, walk lights READY -> WALK (countdown) -> HURRY -> STOP
+--   Neon: blinking corner lights + a chevron above every car that is about to change lanes (and back)
+--   Circuit: the LAST car of each pack carries a tall checkered flag; cross once it has passed
+-- Every warning uses words / shapes / motion, never colour alone, and none needs sound.
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local CollectionService = game:GetService("CollectionService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local MapConfig = require(Shared:WaitForChild("MapConfig"))
+local TrafficMath = require(Shared:WaitForChild("TrafficMath"))
+local VehicleKinds = require(Shared:WaitForChild("VehicleKinds"))
+
+local C = Color3.fromRGB
+local Hazards = {}
+
+local RED, AMBER, GREEN, WHITE, DARK = C(235, 50, 40), C(255, 180, 30), C(60, 220, 90), C(255, 255, 255), C(20, 20, 24)
+local NEAR = 320 -- studs from the camera (z) to animate a road's hazards
+
+local folder
+local function part(name, size, color, mat)
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Size = size
+	p.Color = color
+	p.Material = mat or Enum.Material.SmoothPlastic
+	p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = true, false, false, false, false
+	p.Parent = folder
+	return p
+end
+
+-- pools of telegraph parts, keyed per car; parked far below when unused
+local PARK = CFrame.new(0, -400, 0)
+local pools = {}
+local function pool(kind, make)
+	local p = pools[kind]
+	if not p then
+		p = { make = make, free = {}, used = {}, live = {} }
+		pools[kind] = p
+	end
+	return p
+end
+local function take(p, key)
+	local obj = p.used[key]
+	if not obj then
+		obj = table.remove(p.free) or p.make()
+		p.used[key] = obj
+	end
+	p.live[key] = true
+	return obj
+end
+local function sweep(p)
+	for key, obj in pairs(p.used) do
+		if not p.live[key] then
+			p.used[key] = nil
+			for _, q in ipairs(obj.parts) do
+				q.CFrame = PARK
+			end
+			table.insert(p.free, obj)
+		end
+	end
+	table.clear(p.live)
+end
+
+---------------------------------------------------------------- Industrial
+local LABEL = { open = "STOP", closing = "READY", down = "READY", walk = "WALK", hurry = "HURRY", rising = "STOP" }
+local guis = {}
+local function lightGui(head)
+	local g = guis[head]
+	if g then
+		return g
+	end
+	g = {}
+	for _, face in ipairs({ Enum.NormalId.Front, Enum.NormalId.Back }) do
+		local sg = Instance.new("SurfaceGui")
+		sg.Face = face
+		sg.CanvasSize = Vector2.new(170, 210)
+		sg.LightInfluence = 0
+		sg.Brightness = 1.6
+		sg.Parent = head
+		local bg = Instance.new("Frame")
+		bg.Size = UDim2.fromScale(1, 1)
+		bg.BackgroundColor3 = DARK
+		bg.Parent = sg
+		local icon = Instance.new("TextLabel")
+		icon.BackgroundTransparency = 1
+		icon.Size = UDim2.new(1, 0, 0.36, 0)
+		icon.Position = UDim2.fromScale(0, 0.02)
+		icon.Font = Enum.Font.GothamBlack
+		icon.TextScaled = true
+		icon.Parent = bg
+		local word = icon:Clone()
+		word.Size = UDim2.new(1, -10, 0.24, 0)
+		word.Position = UDim2.new(0, 5, 0.38, 0)
+		word.Parent = bg
+		local count = icon:Clone()
+		count.Size = UDim2.new(1, 0, 0.24, 0)
+		count.Position = UDim2.fromScale(0, 0.62)
+		count.TextColor3 = WHITE
+		count.Parent = bg
+		local barBg = Instance.new("Frame")
+		barBg.Size = UDim2.new(0.84, 0, 0.07, 0)
+		barBg.Position = UDim2.fromScale(0.08, 0.89)
+		barBg.BackgroundColor3 = C(60, 60, 66)
+		barBg.BorderSizePixel = 0
+		barBg.Parent = bg
+		local bar = Instance.new("Frame")
+		bar.Size = UDim2.fromScale(1, 1)
+		bar.BorderSizePixel = 0
+		bar.Parent = barBg
+		table.insert(g, { icon = icon, word = word, count = count, bar = bar })
+	end
+	guis[head] = g
+	return g
+end
+
+local function industrial(t, camZ, roadsNear)
+	local now = os.clock()
+	local blink = math.floor(now * 3) % 2 == 0
+	for _, head in ipairs(CollectionService:GetTagged("WalkLight")) do
+		local road = MapConfig.Roads[head:GetAttribute("RoadId")]
+		if road and road.barrier and roadsNear[road.id] then
+			local b = road.barrier
+			local st, _, left = TrafficMath.BarrierPhase(road, t)
+			local walkEnd = b.hold - b.endGap
+			local color, icon, count, frac
+			if st == "walk" or st == "hurry" then
+				color = (st == "hurry" and not blink) and WHITE or GREEN
+				icon = "🚶"
+				local rest = (st == "walk") and (left + b.hurry) or left
+				count = string.format("%d", math.ceil(rest))
+				frac = rest / (walkEnd - b.clear)
+			else
+				-- seconds until WALK, shown in advance (from 9 s out)
+				local untilWalk
+				if st == "down" then
+					untilWalk = left
+				elseif st == "closing" then
+					untilWalk = left + b.clear
+				elseif st == "open" then
+					untilWalk = left + b.warn + b.clear
+				else -- rising
+					untilWalk = left + (b.period - b.hold) + b.clear
+				end
+				local ready = st == "down" or st == "closing"
+				color = ready and AMBER or RED
+				icon = ready and "⏳" or "✋"
+				count = untilWalk <= 9 and string.format("WALK IN %d", math.ceil(untilWalk)) or ""
+				frac = 0
+			end
+			for _, g in ipairs(lightGui(head)) do
+				g.icon.Text = icon
+				g.icon.TextColor3 = color
+				g.word.Text = LABEL[st]
+				g.word.TextColor3 = color
+				g.count.Text = count
+				g.bar.BackgroundColor3 = color
+				g.bar.Size = UDim2.fromScale(math.clamp(frac, 0, 1), 1)
+			end
+		end
+	end
+	for _, arm in ipairs(CollectionService:GetTagged("BoomArm")) do
+		local road = MapConfig.Roads[arm:GetAttribute("RoadId")]
+		if road and road.barrier and roadsNear[road.id] and arm.PrimaryPart then
+			local b = road.barrier
+			local base = arm:GetAttribute("BaseCF")
+			if not base then
+				base = arm:GetPivot()
+				arm:SetAttribute("BaseCF", base)
+			end
+			local dt = (t - b.offset - TrafficMath.BarShift) % b.period
+			local MOVE = 1.1
+			local up -- 0 = down across the lanes, 1 = straight up
+			if dt < b.hold then
+				up = 0
+			elseif dt < b.hold + MOVE then
+				up = (dt - b.hold) / MOVE
+			elseif dt > b.period - MOVE then
+				up = (b.period - dt) / MOVE
+			else
+				up = 1
+			end
+			up = up * up * (3 - 2 * up)
+			local side = arm:GetAttribute("Side")
+			local goal = base * CFrame.Angles(side * math.rad(84) * up, 0, 0)
+			if (arm:GetPivot().LookVector - goal.LookVector).Magnitude > 1e-4 then
+				arm:PivotTo(goal)
+			end
+			local lamp = arm:FindFirstChild("ArmTipLamp")
+			if lamp then
+				local on = up < 0.999 or dt > b.period - b.warn
+				local mat = (on and blink) and Enum.Material.Neon or Enum.Material.SmoothPlastic
+				if lamp.Material ~= mat then
+					lamp.Material = mat
+				end
+			end
+		end
+	end
+end
+
+---------------------------------------------------------------- Neon
+local function makeSignal()
+	local o = { parts = {} }
+	o.lamps = {}
+	for i = 1, 2 do
+		local l = part("TurnLamp", Vector3.new(1.1, 1.1, 1.1), AMBER, Enum.Material.Neon)
+		table.insert(o.lamps, l)
+		table.insert(o.parts, l)
+	end
+	o.chev = {}
+	for i = 1, 2 do
+		local c = part("TurnChevron", Vector3.new(0.7, 0.5, 4.2), AMBER, Enum.Material.Neon)
+		table.insert(o.chev, c)
+		table.insert(o.parts, c)
+	end
+	return o
+end
+
+local function neon(t, lanes)
+	local p = pool("signal", makeSignal)
+	local blink = math.floor(os.clock() * 3) % 2 == 0
+	for _, lane in ipairs(lanes) do
+		if lane.lc then
+			for k = 1, lane.count do
+				local dirZ, toGo = TrafficMath.TurnSignal(lane, k, t)
+				if dirZ ~= 0 then
+					local x = TrafficMath.CarX(lane, k, t)
+					if math.abs(x) < TrafficMath.VisibleHalfX then
+						local o = take(p, lane.index * 1000 + k)
+						local kind = VehicleKinds[lane.kinds[k]]
+						local z = TrafficMath.CarZ(lane, k, t)
+						local y = MapConfig.RoadTopY
+						-- corner lamps on the side it will move to, front and rear (blinking)
+						for i, s in ipairs({ 1, -1 }) do
+							o.lamps[i].CFrame = blink and CFrame.new(x + s * lane.dir * (kind.L / 2 - 0.4), y + kind.H * 0.55, z + dirZ * (kind.W / 2 + 0.2)) or PARK
+						end
+						-- chevron over the roof pointing to the target side, bobbing towards it as the move nears
+						local bob = math.clamp(1 - (toGo or 0) / TrafficMath.LaneChangeTimes.signal, 0, 1) * 1.2
+						local tip = Vector3.new(x, y + kind.H + 2.6, z + dirZ * (1.6 + bob))
+						for i, s in ipairs({ 1, -1 }) do
+							local mid = tip + Vector3.new(s * 1.3, 0, -dirZ * 1.3)
+							o.chev[i].CFrame = CFrame.lookAt(mid, tip) * CFrame.new(0, 0, -0.4)
+						end
+					end
+				end
+			end
+		end
+	end
+	sweep(p)
+end
+
+---------------------------------------------------------------- Circuit
+local function makeFlag()
+	local o = { parts = {} }
+	o.pole = part("LastCarPole", Vector3.new(0.35, 7, 0.35), C(230, 230, 230), Enum.Material.Metal)
+	o.flag = {}
+	for i = 0, 3 do
+		local q = part("LastCarFlag", Vector3.new(1.2, 1.2, 0.15), ((i + math.floor(i / 2)) % 2 == 0) and WHITE or DARK)
+		table.insert(o.flag, q)
+		table.insert(o.parts, q)
+	end
+	table.insert(o.parts, o.pole)
+	local bb = Instance.new("BillboardGui")
+	bb.Size = UDim2.fromOffset(120, 34)
+	bb.StudsOffsetWorldSpace = Vector3.new(0, 4.6, 0)
+	bb.AlwaysOnTop = false
+	bb.MaxDistance = 260
+	local tl = Instance.new("TextLabel")
+	tl.Size = UDim2.fromScale(1, 1)
+	tl.BackgroundColor3 = DARK
+	tl.BackgroundTransparency = 0.15
+	tl.TextColor3 = C(255, 210, 40)
+	tl.Font = Enum.Font.GothamBlack
+	tl.TextScaled = true
+	tl.Text = "LAST CAR"
+	tl.Parent = bb
+	bb.Parent = o.pole
+	return o
+end
+
+local function circuit(t, lanes)
+	local p = pool("flag", makeFlag)
+	for _, lane in ipairs(lanes) do
+		if lane.packLast then
+			for k = 1, lane.count do
+				if lane.packLast[k] then
+					local x = TrafficMath.CarX(lane, k, t)
+					if math.abs(x) < TrafficMath.VisibleHalfX then
+						local o = take(p, lane.index * 1000 + k)
+						local kind = VehicleKinds[lane.kinds[k]]
+						local z = TrafficMath.CarZ(lane, k, t)
+						local rx = x - lane.dir * (kind.L / 2 - 1.2) -- on the tail, so "after this one" reads literally
+						local top = MapConfig.RoadTopY + kind.H
+						o.pole.CFrame = CFrame.new(rx, top + 3.5, z)
+						local wave = math.sin(os.clock() * 9 + k) * 0.25
+						for i, q in ipairs(o.flag) do
+							local col, row = i % 2, math.floor((i - 1) / 2)
+							q.CFrame = CFrame.new(rx - lane.dir * (0.6 + col * 1.2), top + 6.4 - row * 1.2, z + wave * col)
+						end
+					end
+				end
+			end
+		end
+	end
+	sweep(p)
+end
+
+function Hazards.Start()
+	folder = Instance.new("Folder")
+	folder.Name = "HazardTelegraphs"
+	folder.Parent = Workspace
+	RunService.RenderStepped:Connect(function()
+		local cam = Workspace.CurrentCamera
+		if not cam then
+			return
+		end
+		local camZ = cam.CFrame.Position.Z
+		local t = TrafficMath.Now()
+		local near, lanes = {}, {}
+		for _, road in ipairs(MapConfig.Roads) do
+			if math.abs(road.z - camZ) < NEAR and (road.barrier or road.laneChange or road.packs) then
+				near[road.id] = true
+				for _, lane in ipairs(TrafficMath.RoadLanes[road.id]) do
+					table.insert(lanes, lane)
+				end
+			end
+		end
+		industrial(t, camZ, near)
+		neon(t, lanes)
+		circuit(t, lanes)
+	end)
+end
+
+return Hazards

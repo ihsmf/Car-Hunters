@@ -1,4 +1,5 @@
 local MapConfig = require(script.Parent.MapConfig)
+local VehicleKinds = require(script.Parent.VehicleKinds)
 
 local M = {}
 
@@ -22,6 +23,7 @@ for ri, road in ipairs(MapConfig.Roads) do
 	local rng = newRng(MapConfig.Seed + ri * 7919)
 	local lanes = {}
 	local lps, lw, med = road.lanesPerSide, road.laneWidth, road.median
+	local sideShared = {}
 	for _, side in ipairs({ -1, 1 }) do
 		for i = 1, lps do
 			local zoff
@@ -31,6 +33,48 @@ for ri, road in ipairs(MapConfig.Roads) do
 				zoff = (med / 2) + lw * (i - 0.5)
 			end
 			local dir = (side == -1) and 1 or -1
+			if road.packs then
+				-- v31 Circuit: every lane of a side runs one shared schedule of dense packs with long gaps between
+				-- them (cross after the LAST car of a pack). Own rng draws: the other roads are unchanged.
+				local pk = road.packs
+				local sh = sideShared[side]
+				if not sh then
+					sh = { speed = road.speed[1] + (road.speed[2] - road.speed[1]) * rng(), loop = M.Length * pk.loopMul, packs = {} }
+					local per = sh.loop / pk.count
+					for p = 1, pk.count do
+						local size = pk.size[1] + math.floor(rng() * (pk.size[2] - pk.size[1] + 1))
+						table.insert(sh.packs, { o = (p - 1) * per + rng() * pk.jitter * per, size = size })
+					end
+					sh.phase = rng() * sh.loop
+					local sg = MapConfig.Surge
+					local period = sg.period[1] + (sg.period[2] - sg.period[1]) * rng()
+					sh.surgeW = 2 * math.pi / period
+					sh.surgeA = (road.surge or sg.amp) * sh.speed / sh.surgeW
+					sh.surgePhase = rng() * 2 * math.pi
+					sideShared[side] = sh
+				end
+				local offsets, kinds, colors, packLast, packFirst = {}, {}, {}, {}, {}
+				local shift = (i - 1) * pk.spacing / lps
+				for _, pack in ipairs(sh.packs) do
+					for j = 0, pack.size - 1 do
+						table.insert(offsets, pack.o + j * pk.spacing + shift)
+						local k = #offsets
+						kinds[k] = road.kinds[math.floor(rng() * #road.kinds) + 1]
+						colors[k] = math.floor(rng() * #MapConfig.TrafficColors) + 1
+						packLast[k] = (j == 0 and i == 1) or nil
+						packFirst[k] = (j == pack.size - 1 and i == lps) or nil
+					end
+				end
+				local lane = {
+					road = ri, index = #M.Lanes + 1, side = side, dir = dir, z = road.z + zoff, laneNo = i,
+					speed = sh.speed, count = #offsets, spacing = pk.spacing, offsets = offsets, kinds = kinds,
+					colors = colors, phase = sh.phase, loop = sh.loop, packLast = packLast, packFirst = packFirst,
+					surgeW = sh.surgeW, surgeA = sh.surgeA, surgePhase = sh.surgePhase,
+				}
+				table.insert(lanes, lane)
+				table.insert(M.Lanes, lane)
+				continue
+			end
 			local speed = road.speed[1] + (road.speed[2] - road.speed[1]) * rng()
 			local spacing = road.spacing[1] + (road.spacing[2] - road.spacing[1]) * rng()
 			local loop = road.loop or M.Length -- trains/planes run a long loop so they show up rarely
@@ -43,7 +87,7 @@ for ri, road in ipairs(MapConfig.Roads) do
 				colors[k] = math.floor(rng() * #MapConfig.TrafficColors) + 1
 			end
 			local lane = {
-				road = ri, index = #M.Lanes + 1, side = side, dir = dir, z = road.z + zoff,
+				road = ri, index = #M.Lanes + 1, side = side, dir = dir, z = road.z + zoff, laneNo = i,
 				speed = speed, count = n, spacing = S, offsets = offsets, kinds = kinds,
 				colors = colors, phase = rng() * loop, loop = loop,
 			}
@@ -67,6 +111,29 @@ for ri, road in ipairs(MapConfig.Roads) do
 		end
 	end
 	M.RoadLanes[ri] = lanes
+	for _, lane in ipairs(lanes) do
+		lane.lens = {}
+		for k = 1, lane.count do
+			lane.lens[k] = VehicleKinds[lane.kinds[k]].L
+		end
+		if road.barrier then
+			-- v31 Industrial boom gate at x = road.barrier.x: front bumpers stop `gap` studs before the crossing
+			local b = road.barrier
+			local dc = ((lane.dir > 0) and b.x or -b.x) - M.MinX
+			lane.bar = { S0 = dc - b.half - b.gap, P = b.period, H = b.hold, R = b.recover, off = b.offset, cache = {} }
+		end
+		if road.laneChange then
+			-- v31 Neon: cars swerve into the neighbour lane of their side and back, turn signal first
+			for _, other in ipairs(lanes) do
+				if other ~= lane and other.side == lane.side and math.abs(other.laneNo - lane.laneNo) == 1 then
+					lane.lcTarget = other
+				end
+			end
+			lane.lc = road.laneChange
+			lane.lcA = math.abs(lane.lcTarget.z - lane.z)
+			lane.lcCache = {}
+		end
+	end
 end
 
 -- v31 Slow Traffic event: traffic runs on its own clock tau(t) = t - offset - (1 - factor) * (time spent inside the
@@ -89,6 +156,17 @@ local function readClock()
 	end
 end
 
+-- server, Studio only: make the first barrier road's gate drop `lead` seconds from now
+function M.TestBarrier(lead)
+	local t = M.Now()
+	for _, r in ipairs(MapConfig.Roads) do
+		if r.barrier then
+			workspace:SetAttribute("BarrierShift", (t + lead - r.barrier.offset) % r.barrier.period)
+			return
+		end
+	end
+end
+
 -- traffic time for server time t
 function M.TrafficTime(t)
 	local cl = M.Clock
@@ -96,9 +174,24 @@ function M.TrafficTime(t)
 	return t - cl.offset - (1 - cl.factor) * inside
 end
 
+-- v31 Studio test (OwnerService "barrier"): a replicated shift of every barrier cycle, so the gate drops on demand
+M.BarShift = 0
+local function readBarShift()
+	local v = workspace:GetAttribute("BarrierShift") or 0
+	if v ~= M.BarShift then
+		M.BarShift = v
+		for _, lane in ipairs(M.Lanes) do
+			if lane.bar then
+				table.clear(lane.bar.cache)
+			end
+		end
+	end
+end
+
 -- traffic time now (use this instead of GetServerTimeNow() for car positions)
 function M.Now()
 	readClock()
+	readBarShift()
 	return M.TrafficTime(workspace:GetServerTimeNow())
 end
 
@@ -129,22 +222,240 @@ function M.EndSlowAt(t)
 	end
 end
 
-function M.CarX(lane, k, t)
+-- lane progress (studs) at traffic time t: every car of the lane is progress + its own offset
+local function prog(lane, t)
 	local surge = lane.surgeA and lane.surgeA * math.sin(lane.surgeW * t + lane.surgePhase) or 0
-	local d = (lane.speed * t + surge + lane.phase + lane.offsets[k]) % lane.loop
-	local x = M.MinX + d
-	if lane.dir < 0 then
-		x = -x
+	return lane.speed * t + surge
+end
+M.Progress = prog
+
+local function trim(cache)
+	cache.n = (cache.n or 0) + 1
+	if cache.n > 6 then
+		table.clear(cache)
+		cache.n = 1
 	end
-	return x
 end
 
--- lane centre z of car k at time t (drift lanes weave side to side)
+-- v31 Industrial barrier. Each cycle (period P, traffic time) the gate is down for H seconds from a = cyc * P + off.
+-- Cars that reach their queue spot during [a, a + H] stop there (front car `gap` studs before the crossing, the rest
+-- queued 5 studs apart); at a + H they all leave and win the lost distance back over R seconds. The catch-up is one
+-- shared curve for the whole queue, so the gap between two cars always lies between its queued and its free value.
+function M.BarrierCycle(bar, t)
+	local off = bar.off + M.BarShift
+	local cyc = math.floor((t - off) / bar.P)
+	return cyc, cyc * bar.P + off
+end
+
+local function barrierQueue(lane, cyc, a)
+	local bar = lane.bar
+	local q = bar.cache[cyc]
+	if q then
+		return q
+	end
+	trim(bar.cache)
+	local pa = prog(lane, a)
+	local travel = prog(lane, a + bar.H) - pa
+	local order = {}
+	for k = 1, lane.count do
+		local da = (pa + lane.phase + lane.offsets[k]) % lane.loop
+		local g = (bar.S0 - lane.lens[k] / 2 - da) % lane.loop -- studs until its front bumper reaches the stop line
+		table.insert(order, { k = k, g = g }) -- cars just past the line sort last (g near loop)
+	end
+	table.sort(order, function(x, y)
+		return x.g < y.g
+	end)
+	q = { pa = pa, travel = travel, need = {} }
+	local Q = 0
+	for _, o in ipairs(order) do
+		local need = math.max(0, o.g - Q)
+		if travel <= need then
+			break
+		end
+		q.need[o.k] = need
+		Q = Q + lane.lens[o.k] + 5
+	end
+	bar.cache[cyc] = q
+	return q
+end
+
+-- progress lag (studs) of car k at time t from the barrier
+local function barrierLag(lane, k, t)
+	local bar = lane.bar
+	local cyc, a = M.BarrierCycle(bar, t)
+	local dt = t - a
+	if dt > bar.H + bar.R then
+		return 0
+	end
+	local q = barrierQueue(lane, cyc, a)
+	local need = q.need[k]
+	if not need then
+		return 0
+	end
+	if dt <= bar.H then
+		return math.max(0, prog(lane, t) - q.pa - need)
+	end
+	local u = (dt - bar.H) / bar.R
+	return (q.travel - need) * (1 - u * u * (3 - 2 * u))
+end
+
+-- barrier phase for the telegraphs (traffic time): state, seconds into it, seconds left. States:
+--   "closing" gate about to drop (walk light READY), "down" gate down, cars still clearing (READY),
+--   "walk" the crossing is clear (GO), "hurry" the gate rises soon (leave the road), "rising" (STOP), "open" (STOP)
+function M.BarrierPhase(road, t)
+	local b = road.barrier
+	local off = b.offset + M.BarShift
+	local dt = (t - off) % b.period
+	local walkEnd = b.hold - b.endGap
+	if dt < b.clear then
+		return "down", dt, b.clear - dt
+	elseif dt < walkEnd - b.hurry then
+		return "walk", dt - b.clear, walkEnd - b.hurry - dt
+	elseif dt < walkEnd then
+		return "hurry", dt - (walkEnd - b.hurry), walkEnd - dt
+	elseif dt < b.hold then
+		return "rising", dt - walkEnd, b.hold - dt
+	elseif dt > b.period - b.warn then
+		return "closing", dt - (b.period - b.warn), b.period - dt
+	end
+	return "open", dt - b.hold, b.period - b.warn - dt
+end
+
+-- base loop position (no barrier) of car k
+local function baseD(lane, k, t)
+	return (prog(lane, t) + lane.phase + lane.offsets[k]) % lane.loop
+end
+local function dToX(lane, d)
+	local x = M.MinX + d
+	return (lane.dir < 0) and -x or x
+end
+
+-- v31 Neon lane changes: cycle c (period lc.every) lets the cars of lane 1 (even c) or lane 2 (odd c) of each side
+-- swerve out and back; a car goes with chance lc.chance and only if the neighbour lane stays clear of it throughout.
+local function hash(a, b, c)
+	local h = (a * 73856093 + b * 19349663 + c * 83492791) % 2147483647
+	h = (h * 16807) % 2147483647
+	h = (h * 16807) % 2147483647
+	return h / 2147483647
+end
+local LC_SIGNAL, LC_MOVE, LC_STAY = 1.6, 1.0, 2.0 -- signal 1.6 s, swerve 1 s, stay 2 s, swerve back 1 s
+M.LaneChangeTimes = { signal = LC_SIGNAL, move = LC_MOVE, stay = LC_STAY }
+local function laneChangeStart(lane, k, c)
+	local lc = lane.lc
+	local cache = lane.lcCache[c]
+	if not cache then
+		trim(lane.lcCache)
+		cache = {}
+		lane.lcCache[c] = cache
+		if (c % 2 == 0) == (lane.laneNo == 1) then
+			local tgt = lane.lcTarget
+			for kk = 1, lane.count do
+				if hash(lane.index, kk, c) < lc.chance then
+					local span = lc.every - 2 * LC_MOVE - LC_STAY - LC_SIGNAL - 1.2
+					local T = c * lc.every + LC_SIGNAL + 0.4 + hash(kk, lane.index, c + 7) * span
+					local ok = true
+					for s = T - 0.5, T + 2 * LC_MOVE + LC_STAY + 0.5, 0.25 do
+						local xk = dToX(lane, baseD(lane, kk, s))
+						for m = 1, tgt.count do
+							if math.abs(xk - dToX(tgt, baseD(tgt, m, s))) < (lane.lens[kk] + tgt.lens[m]) / 2 + 6 then
+								ok = false
+								break
+							end
+						end
+						if not ok then
+							break
+						end
+					end
+					cache[kk] = ok and T or false
+				end
+			end
+		end
+	end
+	return cache[k]
+end
+
+-- lane change of car k at t: 0..1 towards lcTarget (and the start time T of its manoeuvre, if any)
+function M.LaneShift(lane, k, t)
+	local lc = lane.lc
+	if not lc then
+		return 0
+	end
+	local T = laneChangeStart(lane, k, math.floor(t / lc.every))
+	if not T then
+		return 0
+	end
+	local dt = t - T
+	local u
+	if dt <= 0 or dt >= 2 * LC_MOVE + LC_STAY then
+		return 0, T
+	elseif dt < LC_MOVE then
+		u = dt / LC_MOVE
+	elseif dt < LC_MOVE + LC_STAY then
+		return 1, T
+	else
+		u = (2 * LC_MOVE + LC_STAY - dt) / LC_MOVE
+	end
+	return u * u * (3 - 2 * u), T
+end
+
+-- turn signal of car k at t: -1 / +1 = the world z direction it is about to move, 0 = off;
+-- second value = seconds until the swerve starts (<= 0 while it is moving)
+function M.TurnSignal(lane, k, t)
+	local lc = lane.lc
+	if not lc then
+		return 0
+	end
+	local c = math.floor((t + LC_SIGNAL + 0.5) / lc.every)
+	for _, cc in ipairs({ c, c - 1 }) do
+		local T = laneChangeStart(lane, k, cc)
+		if T then
+			local dir = (lane.lcTarget.z > lane.z) and 1 or -1
+			local dt = t - T
+			if dt >= -LC_SIGNAL and dt < LC_MOVE then
+				return dir, -dt
+			elseif dt >= LC_MOVE + LC_STAY - LC_SIGNAL and dt < 2 * LC_MOVE + LC_STAY then
+				return -dir, LC_MOVE + LC_STAY - dt
+			end
+		end
+	end
+	return 0
+end
+
+-- loop position of car k (barrier stops included)
+function M.CarD(lane, k, t)
+	local p = prog(lane, t)
+	if lane.bar then
+		p = p - barrierLag(lane, k, t)
+	end
+	return (p + lane.phase + lane.offsets[k]) % lane.loop
+end
+
+function M.CarX(lane, k, t)
+	return dToX(lane, M.CarD(lane, k, t))
+end
+
+-- lane centre z of car k at time t (drift lanes weave side to side, neon cars change lanes)
 function M.CarZ(lane, k, t)
 	if lane.weaveA then
 		return lane.z + lane.weaveA * math.sin(lane.weaveW * t + lane.weavePh[k])
 	end
+	if lane.lc then
+		return lane.z + (lane.lcTarget.z - lane.z) * M.LaneShift(lane, k, t)
+	end
 	return lane.z
+end
+
+-- body yaw offset for weaving / lane-changing cars (multiply onto the car's travel frame)
+function M.CarYaw(lane, k, t)
+	local dz
+	if lane.weaveA then
+		dz = lane.weaveA * lane.weaveW * math.cos(lane.weaveW * t + lane.weavePh[k])
+	elseif lane.lc then
+		dz = (M.CarZ(lane, k, t + 0.05) - M.CarZ(lane, k, t - 0.05)) / 0.1
+	else
+		return 0
+	end
+	return -math.atan2(dz, lane.speed) * lane.dir
 end
 
 function M.RoadAtZ(z, margin)

@@ -1074,6 +1074,64 @@ local function buildEntryFence(ctx, zone)
 	end
 end
 
+-- v31 Industrial: boom gates stop the traffic (TrafficMath barrier schedule) and walk lights at the crossing show
+-- READY / WALK / HURRY / STOP with a countdown (client Hazards animates both from the shared traffic clock)
+local function buildBarrier(ctx, road, pal)
+	local f = ctx.f
+	local b = road.barrier
+	local W, z0, M_ = road.width, road.z, road.median
+	local YEL, DARK = C(255, 200, 40), C(30, 30, 34)
+	-- crossing box: yellow edges, hatched kerb marks; stop lines across each approach
+	for _, sx in ipairs({ -1, 1 }) do
+		Part(f.Roads, "CrossingEdge", Vector3.new(0.6, 0.12, W - 1), CFrame.new(b.x + sx * b.half, 0.26, z0), YEL, M.SmoothPlastic, { collide = false, cast = false })
+	end
+	for _, side in ipairs({ -1, 1 }) do
+		local dir = (side == -1) and 1 or -1 -- cars on this side drive towards +x * dir
+		local stopX = b.x - dir * (b.half + b.gap)
+		local zc = z0 + side * (M_ / 2 + road.laneWidth * road.lanesPerSide / 2)
+		local laneSpan = road.laneWidth * road.lanesPerSide
+		Part(f.Roads, "StopLine", Vector3.new(0.9, 0.12, laneSpan - 0.6), CFrame.new(stopX, 0.26, zc), C(245, 245, 245), M.SmoothPlastic, { collide = false, cast = false })
+		-- gate post on the outer sidewalk, arm over this side's lanes (pivot at the post, rotates up about the x axis)
+		local gx = stopX - dir * 1.2
+		local pz = z0 + side * (W / 2 + 1.6)
+		Part(f.StreetProps, "BoomPost", Vector3.new(1.6, 4.2, 1.6), CFrame.new(gx, 0.8 + 2.1, pz), C(240, 190, 40), M.Metal)
+		Part(f.StreetProps, "BoomPostCap", Vector3.new(2.2, 0.5, 2.2), CFrame.new(gx, 5.25, pz), DARK, M.Metal, { collide = false })
+		Part(f.StreetProps, "BoomCounterweight", Vector3.new(1.2, 1.4, 2.4), CFrame.new(gx, 4.2, pz + side * 1.8), DARK, M.Metal, { collide = false })
+		local arm = Instance.new("Model")
+		arm.Name = "BoomArm"
+		local len = laneSpan + 1
+		local pivot = CFrame.new(gx, 4.4, pz)
+		local nseg = 6
+		local root
+		for k = 0, nseg - 1 do
+			local seg = Part(arm, "ArmStripe", Vector3.new(0.5, 0.7, len / nseg), pivot * CFrame.new(0, 0, -side * (k + 0.5) * len / nseg), (k % 2 == 0) and C(220, 40, 40) or C(245, 245, 245), M.SmoothPlastic, { collide = false })
+			root = root or seg
+		end
+		Part(arm, "ArmTipLamp", Vector3.new(0.7, 0.7, 0.7), pivot * CFrame.new(0, 0.6, -side * (len - 0.4)), C(255, 60, 40), M.SmoothPlastic, { collide = false, cast = false })
+		local hub = Part(arm, "ArmPivot", Vector3.new(0.8, 0.8, 0.8), pivot, DARK, M.Metal, { collide = false })
+		arm.PrimaryPart = hub
+		arm:SetAttribute("RoadId", road.id)
+		arm:SetAttribute("Side", side)
+		arm.Parent = f.StreetProps
+		CollectionService:AddTag(arm, "BoomArm")
+		-- walk light on this sidewalk, facing the far kerb (read it from across the road), and one more facing the
+		-- sidewalk behind it
+		local lx = b.x - side * (b.half + 1.6)
+		local lz = z0 + side * (W / 2 + 3.2)
+		Part(f.StreetProps, "WalkLightPole", Vector3.new(0.5, 9, 0.5), CFrame.new(lx, 0.8 + 4.5, lz), C(52, 56, 64), M.Metal)
+		local head = Part(f.StreetProps, "WalkLightHead", Vector3.new(3.4, 4.2, 0.8), CFrame.lookAt(Vector3.new(lx, 8.6, lz), Vector3.new(lx, 8.6, z0)), C(24, 24, 28), M.Metal)
+		head:SetAttribute("RoadId", road.id)
+		CollectionService:AddTag(head, "WalkLight")
+		Part(f.StreetProps, "WalkLightVisor", Vector3.new(3.6, 0.3, 1.2), head.CFrame * CFrame.new(0, 2.2, -0.5), C(24, 24, 28), M.Metal, { collide = false })
+	end
+	-- sign ahead of the crossing so the gate cycle is introduced before the first road
+	local sz = z0 - W / 2 - MapConfig.SidewalkWidth - 6
+	local sign = Part(f.StreetProps, "BarrierSign", Vector3.new(16, 3, 0.6), CFrame.new(b.x - 14, 6, sz) * CFrame.Angles(0, math.pi, 0), YEL, M.SmoothPlastic)
+	Part(f.StreetProps, "BarrierSignPole", Vector3.new(0.5, 6, 0.5), CFrame.new(b.x - 14, 3, sz + 0.5), C(52, 56, 64), M.Metal)
+	Label(sign, Enum.NormalId.Front, "GATE STOPS TRAFFIC - CROSS ON WALK", DARK)
+	Label(sign, Enum.NormalId.Back, "GATE STOPS TRAFFIC - CROSS ON WALK", DARK)
+end
+
 local buildRail, buildRiver, buildArena -- forward
 local function buildRoad(ctx, road, pal, zid)
 	local f = ctx.f
@@ -1132,7 +1190,7 @@ local function buildRoad(ctx, road, pal, zid)
 		v = v % 3 + 1
 	end
 	for x = -(HW - 20), HW - 20, 50 do
-		if ctx.rng() < MapConfig.DecorationDensity + 0.15 then
+		if ctx.rng() < MapConfig.DecorationDensity + 0.15 and not (road.barrier and math.abs(x - road.barrier.x) < 16) then
 			if zid == "neon" then
 				Prefabs.Lamp(f.StreetProps, Vector3.new(x, 0.8, z0), 3, pal.accent2, 0)
 			elseif zid == "industrial" or zid == "highway" then
@@ -1144,6 +1202,9 @@ local function buildRoad(ctx, road, pal, zid)
 	end
 	for _, x in ipairs({ -HW * 0.5, 0, HW * 0.5 }) do
 		for _, s in ipairs({ -1, 1 }) do
+			if road.barrier and math.abs(x - road.barrier.x) < 16 then
+				continue -- v31: the barrier crossing has its own walk lights
+			end
 			Prefabs.TrafficLight(f.StreetProps, Vector3.new(x + s * 6, 0.8, z0 + s * (W / 2 + 4.6)), (s < 0) and math.pi or 0)
 		end
 	end
@@ -1179,13 +1240,19 @@ local function buildRoad(ctx, road, pal, zid)
 		Prefabs.Gantry(f.StreetProps, HW - 35, z0, W, "<<  CITY CENTER", pal.accent)
 	elseif zid == "industrial" then
 		for x = -(HW - 30), HW - 30, 80 do
-			Prefabs.Cone(f.StreetProps, Vector3.new(x + 20, 0.8, z0 + M_ / 2 - 1.2))
-			Prefabs.Cone(f.StreetProps, Vector3.new(x - 20, 0.8, z0 - M_ / 2 + 1.2))
+			for _, c in ipairs({ { x + 20, z0 + M_ / 2 - 1.2 }, { x - 20, z0 - M_ / 2 + 1.2 } }) do
+				if not (road.barrier and math.abs(c[1] - road.barrier.x) < 12) then -- v31: keep the crossing clear
+					Prefabs.Cone(f.StreetProps, Vector3.new(c[1], 0.8, c[2]))
+				end
+			end
 		end
 	elseif zid == "neon" then
 		for x = -(HW - 30), HW - 30, 80 do
 			Prefabs.Lamp(f.StreetProps, Vector3.new(x, 0.8, z0), 2, C(255, 200, 140), 0)
 		end
+	end
+	if road.barrier then
+		buildBarrier(ctx, road, pal)
 	end
 	if zid == "highway" then
 		for _, s in ipairs({ -1, 1 }) do
