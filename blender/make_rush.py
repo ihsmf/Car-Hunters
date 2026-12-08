@@ -7,6 +7,8 @@ Models (1 Blender unit = 1 stud; Blender +X = Roblox +X (front), +Z = up, -Y = R
   R_ContainerShip  docks ship crossing: hull, bow, bridge, funnel, stacked containers (DocksService); 64 long, +X bow
   R_VaultGate      docks vault gate: red bars + yellow rails, 12 wide along Roblox Z, 10 high (BuildCityMap)
   R_SleepZzz       boss sleep prop: a big "Zzz" over the cab while it sleeps (BossFx)
+  R_CoverBlock     desert wind cover: jersey-profile concrete block 8 x 3 x 4.5 with a yellow chevron band (BuildCityMap)
+  R_BridgeLeaf     bridge drawbridge leaf: deck + girders + rails, origin on the hinge, 25 long to +Z (BuildCityMap)
 Mesh names are looks (ModelLooks.lua): ModelService colours them in Luau."""
 import math, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -165,6 +167,40 @@ for i, (sz, x, z) in enumerate(((1.6, 0.0, 0.8), (2.2, 1.0, 2.6), (3.0, 2.2, 5.0
     g["Blue"].append(bx(-0.22, -0.16, x - sz / 2 - 0.12, x + sz / 2 + 0.12, z - sz / 2 - 0.12, z + sz / 2 + 0.12))
 roots.append(finish("R_SleepZzz", g))
 
+# ---------------------------------------------------------------- R_CoverBlock: desert wind cover, jersey-barrier
+# profile, 8 wide (Roblox X) x 3 deep (Roblox Z) x 4.5 tall, yellow band near the top on both long faces
+g = G("Concrete", "Yellow", "Dark")
+prof = [(-1.5, 0), (1.5, 0), (1.5, 0.5), (0.75, 1.7), (0.6, 4.5), (-0.6, 4.5), (-0.75, 1.7), (-1.5, 0.5)]
+g["Concrete"].append(mc.prism("cb", prof, -4.0, 8.0))
+for s in (-1, 1):
+    g["Yellow"].append(bx(-3.9, 3.9, s * 0.62, s * 0.7, 3.4, 4.0))
+    for k in range(4):  # dark chevrons on the band: wind cover reads as a shape too
+        x = -3.0 + k * 2.0
+        g["Dark"].append(box((x, s * 0.72, 3.7), (0.35, 0.06, 0.55), rot=(0, math.radians(35), 0)))
+g["Dark"].append(bx(-4.0, 4.0, -1.5, 1.5, 0.0, 0.08))
+roots.append(finish("R_CoverBlock", g))
+
+# ---------------------------------------------------------------- R_BridgeLeaf: drawbridge leaf, origin on the hinge
+# (deck mid-height), 16 wide (X), 25 long towards Roblox +Z (= Blender -Y), deck top at +0.5; steel girders under it,
+# rails + posts, a counterweight drum on the hinge
+g = G("Wood", "Frame", "White", "Metal", "Dark")
+L, W = 25.0, 16.0
+g["Wood"].append(bx(-W / 2, W / 2, -L, 0, -0.5, 0.5))
+for x in (-W / 2 + 1.2, 0, W / 2 - 1.2):
+    g["Frame"].append(bx(x - 0.35, x + 0.35, -L + 0.4, -0.2, -1.6, -0.5))
+for k in range(5):
+    y = -2.5 - k * 5.0
+    g["Frame"].append(bx(-W / 2 + 0.6, W / 2 - 0.6, y - 0.3, y + 0.3, -1.2, -0.5))
+for s in (-1, 1):
+    x = s * (W / 2 - 0.2)
+    g["White"].append(bx(x - 0.2, x + 0.2, -L, 0, 3.6, 4.0))
+    for k in range(5):
+        y = -1.0 - k * 5.75
+        g["White"].append(bx(x - 0.2, x + 0.2, y - 0.2, y + 0.2, 0.5, 3.6))
+    g["Metal"].append(cyl((x, -0.2, 0), 0.9, 0.8, axis="x", verts=20))
+g["Dark"].append(cyl((0, -0.2, 0), 0.55, W - 2.4, axis="x", verts=16))
+roots.append(finish("R_BridgeLeaf", g))
+
 for r in roots:
     r.location = (0, 0, 0)
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, "rush.blend"))
@@ -181,6 +217,7 @@ for r in roots:
         c.data.transform(FLIP)
         c.data.update()
     tris[r.name] = mc.triangles(r)
+bpy.context.view_layer.update()  # bound boxes after the flip back (stale otherwise: wrong sign for one-sided models)
 print("rush ok", tris)
 sizes_path = os.path.join(mc.ROOT, "src", "ReplicatedStorage", "Shared", "ModelSizes.lua")
 existing = open(sizes_path).read()
