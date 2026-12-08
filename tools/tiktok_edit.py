@@ -103,7 +103,7 @@ def end_card(frame, t):
         return frame
     dark = Image.new("RGB", (W, H), (8, 8, 14))
     frame = Image.blend(frame, dark, 0.45 * a)
-    return caption(frame, ("PLAY NOW ON ROBLOX", "CAR HUNTERS"), t, y=1150)
+    return caption(frame, ("PLAY NOW ON ROBLOX", "RUSH HOUR"), t, y=1150)
 
 
 def fx(img, seg, u, t_local, dur, rng):

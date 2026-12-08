@@ -3,7 +3,7 @@
 -- (DataService.TutorialSteps must match DONE - 1).
 --   1 run to the City (sprint, arch)          6 upgrade your platform (skipped if it can't be paid)
 --   2 grab 3 glowing parts                    7 Big Tony: apply your free gear to a car
---   3 run home: the safe zone banks the loot  8 open JOBS (HUD button)
+--   3 run home: the safe zone banks the loot  8 jobs (no HUD button: passes at once)
 --   4 throw parts at your platform            9 reach a checkpoint
 --   5 open your garage                       10 unlock the Highway
 -- Every step is a check on the client state, so a player who already did something passes that step at once.
