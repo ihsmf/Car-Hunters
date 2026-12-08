@@ -483,8 +483,9 @@ local function desert(t, camCF, hrp)
 			local w = Vector3.new(0, 0, dir)
 			h.arrow.Rotation = math.deg(math.atan2(w:Dot(right), w:Dot(fwd)))
 		end
-		local sheltered = st == "gust" and TrafficMath.GustSheltered(pos.X, pos.Z, dir)
-		local word = (st == "warn") and string.format("GUST IN %.1f", left) or (sheltered and "SHELTERED" or "GUST - PUSHING")
+		local inTraffic = TrafficMath.GustInBand(pos.Z)
+		local sheltered = st == "gust" and not inTraffic and TrafficMath.GustSheltered(pos.X, pos.Z, dir)
+		local word = (st == "warn") and string.format("GUST IN %.1f", left) or (inTraffic and "IN TRAFFIC" or (sheltered and "SHELTERED" or "GUST - PUSHING"))
 		if h.word.Text ~= word then
 			h.word.Text = word
 		end
@@ -497,7 +498,7 @@ end
 local PINK = C(255, 90, 140)
 local ARC_N = 14
 local function makeArc()
-	local o = { parts = {}, bars = {} }
+	local o = { parts = {}, bars = {}, parked = {} }
 	for i = 1, ARC_N * 2 do
 		local b = part("DriftArc", Vector3.new(0.6, 0.15, 2.5), PINK)
 		table.insert(o.bars, b)
@@ -506,8 +507,11 @@ local function makeArc()
 	return o
 end
 
+local moveParts, moveCFs = {}, {}
 local function drift(t, lanes)
 	local p = pool("arc", makeArc)
+	table.clear(moveParts)
+	table.clear(moveCFs)
 	local clock = os.clock()
 	local y = MapConfig.RoadTopY + 0.12
 	for _, lane in ipairs(lanes) do
@@ -523,8 +527,15 @@ local function drift(t, lanes)
 						local b1, b2 = o.bars[2 * i - 1], o.bars[2 * i]
 						local x = TrafficMath.CarX(lane, k, tau)
 						if tau <= t or math.abs(x) > TrafficMath.VisibleHalfX or (x - x0) * lane.dir < 0 then
-							b1.CFrame, b2.CFrame = PARK, PARK
+							if not o.parked[i] then -- review fix: PARK written only on the change
+								o.parked[i] = true
+								table.insert(moveParts, b1)
+								table.insert(moveCFs, PARK)
+								table.insert(moveParts, b2)
+								table.insert(moveCFs, PARK)
+							end
 						else
+							o.parked[i] = nil
 							local z = TrafficMath.CarZ(lane, k, tau)
 							local x2, z2 = TrafficMath.CarX(lane, k, tau + 0.02), TrafficMath.CarZ(lane, k, tau + 0.02)
 							local d = Vector3.new(x2 - x, 0, z2 - z)
@@ -536,7 +547,8 @@ local function drift(t, lanes)
 							for s, bar in ipairs({ b1, b2 }) do
 								local side = (s == 1) and 1 or -1
 								local tail = tip - d * 2.2 + perp * side * 1.2
-								bar.CFrame = CFrame.lookAt((tip + tail) / 2, tip)
+								table.insert(moveParts, bar)
+								table.insert(moveCFs, CFrame.lookAt((tip + tail) / 2, tip))
 								local mat = lit and Enum.Material.Neon or Enum.Material.SmoothPlastic
 								if bar.Material ~= mat then
 									bar.Material = mat
@@ -546,6 +558,14 @@ local function drift(t, lanes)
 					end
 				end
 			end
+		end
+	end
+	if #moveParts > 0 then
+		Workspace:BulkMoveTo(moveParts, moveCFs, Enum.BulkMoveMode.FireCFrameChanged) -- review fix: one engine call
+	end
+	for key, o in pairs(p.used) do
+		if not p.live[key] then
+			table.clear(o.parked) -- sweep parks every bar of a freed arc
 		end
 	end
 	sweep(p)
@@ -653,9 +673,30 @@ end
 ---------------------------------------------------------------- Bridge
 local BR = MapConfig.Bridge
 local leafBase = {}
-local function bridge(t, camZ)
-	if not BR or math.abs(camZ - BR.zc) > nearDist() then
+local gateOn = {}
+local function bridge(t, camZ, hrp)
+	if not BR then
 		return
+	end
+	local dz = math.abs(camZ - BR.zc)
+	if hrp then
+		dz = math.min(dz, math.abs(hrp.Position.Z - BR.zc)) -- review fix: the HRP too, not only the camera
+	end
+	if dz > nearDist() then
+		return
+	end
+	-- review fix: solid end rails at both ends of a leaf from lifting until it is down (local physics only)
+	for _, g in ipairs(tagList("LeafGate")) do
+		local sp = BR.spans[g:GetAttribute("Span")]
+		if sp then
+			local st = TrafficMath.BridgeState(sp, t)
+			local on = st == "lifting" or st == "up" or st == "lowering"
+			if gateOn[g] ~= on then
+				gateOn[g] = on
+				g.CanCollide = on
+				g.Transparency = on and 0 or 1
+			end
+		end
 	end
 	local blink = math.floor(os.clock() * 3) % 2 == 0
 	for _, leaf in ipairs(tagList("BridgeLeaf")) do
@@ -737,22 +778,39 @@ local function bridge(t, camZ)
 	end
 end
 
--- client movement: the gust push (desert) and the drawbridge clear-off push (bridge), straight along z
+-- client movement: the gust push (desert) and the drawbridge clear-off push (bridge), straight along z.
+-- v31 review fixes: no gust while a cinematic / photo mode / the garage view runs; the leaf push beats walking
+-- (walk + 9); from BLINK on nobody can step onto a leaf from the bank or the island (the step is undone).
+local lastBridge -- { z, onLeaf }
 local function push(dt)
 	local char = Players.LocalPlayer.Character
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if not hrp or not hum or hum.Health <= 0 or hum.Sit or hrp.Anchored then
+		lastBridge = nil
 		return
 	end
 	local p = hrp.Position
 	local t = TrafficMath.Now()
 	local dz = 0
-	if G and p.Z > G.z1 - 2 and p.Z < G.z2 + 2 then
+	local lp = Players.LocalPlayer
+	if G and p.Z > G.z1 - 2 and p.Z < G.z2 + 2 and not lp:GetAttribute("Cinematic") and not lp:GetAttribute("GarageView") then
 		dz = TrafficMath.GustStep(p.X, p.Z, t, dt)
 	end
 	if BR and math.abs(p.Z - BR.zc) < 60 then
-		dz = dz + TrafficMath.BridgePush(p.X, p.Y, p.Z, t) * dt
+		local sp, st = TrafficMath.LeafAt(p.X, p.Y, p.Z, t)
+		if sp and st ~= "down" and lastBridge and not lastBridge.onLeaf then
+			-- stepped onto a leaf that is about to lift (or is up): put them back where they were
+			dz = lastBridge.z - p.Z
+			local v = hrp.AssemblyLinearVelocity
+			hrp.AssemblyLinearVelocity = Vector3.new(v.X, v.Y, 0)
+			sp = nil
+		else
+			dz = dz + TrafficMath.BridgePush(p.X, p.Y, p.Z, t, hum.WalkSpeed) * dt
+		end
+		lastBridge = { z = p.Z + dz, onLeaf = sp ~= nil }
+	else
+		lastBridge = nil
 	end
 	if dz ~= 0 then
 		hrp.CFrame = hrp.CFrame + Vector3.new(0, 0, dz)
@@ -784,10 +842,13 @@ function Hazards.Start()
 		neon(t, lanes)
 		circuit(t, lanes)
 		drift(t, lanes)
-		bridge(t, camZ)
 		do
 			local char = Players.LocalPlayer.Character
-			airport(t, camZ, char and char:FindFirstChild("HumanoidRootPart"))
+			local hrp = char and char:FindFirstChild("HumanoidRootPart")
+			if BR then
+				bridge(t, camZ, hrp)
+			end
+			airport(t, camZ, hrp)
 		end
 		if G then
 			local char = Players.LocalPlayer.Character

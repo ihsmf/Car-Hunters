@@ -1209,6 +1209,11 @@ local function buildDrawbridge(ctx, riv)
 	Label(mark, Enum.NormalId.Top, "SAFE ISLAND", C(255, 255, 255))
 	for _, sx in ipairs({ -1, 1 }) do
 		Part(f.Roads, "IslandRail", Vector3.new(0.4, 0.4, B.island), CFrame.new(x + sx * (w / 2 + 2.8), 3.2, B.zc), C(240, 240, 240), M.Metal, { collide = false })
+		-- review fix: island guards (invisible walls) along both sides and across the 3-stud ledges beside each leaf end
+		Part(f.Roads, "IslandGuard", Vector3.new(0.4, 5, B.island), CFrame.new(x + sx * (w / 2 + 2.8), 2.9, B.zc), C(240, 240, 240), M.SmoothPlastic, { t = 1 })
+		for _, sz in ipairs({ -1, 1 }) do
+			Part(f.Roads, "IslandGuard", Vector3.new(2.8, 5, 0.4), CFrame.new(x + sx * (w / 2 + 1.4), 2.9, B.zc + sz * (B.island / 2 - 0.2)), C(240, 240, 240), M.SmoothPlastic, { t = 1 })
+		end
 		for _, sz in ipairs({ -1, 1 }) do
 			Part(f.Roads, "IslandPost", Vector3.new(0.6, 3, 0.6), CFrame.new(x + sx * (w / 2 + 2.8), 1.9, B.zc + sz * (B.island / 2 - 0.5)), C(240, 240, 240), M.Metal)
 		end
@@ -1225,7 +1230,15 @@ local function buildDrawbridge(ctx, riv)
 			return hinge * CFrame.new(0, y or 0, sp.dir * dz)
 		end
 		local deck = Prefabs.FromTemplate("R_BridgeLeaf", leaf, hinge * CFrame.Angles(0, (sp.dir > 0) and 0 or math.pi, 0), { scale = L / 25 }) -- Blender (make_rush.py)
-		if not deck then
+		if deck then
+			-- review fix: the Blender rails / posts never collide (as in the fallback): a lifting leaf must not shove
+			-- anyone on the bank
+			for _, d in ipairs(deck:GetDescendants()) do
+				if d:IsA("BasePart") and (d.Name == "White" or d.Name == "Metal") then
+					d.CanCollide = false
+				end
+			end
+		else
 			Part(leaf, "LeafDeck", Vector3.new(w, 1, L), at(L / 2), C(150, 104, 62), M.Wood)
 			for _, sx in ipairs({ -1, 1 }) do
 				Part(leaf, "LeafRail", Vector3.new(0.4, 0.4, L), at(L / 2, 3.3) * CFrame.new(sx * (w / 2 - 0.2), 0, 0), C(240, 240, 240), M.Metal, { collide = false })
@@ -1242,6 +1255,13 @@ local function buildDrawbridge(ctx, riv)
 		end
 		for _, sx in ipairs({ -1, 1 }) do
 			Part(leaf, "LeafLamp", Vector3.new(0.9, 0.9, 0.9), at(L - 0.6, 3.9) * CFrame.new(sx * (w / 2 - 0.2), 0, 0), C(255, 150, 30), M.SmoothPlastic, { collide = false, cast = false })
+		end
+		-- review fix: end rails on the bank and on the island side of the leaf; the client makes them solid from
+		-- lifting until the leaf is down again, so nobody walks onto or up a raised leaf
+		for _, gz in ipairs({ sp.hinge - sp.dir * 0.7, sp.hinge + sp.dir * (L + 0.7) }) do
+			local gate = Part(f.StreetProps, "LeafGate", Vector3.new(w, 4, 0.5), CFrame.new(x, 0.4 + 2, gz), C(255, 200, 40), M.SmoothPlastic, { t = 1, collide = false })
+			gate:SetAttribute("Span", i)
+			CollectionService:AddTag(gate, "LeafGate")
 		end
 		leaf.PrimaryPart = pivot
 		leaf:SetAttribute("Span", i)
@@ -1392,6 +1412,19 @@ local function buildRoad(ctx, road, pal, zid)
 	end
 	if road.packs then
 		hazardSign(ctx, road, -14, "CROSS AFTER THE FLAG - WAIT ON THE MEDIAN", C(255, 210, 40))
+		-- review fix: the full crossing is only safe at x = 0; every crossing gets a painted WAIT box on the median and
+		-- a LOOK AGAIN board, and the side zebras a kerb sign
+		for _, cx in ipairs({ -HW * 0.5, 0, HW * 0.5 }) do
+			local box = Part(f.StreetProps, "WaitBox", Vector3.new(9, 0.12, M_ - 2), CFrame.new(cx, 0.92, z0), C(255, 210, 40), M.SmoothPlastic, { collide = false, cast = false })
+			Label(box, Enum.NormalId.Top, "WAIT HERE", C(20, 20, 24))
+			Part(f.StreetProps, "LookPost", Vector3.new(0.4, 7.2, 0.4), CFrame.new(cx + 5.4, 0.9 + 3.6, z0), C(52, 56, 64), M.Metal)
+			local board = Part(f.StreetProps, "LookBoard", Vector3.new(3.2, 2.2, 0.3), CFrame.new(cx + 5.4, 0.9 + 6.8, z0), C(255, 210, 40), M.SmoothPlastic, { collide = false })
+			Label(board, Enum.NormalId.Front, "LOOK AGAIN", C(20, 20, 24))
+			Label(board, Enum.NormalId.Back, "LOOK AGAIN", C(20, 20, 24))
+			if cx ~= 0 then
+				hazardSign(ctx, road, cx - 12, "STOP ON THE MEDIAN - LOOK AGAIN", C(255, 210, 40))
+			end
+		end
 	end
 	if road.drift then
 		-- v31 Drift: low concrete barriers along both edges of the wide median (gaps at the crossings and every 30

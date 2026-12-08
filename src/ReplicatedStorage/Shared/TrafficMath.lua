@@ -612,10 +612,38 @@ function M.GustState(t)
 	return "calm", G.period - G.warn - dt, gustDir(c + 1), 0
 end
 
--- true on the lee side of a concrete block (or pressed against its windward face) for wind towards dir
+-- v31 review fix: the client hit band of the gust roads: within maxW / 2 + 1 (+1 slack) of any lane centre, maxW the
+-- widest kind on that road. Shelter never counts in it and no gust step may carry anyone into it.
+local gustBands = {}
+if G then
+	for _, rid in ipairs(MapConfig.Zones[G.zone].roads) do
+		local r = MapConfig.Roads[rid]
+		local maxW = 0
+		for _, kind in ipairs(r.kinds) do
+			maxW = math.max(maxW, VehicleKinds[kind].W)
+		end
+		for _, lane in ipairs(M.RoadLanes[rid]) do
+			table.insert(gustBands, { z = lane.z, h = maxW / 2 + 2 })
+		end
+	end
+end
+function M.GustInBand(z)
+	for _, b in ipairs(gustBands) do
+		if math.abs(z - b.z) <= b.h then
+			return true
+		end
+	end
+	return false
+end
+
+-- true on the lee side of a concrete block (or pressed against its windward face) for wind towards dir; never inside
+-- the traffic hit band
 function M.GustSheltered(x, z, dir)
+	if M.GustInBand(z) then
+		return false
+	end
 	for _, b in ipairs(G.blocks) do
-		if math.abs(x - b.x) <= b.w / 2 + 0.5 then
+		if math.abs(x - b.x) <= b.w / 2 + 1.5 then
 			local d = (z - b.z) * dir -- downwind distance from the block centre
 			if d >= -(b.d / 2 + 2) and d <= b.d / 2 + G.shelter then
 				return true
@@ -657,6 +685,12 @@ function M.GustStep(x, z, t, dt)
 	if M.InLanes(nz) and not M.InLanes(z) then
 		return 0
 	end
+	-- v31 review fix: never into a car's hit band (+1 slack) either: inside a band a step may only move away from the lane
+	for _, b in ipairs(gustBands) do
+		if math.abs(nz - b.z) <= b.h and math.abs(nz - b.z) < math.abs(z - b.z) then
+			return 0
+		end
+	end
 	return v * dt
 end
 
@@ -687,21 +721,37 @@ function M.BridgeState(span, t)
 	return "lowering", BR.period - dt, u * u * (3 - 2 * u)
 end
 
--- push (studs/s along z) for a player at (x, y, z): from CLEAR until the leaf is down again, anyone on it slides at
--- BR.pushSpeed to its nearer end (the bank or the island), both solid ground. Lifting itself never wrecks.
-function M.BridgePush(x, y, z, t)
-	if math.abs(x - BR.x) > BR.w / 2 + 0.5 or y > 14 then
-		return 0
+-- v31 review fix: the leaf a point is on, in leaf-local coordinates (works while it is lifted): span, its state and
+-- the distance l from the hinge along the deck (nil when not on a leaf). HRP heights up to 8 above the deck count.
+local DECK_Y = 0.4
+function M.LeafAt(x, y, z, t)
+	if not BR or math.abs(x - BR.x) > BR.w / 2 + 0.5 then
+		return nil
 	end
 	for _, sp in ipairs(BR.spans) do
-		if z >= sp.z1 - 1 and z <= sp.z2 + 1 then
-			local st = M.BridgeState(sp, t)
-			if st ~= "down" and st ~= "blink" then
-				return (z - sp.z1 < sp.z2 - z) and -BR.pushSpeed or BR.pushSpeed
-			end
+		local st, _, lift = M.BridgeState(sp, t)
+		local a = math.rad(BR.angle) * lift
+		local ra, ry = (z - sp.hinge) * sp.dir, y - DECK_Y
+		local l = ra * math.cos(a) + ry * math.sin(a)
+		local h = -ra * math.sin(a) + ry * math.cos(a)
+		local L = sp.z2 - sp.z1
+		if ra >= -0.5 and l >= -0.5 and l <= L + 0.5 and h >= -1 and h <= 8 then -- (ra: never the bank behind the hinge)
+			return sp, st, l
 		end
 	end
-	return 0
+	return nil
+end
+
+-- push (studs/s along z) for a player at (x, y, z) walking at `walk`: from CLEAR until the leaf is down again, anyone
+-- on it slides to its nearer end (the bank or the island, both solid ground) at max(pushSpeed, walk + 9), so even
+-- walking against it they are off within the CLEAR time. Lifting itself never wrecks.
+function M.BridgePush(x, y, z, t, walk)
+	local sp, st, l = M.LeafAt(x, y, z, t)
+	if not sp or st == "down" or st == "blink" then
+		return 0
+	end
+	local v = math.max(BR.pushSpeed, (walk or 0) + 9)
+	return (l < (sp.z2 - sp.z1) / 2) and -sp.dir * v or sp.dir * v
 end
 
 -- v31 Airport baggage tug (MapConfig.Tug): one train per period on the shared traffic clock, the front at path distance

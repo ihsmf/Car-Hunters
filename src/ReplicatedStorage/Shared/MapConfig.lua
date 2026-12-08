@@ -3,7 +3,7 @@ local C = Color3.fromRGB
 local MapConfig = {}
 
 MapConfig.Seed = 12345
-MapConfig.Version = 29 -- bump when the map changes: a saved older GeneratedMap is rebuilt at server start
+MapConfig.Version = 30 -- bump when the map changes: a saved older GeneratedMap is rebuilt at server start
 -- v31: the run zones are ~10% narrower than the plaza (the empty strips by the walls went); the plaza, its walls, the
 -- garage ring and the three boss arenas keep the full PlazaHalfWidth. Lanes, z order and distances are unchanged.
 MapConfig.PlazaHalfWidth = 190
@@ -196,8 +196,8 @@ local EXTRA = {
 	{ id = "desert", tier = 2, name = "DESERT HIGHWAY", len = 230, style = "highway", hazard = "sandstorm",
 		palette = { ground = C(226, 190, 130), road = C(70, 66, 62), sidewalk = C(214, 196, 160), curb = C(186, 160, 120), accent = C(255, 140, 40), accent2 = C(200, 80, 50),
 			buildings = { C(226, 170, 110), C(200, 150, 100), C(240, 210, 160), C(180, 120, 80) } },
-		roads = { { off = 66, lanes = 3, lw = 8.5, speed = { 62, 80 }, spacing = { 60, 85 }, kinds = { "pickup", "suv", "muscle", "truck" } },
-			{ off = 166, lanes = 3, lw = 8.5, speed = { 66, 84 }, spacing = { 58, 80 }, kinds = { "pickup", "suv", "muscle", "sport" } } } },
+		roads = { { off = 66, lanes = 3, lw = 8.5, speed = { 62, 80 }, spacing = { 60, 85 }, kinds = { "pickup", "suv", "muscle", "truck" }, median = 10 },
+			{ off = 166, lanes = 3, lw = 8.5, speed = { 66, 84 }, spacing = { 58, 80 }, kinds = { "pickup", "suv", "muscle", "sport" }, median = 10 } } },
 	{ id = "bridge", tier = 2, name = "RIVER BRIDGES", len = 230, style = "city", hazard = "river",
 		palette = { ground = C(104, 190, 96), road = C(58, 60, 68), sidewalk = C(214, 206, 190), curb = C(170, 164, 150), accent = C(60, 170, 230), accent2 = C(255, 160, 50),
 			buildings = { C(240, 200, 150), C(200, 120, 100), C(120, 180, 220), C(250, 230, 180) } },
@@ -651,6 +651,49 @@ function MapConfig.Validate()
 	for _, b in ipairs(MapConfig.River.bridges) do
 		if math.abs(b.x) + b.w / 2 > HW - 20 then
 			table.insert(errors, "River bridge at x " .. b.x .. " is too close to the wall")
+		end
+	end
+	-- v31 batch 2 review: bridge / drift / gust timing and geometry
+	local VKs = require(script.Parent.VehicleKinds)
+	local function widest(r)
+		local w = 0
+		for _, kind in ipairs(r.kinds) do
+			w = math.max(w, VKs[kind].W)
+		end
+		return w
+	end
+	local br = MapConfig.Bridge
+	if br then
+		for _, sp in ipairs(br.spans) do
+			if sp.z2 - sp.z1 <= 0 then
+				table.insert(errors, "Bridge: a leaf has no length")
+			end
+		end
+		if br.up <= 0 or br.island >= (MapConfig.River.z2 - MapConfig.River.z1) then
+			table.insert(errors, "Bridge: up time <= 0 or the island is longer than the river")
+		end
+	end
+	for _, r in ipairs(MapConfig.Roads) do
+		if r.drift then
+			local dr = r.drift
+			local reach = r.median / 2 + r.laneWidth / 2 - widest(r) / 2 - 1
+			if dr.every - dr.dur - dr.preview - 1 <= 0 or reach < r.median / 2 then
+				table.insert(errors, "Road" .. r.id .. ": drift timing does not fit, or a car's hit box reaches the median")
+			end
+		end
+	end
+	local gu = MapConfig.Gust
+	if gu then
+		for _, b in ipairs(gu.blocks) do
+			for _, rid in ipairs(MapConfig.Zones[gu.zone].roads) do
+				local r = MapConfig.Roads[rid]
+				local rel = math.abs(b.z - r.z)
+				local onMedian = rel + b.d / 2 <= r.median / 2 - 0.5
+				local offRoad = rel - b.d / 2 >= r.width / 2
+				if not onMedian and not offRoad then
+					table.insert(errors, string.format("Gust block at x %d z %.1f is in a lane or overhangs the median", b.x, b.z))
+				end
+			end
 		end
 	end
 	-- v31 Airport tug: its path keeps every unit's box inside the apron block (never on a road or a sidewalk), starts
