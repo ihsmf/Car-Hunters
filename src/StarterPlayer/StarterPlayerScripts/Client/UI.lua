@@ -1046,12 +1046,16 @@ local function refreshTeleport()
 			local can = prevOpen and req and not needReb and store.Money >= req.cost and store.CollectionValue >= req.minValue
 			local sub = needReb and string.format(T("n_needRebirth"), req.rebirths)
 				or string.format("🔒 $%s  ·  %s $%s", Util.FormatNumber(req.cost), T("zones_value"), Util.FormatNumber(req.minValue))
-			local t = tile(i, can and (T("btn_unlock") .. "!") or title, "🔒", can and P.green or P.grey, sub, function()
+			-- v32: locked behind a rebirth -> the tile is a REBIRTH button (no REBIRTH button on the HUD any more)
+			if needReb then
+				sub = title .. ": " .. sub
+			end
+			local t = tile(i, can and (T("btn_unlock") .. "!") or (needReb and T("btn_rebirth") or title), needReb and "🔁" or "🔒", can and P.green or (needReb and P.orange or P.grey), sub, function()
 				-- checked again at the click: income may have paid for it since the panel was drawn
 				if prevOpen and req and not needReb and store.Money >= req.cost and store.CollectionValue >= req.minValue then
 					actions.Unlock(zid)
 				elseif needReb then
-					UI.Toast(string.format(T("n_needRebirth"), req.rebirths), "warn")
+					UI.TogglePanel("rebirth")
 				elseif prevOpen and store.CollectionValue < req.minValue then
 					UI.Toast(T("n_needValue"), "warn")
 				elseif prevOpen then

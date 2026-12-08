@@ -150,6 +150,10 @@ MapConfig.Roads = {
 }
 
 
+-- Highway hazard: cars fall from the sky onto the roads (FallingCarService + client FallFx). A red ring with a
+-- shrinking outline marks the spot for `warn` seconds; only the ring at the impact moment wrecks. One at a time.
+MapConfig.FallingCars = { zone = "highway", warn = 1.6, radius = 7, every = { 3.5, 6 }, spread = 22, kinds = { "sedan", "sport", "minibus", "supercar" } }
+
 -- Tier 2-3 districts and the three boss arenas. style = which Tier 1 look the builder reuses.
 -- Each road: { off from zMin, lanesPerSide, laneWidth, speed, spacing, kinds, [loop, count, weave, surge] }
 local EXTRA = {

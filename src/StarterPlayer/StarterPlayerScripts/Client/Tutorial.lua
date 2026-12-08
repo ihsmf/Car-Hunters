@@ -140,7 +140,7 @@ local STEPS = {
 			return anyCarGeared(st) or events.gearUsed or #(st.cars or {}) == 0 or (gearTotal(st) == 0 and since(7) > 12)
 		end },
 	-- v31: no JOBS button any more; the step passes at once (the step count stays 10 = DataService.TutorialSteps)
-	{ "JOBS", "Your jobs show on the left and pay cash. Claim them in the safe zone.", nil,
+	{ "JOBS", "Your jobs show on the left and pay cash. Rewards are claimed automatically in the safe zone.", nil,
 		function() return nil end,
 		function() return true end },
 	{ "REACH A CHECKPOINT", "Carry parts to the yellow arch at the far end of the City, then SAVE or RISK", nil,

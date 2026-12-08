@@ -884,7 +884,7 @@ local function buildHud()
 	K.list(cw, Enum.FillDirection.Vertical, 7)
 	w.contracts = cw
 	w.contractRows = {}
-	-- the active jobs are always on screen; rewards are claimed anywhere in the safe zone (JOBS button)
+	-- the active jobs are always on screen; rewards are paid automatically in the safe zone (tap a line for the jobs panel)
 	K.text(cw, { Text = T("jobs_hud"), TextSize = 16, TextColor3 = P.orange, Size = UDim2.new(1, 0, 0, 20), LayoutOrder = 0, Outline = 2.5 })
 	-- hot drop banner
 	-- top-right corner, same row as the zone banner: the very top, never under notifications or the objective card
@@ -990,7 +990,11 @@ local function refreshHud(st)
 	end
 	w.contractRows = {}
 	for i, c in ipairs(st.contracts or {}) do
-		local row = K.new("Frame", { Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1, LayoutOrder = i }, w.contracts)
+		-- v32: the lines open the jobs panel (no JOBS button on the HUD any more)
+		local row = K.new("TextButton", { Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, LayoutOrder = i }, w.contracts)
+		row.Activated:Connect(function()
+			UI.TogglePanel("jobs")
+		end)
 		local line = c.ready and T("jobs_ready") or string.format("%d/%d   %s", c.progress, c.n, contractText(c))
 		local lbl = K.text(row, { Text = line, Font = K.BODY, TextSize = 14, TextColor3 = c.ready and P.yellow or P.white, TextTruncate = Enum.TextTruncate.AtEnd, Size = UDim2.new(1, 0, 0, 18) })
 		K.new("UIStroke", { Color = P.ink, Thickness = 2.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual }, lbl)
@@ -1004,11 +1008,17 @@ local function refreshHud(st)
 end
 
 local lastMult = 1
+local lastAutoClaim = 0
 
 local function tick()
 	local st = K.store.State
 	if not st then
 		return
+	end
+	-- v32: finished jobs pay out by themselves in the safe zone (the server re-checks the zone)
+	if anyReady(st) and os.clock() - lastAutoClaim >= 1 and inSafeZone() then
+		lastAutoClaim = os.clock()
+		K.actions.Claim("all")
 	end
 	local run = st.run or {}
 	local picked = run.picked or 0

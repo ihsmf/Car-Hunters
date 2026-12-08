@@ -164,6 +164,9 @@ OwnerService.Tests = {
 	bosssleep = function(p)
 		S.Boss.Throw(p, true)
 	end,
+	fall = function(p)
+		S.Falling.Force(p)
+	end,
 }
 function OwnerService.StudioTest(player, key, arg)
 	if not RunService:IsStudio() or not Owner.Is(player) or type(key) ~= "string" then

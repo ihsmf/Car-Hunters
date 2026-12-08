@@ -130,6 +130,7 @@ UIExtra.Init(UI)
 GarageView.Start(UI, CineFx) -- v30 garage menu mode (HUD GARAGE button + terminal prompt)
 ZoneFx.Start()
 BossFx.Start(UI, CineFx)
+require(Client:WaitForChild("FallFx")).Start(UI) -- highway: cars falling from the sky
 Checkpoint.Start(UI, CineFx)
 Rewards.Start(UI)
 local cameraRow = Settings.Start(UI)
