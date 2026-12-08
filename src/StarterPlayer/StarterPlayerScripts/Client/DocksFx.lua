@@ -37,11 +37,14 @@ function DocksFx.Start(ui)
 	local beacons = {}
 	local lastHorn = 0
 	-- heavy loot: DROP button + G
-	local drop = K.toy(K.root, { Text = T("heavy_drop"), Icon = "⬇️", Color = K.P.orange or K.P.red, Size = UDim2.fromOffset(120, 90), AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -16, 0.6, 0), TextSize = 22, OnClick = function()
+	local drop = K.toy(K.root, { Text = T("heavy_drop"), Icon = "⬇️", Color = K.P.orange or K.P.red, Size = UDim2.fromOffset(120, 90), AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -16, 0, UI.SideBottom() + 16), TextSize = 22, OnClick = function()
 			Net.Get("HeavyDrop"):FireServer()
 		end })
 	drop.holder.Visible = false
+	UI.BindPadWhileVisible(drop.holder, "PadHeavyDrop", Enum.KeyCode.ButtonB, function() -- gamepad: B = DROP
+		Net.Get("HeavyDrop"):FireServer()
+	end)
 	UserInputService.InputBegan:Connect(function(input, gp)
 		if not gp and input.KeyCode == Enum.KeyCode.G and player:GetAttribute("Heavy") then
 			Net.Get("HeavyDrop"):FireServer()
@@ -49,6 +52,10 @@ function DocksFx.Start(ui)
 	end)
 	RunService.Heartbeat:Connect(function()
 		drop.holder.Visible = player:GetAttribute("Heavy") ~= nil
+		if drop.holder.Visible then
+			-- v31 review fix: under the right column (TELEPORT / GARAGE / CARS), never over CARS; follows the phone fit
+			drop.holder.Position = UDim2.new(1, -16, 0, UI.SideBottom() + 16)
+		end
 		local t = Workspace:GetServerTimeNow()
 		if not gateSign then
 			gateSign = CollectionService:GetTagged("DocksGateSign")[1]

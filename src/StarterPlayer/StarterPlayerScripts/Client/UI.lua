@@ -797,11 +797,15 @@ local function buildHud()
 		-- phones: the column must end above the jump button (Roblox: 70 px at 90 px from the bottom on small screens,
 		-- 120 px at 210 px from the bottom otherwise); scale to the space that is left, 0.8 at most
 		local sideScale = new("UIScale", { Scale = 0.8 }, side)
+		hud.sideScale = sideScale
 		local function fitSide()
 			local cam = Workspace.CurrentCamera
 			local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
 			local jumpTop = math.min(vp.X, vp.Y) < 500 and 90 or 210
-			sideScale.Scale = math.clamp((vp.Y - jumpTop - 64 - 10) / SIDE_H, 0.55, 0.8)
+			-- v31 review fix: in logical units (the column sits inside root's UIScale, 0.5 on phones; the jump button
+			-- is in physical px), so the column is not shrunk twice
+			local s = math.clamp(math.min(vp.Y / 760, vp.X / 1240), 0.5, 1.2) -- = root's UIScale (rescale)
+			sideScale.Scale = math.clamp((vp.Y / s - (jumpTop + 10) / s - 64) / SIDE_H, 0.55, 0.8)
 		end
 		fitSide()
 		if Workspace.CurrentCamera then
@@ -809,6 +813,7 @@ local function buildHud()
 		end
 	end
 	hud.side = side
+	hud.sideH = SIDE_H
 	list(side, Enum.FillDirection.Vertical, 12, Enum.HorizontalAlignment.Right)
 	local tpBtn = toy(side, { Text = T("btn_teleport"), Image = "teleport", Icon = "🚀", Color = P.blue, Size = UDim2.fromOffset(122, 104), LayoutOrder = 1, OnClick = function() UI.TogglePanel("teleport") end })
 	hud.garageBtn = toy(side, { Text = T("btn_garage"), Image = "garage", Icon = "🏁", Color = P.orange, Size = UDim2.fromOffset(SIDE_W, 120), LayoutOrder = 2, TextSize = 24, OnClick = function()
@@ -857,6 +862,14 @@ local function buildHud()
 			end
 		end })
 	hud.throw.holder.Visible = false
+	-- gamepad: X = THROW while the button is on screen
+	UI.BindPadWhileVisible(hud.throw.holder, "PadPlatformThrow", Enum.KeyCode.ButtonX, function()
+		if store.BankedTotal() <= 0 then
+			UI.Toast(T("n_noPart"), "error")
+		elseif actions.Throw then
+			actions.Throw()
+		end
+	end)
 
 	hud.toasts = new("Frame", { Name = "Notes", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 90 }, overlay) -- items position themselves (UI.Toast)
 	hud.flash = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = P.red, BackgroundTransparency = 1, ZIndex = 40, Active = false }, gui)
@@ -924,6 +937,13 @@ local function buildTrapCard()
 	hud.trapCard = holder
 	hud.trapReady = text(body, { Text = "", TextSize = 28, Outline = 2.5, Position = UDim2.fromOffset(6, 4),
 		Size = UDim2.new(1, -12, 0, 32), TextXAlignment = Enum.TextXAlignment.Center })
+	-- v31 review fix: banked heavy loot (the next throw uses it): a small chip in the top-left corner (clear of the
+	-- centred "N PARTS READY" line), one emoji per heavy part kind
+	hud.trapHeavy = new("Frame", { Name = "Heavy", BackgroundColor3 = C(214, 96, 30), Position = UDim2.fromOffset(6, 6), AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromOffset(0, 26), Visible = false, BorderSizePixel = 0 }, body)
+	corner(hud.trapHeavy, 13)
+	new("UIPadding", { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6) }, hud.trapHeavy)
+	hud.trapHeavyText = text(hud.trapHeavy, { Text = "", Font = BODY, TextSize = 16, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromScale(0, 1), Outline = 1.5 })
 	local row = new("Frame", { Name = "Row", BackgroundTransparency = 1, Position = UDim2.fromOffset(6, 40),
 		Size = UDim2.new(1, -12, 0, 30) }, body)
 	list(row, Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center)
@@ -982,6 +1002,15 @@ local function refreshThrowHud()
 	end
 	hud.trapMore.Visible = kinds > shown
 	hud.trapMore.Text = "+" .. (kinds - shown)
+	local heavyTxt = ""
+	for _, hid in ipairs(PartConfig.HeavyOrder or {}) do
+		local hn = store.State and store.State.heavy and store.State.heavy[hid] or 0
+		if hn > 0 then
+			heavyTxt = heavyTxt .. PartConfig.Heavy[hid].emoji .. (hn > 1 and ("x" .. hn) or "")
+		end
+	end
+	hud.trapHeavy.Visible = heavyTxt ~= ""
+	hud.trapHeavyText.Text = heavyTxt
 	-- the parts THROW takes (rarest first, up to MaxBatch) -> CarConfig.ChancesForParts with the player's luck + pity
 	local st, counts, left = store.State, {}, EconomyConfig.MaxBatch
 	for i = #PartConfig.Order, 1, -1 do
@@ -1934,6 +1963,7 @@ end
 
 function UI.SetHUDHidden(on)
 	state.hudHidden = on
+	Players.LocalPlayer:SetAttribute("HudHidden", on or nil) -- (client-local) the gust HUD hides with the rest
 	refreshCoreGui()
 	noteLayout()
 	refreshWorldPrompts()
@@ -2303,6 +2333,19 @@ function UI.ShowReveal(res, onClosed)
 	end
 	if res.pityUsed then
 		table.insert(info, T("reveal_pity"))
+	end
+	-- v31 review fix: a banked heavy part steered the car style ("Sport Engine steered the roll")
+	if res.heavy and res.heavy[1] then
+		local names = {}
+		for _, hid in ipairs(res.heavy) do
+			local hd = PartConfig.Heavy[hid]
+			if hd then
+				table.insert(names, hd.name)
+			end
+		end
+		if #names > 0 then
+			table.insert(info, table.concat(names, " + ") .. " steered the roll")
+		end
 	end
 	rv.top.Text = res.isNew and T("reveal_new") or T("reveal_got")
 	rv.rarity.Text = string.upper(T("rarity_" .. res.rarity))
@@ -2716,6 +2759,41 @@ function UI.Init(storeModule, actionTable)
 end
 
 -- toolkit for the other UI modules (UIExtra, Markers, Minimap)
+-- v31 gamepad: binds `key` to fn through ContextActionService only while `obj` is visible (unbound otherwise)
+function UI.BindPadWhileVisible(obj, name, key, fn)
+	local CAS = game:GetService("ContextActionService")
+	local bound = false
+	local function sync()
+		local want = obj.Visible and obj.Parent ~= nil
+		if want == bound then
+			return
+		end
+		bound = want
+		if want then
+			CAS:BindAction(name, function(_, inputState)
+				if inputState == Enum.UserInputState.Begin then
+					fn()
+				end
+				return Enum.ContextActionResult.Sink
+			end, false, key)
+		else
+			CAS:UnbindAction(name)
+		end
+	end
+	obj:GetPropertyChangedSignal("Visible"):Connect(sync)
+	obj.AncestryChanged:Connect(sync)
+	sync()
+end
+
+-- v31: the right column's bottom edge in root (logical) units: HUD items below it (DROP) start there
+function UI.SideBottom()
+	local side = hud.side
+	if not side then
+		return 452
+	end
+	return side.Position.Y.Offset + (hud.sideH or 352) * (hud.sideScale and hud.sideScale.Scale or 1)
+end
+
 function UI.Kit()
 	return {
 		new = new, toy = toy, text = text, corner = corner, stroke = stroke, gradient = gradient, list = list, clear = clear,

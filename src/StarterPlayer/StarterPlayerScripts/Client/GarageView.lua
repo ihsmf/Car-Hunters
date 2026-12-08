@@ -1270,6 +1270,10 @@ local function buildGui(s)
 	local touchOnly = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
 	s.hint = label(s.safe, { Text = "", Font = K.BODY, TextSize = 17, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -bh - 28), Size = UDim2.fromOffset(600, 22),
 		TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 11 })
+	-- v31 review fix: the MORE pop-up sits on the hint line: the hint hides while it is open
+	more:GetPropertyChangedSignal("Visible"):Connect(function()
+		s.hint.Visible = s.bar.frame.Visible and not more.Visible -- (the bar shows only in the overview)
+	end)
 	function s.updateHint()
 		s.hint.Text = s.pad and PAD_HINT or (touchOnly and "Tap a car to manage it" or "Click a car to manage it   ·   ▲ ▼ change level")
 	end
@@ -1317,7 +1321,7 @@ local function buildGui(s)
 		s.top.Visible = on
 		s.nav.Visible = on
 		s.bar.frame.Visible = on
-		s.hint.Visible = on
+		s.hint.Visible = on and not s.more.Visible
 		if not on then
 			s.more.Visible = false
 			s.tipFrame.Visible = false

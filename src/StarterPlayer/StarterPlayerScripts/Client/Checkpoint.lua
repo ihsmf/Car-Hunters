@@ -59,6 +59,13 @@ local function show(o)
 	local banked = math.floor(o.carried * o.combo * o.risk + 0.5)
 	K.text(card, { Text = string.format("You carry <b>%d parts</b>  ·  combo %s  ·  risk %s", o.carried, fmtMult(o.combo), fmtMult(o.risk)), Font = K.BODY, TextSize = 19, TextColor3 = P.ink,
 		RichText = true, Position = UDim2.fromOffset(28, 84), Size = UDim2.new(1, -56, 0, 26), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 82 })
+	-- v31 review fix: the heavy part in your hands is part of the loot too (no lone "0 parts")
+	local heavyDef = o.heavy and PartConfig.Heavy[o.heavy]
+	local heavyTxt = heavyDef and string.format("+ %s %s", heavyDef.emoji, heavyDef.name) or nil
+	if heavyTxt then
+		K.text(card, { Text = heavyTxt, Font = K.BODY, TextSize = 16, TextColor3 = C(196, 84, 20), Position = UDim2.fromOffset(28, 106), Size = UDim2.new(1, -56, 0, 17),
+			TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 82 })
+	end
 	-- v31 docks: a rare heavy part behind the timed gate next to this checkpoint (save now, or risk it for the part)
 	if o.prize and o.prize.id and not o.heavy then
 		local def = PartConfig.Heavy[o.prize.id]
@@ -93,7 +100,7 @@ local function show(o)
 				end
 			end })
 	end
-	choice(28, P.green, "SAVE", string.format("Bank your loot now and teleport home.\n\n<b>+%d parts</b> safe in your garage.", banked), "SAVE & GO HOME", true, function()
+	choice(28, P.green, "SAVE", string.format("Bank your loot now and teleport home.\n\n<b>+%d parts</b>%s safe in your garage.", banked, heavyTxt and (" <b>" .. heavyTxt .. "</b>") or ""), "SAVE & GO HOME", true, function()
 		UI.QuietBankUntil = os.clock() + 4 -- the bank that follows plays one soft sound, not a fanfare stack
 		Net.Get("CheckpointChoice"):FireServer("save")
 	end)

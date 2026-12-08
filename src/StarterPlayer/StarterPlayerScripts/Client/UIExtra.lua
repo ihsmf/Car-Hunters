@@ -869,8 +869,12 @@ local function buildHud()
 	-- (no JOBS / REBIRTH buttons: the tutorial skips its jobs step, jobs show on the HUD and are claimed in the safe zone)
 	w.jobsDot = K.new("Frame", { Visible = false }) -- kept unparented so the refresh code stays the same
 	-- active boosts strip to the right of the wallet card (clear of the 222 px button row and the 280 px column)
-	w.boosts = K.new("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 310, 1, -24 - (K.hud.leftLift or 0)), Size = UDim2.fromOffset(560, 40), BackgroundTransparency = 1 }, root)
-	K.list(w.boosts, Enum.FillDirection.Horizontal, 6)
+	w.boosts = K.new("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 310, 1, -24 - (K.hud.leftLift or 0)),
+		-- v31 review fix: it ends at W/2 - 190 (clear of THROW / the boss button, 300 wide at the centre, and the 360 wide
+		-- platform card) and wraps upward (bottom-anchored, automatic height) instead of running under them; 170..560 wide
+		Size = UDim2.new(0.5, -500, 0, 40), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1 }, root)
+	K.new("UISizeConstraint", { MinSize = Vector2.new(170, 0), MaxSize = Vector2.new(560, math.huge) }, w.boosts)
+	K.list(w.boosts, Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Bottom).Wraps = true
 	-- combo: one compact text line above THROW ("COMBO x1.5" + small speed-bonus timer), no card
 	local combo = K.new("Frame", { Name = "Combo", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -138), Size = UDim2.fromOffset(360, 30), BackgroundTransparency = 1, Visible = false }, root)
 	K.list(combo, Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center)

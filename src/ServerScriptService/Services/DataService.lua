@@ -678,6 +678,7 @@ function DataService.BuildState(s)
 	return {
 		money = d.money,
 		parts = Util.CopyTable(d.parts),
+		heavy = Util.CopyTable(d.heavy or {}), -- v31: banked heavy loot (the next platform throw uses it)
 		carried = Util.CopyTable(s.carried),
 		carryCap = S.Shop.CarryCap(s),
 		zones = Util.CopyTable(d.unlockedZones),

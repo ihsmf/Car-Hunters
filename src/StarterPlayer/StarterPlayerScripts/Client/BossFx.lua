@@ -36,17 +36,19 @@ local function build()
 	local root = K.root
 	local holder = K.new("Frame", { Name = "BossThrow", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -170), Size = UDim2.fromOffset(300, 150),
 		BackgroundTransparency = 1, Visible = false }, root)
+	local function press()
+		if w.ready then
+			w.ready = false -- one press = one request; the server refuses repeats anyway
+			Net.Get("BossThrow"):FireServer()
+			UI.Sfx("throw")
+		else
+			UI.Sfx("err")
+		end
+	end
 	w.btn = K.toy(holder, { Text = T("boss_throw"), Sub = T("boss_hint"), Icon = "🔧", Color = K.P.red, Size = UDim2.fromOffset(280, 130), AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 10), TextSize = 30, SubSize = 20, OnClick = function()
-			if w.ready then
-				w.ready = false -- one press = one request; the server refuses repeats anyway
-				Net.Get("BossThrow"):FireServer()
-				UI.Sfx("throw")
-			else
-				UI.Sfx("err")
-			end
-		end })
+		Position = UDim2.new(0.5, 0, 0, 10), TextSize = 30, SubSize = 20, OnClick = press })
 	w.holder = holder
+	UI.BindPadWhileVisible(holder, "PadBossThrow", Enum.KeyCode.ButtonX, press) -- gamepad: X = THROW TO SURVIVE
 end
 
 local function nearestBoss(pos)
