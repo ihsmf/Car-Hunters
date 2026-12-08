@@ -1,5 +1,10 @@
 -- Arena bosses: a monster truck per arena hunts the nearest player. Touch = WRECKED.
--- Players scare it by throwing their cheapest part: 1st hit stuns it, 2nd hit makes it flee for a while.
+-- THROW TO SURVIVE: one throw spends exactly 2 parts (cheapest first, carried then banked); the hit puts the boss to
+-- sleep for Boss.SleepTime seconds (no chase, no wreck). SleepUntil (server time) is replicated on the model so every
+-- client, late joiners included, shows the same countdown. While it sleeps (or a throw is in flight) a throw is refused
+-- without spending anything, so double taps / simultaneous throws never spend extra or extend the sleep.
+-- Juggernaut (canyon) also dashes: a visible wind-up, then a straight charge; if it hits the arena wall / gate or a
+-- rock it is dazed for a moment (lure it there and sidestep).
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
@@ -14,16 +19,26 @@ local SV = require(Shared:WaitForChild("SpecialVehicles"))
 local Boss = {}
 local S
 local bosses = {}
+Boss.Bosses = bosses
 
 Boss.Stats = {
 	crusher = { speed = 34, turn = 1.5, accel = 22 },
-	juggernaut = { speed = 44, turn = 1.7, accel = 28 },
+	juggernaut = { speed = 44, turn = 1.7, accel = 28, dash = true },
 	titan = { speed = 52, turn = 1.9, accel = 34, jump = true },
 }
 Boss.ThrowRange = 80
-Boss.HitsToScare = 2
-Boss.StunTime = 2.2
-Boss.FleeTime = 25
+Boss.ThrowCost = 2 -- parts per throw
+Boss.SleepTime = 30 -- seconds asleep from the confirmed hit
+Boss.HitDelay = 0.6 -- flight time of the two parts (the client animation matches)
+Boss.DashWindup = 1.1 -- juggernaut: revs in place before a dash
+Boss.DashTime = 1.8
+Boss.DashSpeed = 2.2 -- x normal speed
+Boss.DashCooldown = 5
+Boss.DazeTime = 3.5 -- after smashing into a wall / gate / rock
+
+local function now()
+	return Workspace:GetServerTimeNow()
+end
 
 function Boss.Init(hub)
 	S = hub
@@ -53,7 +68,6 @@ local function setMode(b, mode, dur)
 	b.mode = mode
 	b.modeUntil = os.clock() + (dur or 0)
 	b.model:SetAttribute("Mode", mode)
-	b.model:SetAttribute("Hits", b.hits)
 end
 
 local function pickTarget(b)
@@ -96,7 +110,7 @@ local function steer(b, dt, goal, speedMul)
 end
 
 local function hitPlayers(b)
-	if b.mode == "stun" or b.mode == "flee" or b.speed < 6 then
+	if b.mode == "stun" or b.mode == "sleep" or b.mode == "windup" or b.speed < 6 then
 		return
 	end
 	local cf = CFrame.new(b.pos) * CFrame.Angles(0, b.yaw + math.pi / 2, 0) -- local +X = forward
@@ -114,17 +128,76 @@ local function hitPlayers(b)
 	end
 end
 
+local function wake(b)
+	b.sleepUntil = nil
+	b.model:SetAttribute("SleepUntil", nil)
+	setMode(b, "roam")
+end
+
+-- true while asleep or while a throw is in flight (the hit is already booked)
+function Boss.IsAsleep(b)
+	return b.sleepUntil ~= nil
+end
+
+-- dash ran into the arena edge (wall / gate) or a rock
+local function dashBlocked(b)
+	local fwd = Vector3.new(-math.sin(b.yaw), 0, -math.cos(b.yaw))
+	local ahead = b.pos + fwd * (b.halfL + 1)
+	if math.abs(ahead.X - b.center.X) > b.halfX - 0.5 or math.abs(ahead.Z - b.center.Z) > b.halfZ - 0.5 then
+		return true
+	end
+	for _, c in ipairs(b.covers) do
+		if (Vector3.new(ahead.X - c.p.X, 0, ahead.Z - c.p.Z)).Magnitude < c.r + 1 then
+			return true
+		end
+	end
+	return false
+end
+
 local function update(b, dt)
-	local now = os.clock()
-	if (b.mode == "stun" or b.mode == "flee") and now > b.modeUntil then
-		b.hits = 0
+	local t = os.clock()
+	if b.sleepUntil then
+		if now() >= b.sleepUntil then
+			wake(b)
+		else
+			-- the hit jolts it and it rolls to a stop; it never chases or wrecks while asleep
+			b.speed = math.max(0, b.speed - 90 * dt)
+			local fwd = Vector3.new(-math.sin(b.yaw), 0, -math.cos(b.yaw))
+			b.pos = b.pos + fwd * b.speed * dt * 0.3
+			-- jolt on the hit: the body rocks back and settles
+			local j = b.joltAt and (t - b.joltAt) or 9
+			local pitch = j < 1.2 and 0.14 * math.exp(-j * 4) * math.sin(j * 22) or 0
+			b.model:PivotTo(CFrame.new(b.pos) * CFrame.Angles(0, b.yaw + math.pi / 2, 0) * CFrame.Angles(0, 0, pitch))
+			return
+		end
+	end
+	if b.mode == "stun" and t > b.modeUntil then
 		setMode(b, "roam")
 	end
 	if b.mode == "stun" then
 		b.speed = math.max(0, b.speed - 60 * dt)
-	elseif b.mode == "flee" then
-		-- run to the far end of the arena and sulk there
-		steer(b, dt, b.center + Vector3.new(0, 0, b.halfZ - b.halfL - 4), 0.8)
+	elseif b.mode == "windup" then
+		b.speed = math.max(0, b.speed - 70 * dt)
+		if t > b.modeUntil then
+			setMode(b, "dash", Boss.DashTime)
+		end
+	elseif b.mode == "dash" then
+		local st = b.stats
+		b.speed = math.min(st.speed * Boss.DashSpeed, b.speed + st.accel * 4 * dt)
+		local fwd = Vector3.new(-math.sin(b.yaw), 0, -math.cos(b.yaw))
+		if dashBlocked(b) then
+			b.speed = 0
+			b.nextDash = t + Boss.DashCooldown
+			setMode(b, "stun", Boss.DazeTime)
+			Net.Get("BossFx"):FireAllClients({ event = "daze", boss = b.id, pos = b.pos + fwd * b.halfL })
+		elseif t > b.modeUntil then
+			b.nextDash = t + Boss.DashCooldown
+			setMode(b, "chase")
+		else
+			local np = b.pos + fwd * b.speed * dt
+			b.pos = Vector3.new(math.clamp(np.X, b.center.X - b.halfX + b.halfW, b.center.X + b.halfX - b.halfW), 0,
+				math.clamp(np.Z, b.center.Z - b.halfZ + b.halfL, b.center.Z + b.halfZ - b.halfL))
+		end
 	else
 		local target = pickTarget(b)
 		if target then
@@ -135,7 +208,15 @@ local function update(b, dt)
 			end
 			-- aim a little ahead of the player
 			local lead = hrp.AssemblyLinearVelocity * 0.35
-			steer(b, dt, hrp.Position + Vector3.new(lead.X, 0, lead.Z), 1)
+			local goal = hrp.Position + Vector3.new(lead.X, 0, lead.Z)
+			steer(b, dt, goal, 1)
+			if b.stats.dash and t > (b.nextDash or 0) then
+				local to = Vector3.new(goal.X - b.pos.X, 0, goal.Z - b.pos.Z)
+				local fwd = Vector3.new(-math.sin(b.yaw), 0, -math.cos(b.yaw))
+				if to.Magnitude > 18 and to.Magnitude < 70 and to.Unit:Dot(fwd) > 0.96 then
+					setMode(b, "windup", Boss.DashWindup)
+				end
+			end
 		else
 			b.target = nil
 			if b.mode ~= "roam" then
@@ -149,7 +230,7 @@ local function update(b, dt)
 	end
 	local hop = 0
 	if b.stats.jump and b.mode == "chase" then
-		local ph = (now % 7) / 7
+		local ph = (t % 7) / 7
 		if ph > 0.85 then
 			hop = math.sin((ph - 0.85) / 0.15 * math.pi) * 9
 		end
@@ -159,60 +240,103 @@ local function update(b, dt)
 		hitPlayers(b)
 	end
 end
+Boss._update = update
 
-function Boss.Throw(player)
+local function partCount(s)
+	local n = 0
+	for _, id in ipairs(PartConfig.Order) do
+		n = n + (s.carried[id] or 0) + (s.data.parts[id] or 0)
+	end
+	return n
+end
+Boss.PartCount = partCount
+
+-- spend exactly n parts (cheapest first, carried before banked); all or nothing
+local function spendParts(s, n)
+	if partCount(s) < n then
+		return nil
+	end
+	local spent = {}
+	for _ = 1, n do
+		local id, from = cheapestPart(s)
+		if from == "carried" then
+			s.carried[id] = s.carried[id] - 1
+			if s.carried[id] <= 0 then
+				s.carried[id] = nil
+			end
+		else
+			s.data.parts[id] = s.data.parts[id] - 1
+		end
+		table.insert(spent, id)
+	end
+	return spent
+end
+
+-- the arena boss this player can throw at (same arena, in range), or nil
+local function bossFor(hrp)
+	for _, bb in pairs(bosses) do
+		if inArena(bb, hrp.Position) and (bb.pos - hrp.Position).Magnitude < Boss.ThrowRange then
+			return bb
+		end
+	end
+	return nil
+end
+
+-- the hit lands: asleep for SleepTime from now (booked at throw time, so nothing can extend it)
+local function land(b, player, wakeAt)
+	if b.sleepUntil ~= wakeAt then
+		return
+	end
+	setMode(b, "sleep")
+	b.speed = math.min(b.speed, 14) -- jolt: it lurches a little and stops
+	b.joltAt = os.clock()
+	b.model:SetAttribute("SleepUntil", wakeAt)
+	Net.Get("BossFx"):FireAllClients({ event = "sleep", boss = b.id, pos = b.pos, wake = wakeAt })
+	-- the thrower gets a gear (arena zones, see PartConfig.GearDrops)
+	local gd = PartConfig.GearDrops[b.zone]
+	local gear = gd and player.Parent and S.Gears.GiveRandom(player, PartConfig.BossGearDrops)
+	if gear then
+		S.Data.Notify(player, "bossScared", { gear.name }, "good")
+	elseif player.Parent then
+		S.Data.Notify(player, "bossSleep", { Boss.SleepTime }, "good")
+	end
+end
+
+-- returns true when the throw happened (exactly Boss.ThrowCost parts spent)
+function Boss.Throw(player, test)
 	local s = S.Data.Get(player)
 	if not s or not s.ready or not S.Data.RateLimit(player, "bossThrow", 0.9) then
-		return
+		return false
 	end
 	local hrp = S.Data.GetRoot(player)
 	if not hrp then
-		return
+		return false
 	end
-	local b
-	for _, bb in pairs(bosses) do
-		if inArena(bb, hrp.Position) and (bb.pos - hrp.Position).Magnitude < Boss.ThrowRange then
-			b = bb
-		end
+	local b = bossFor(hrp)
+	if not b and test then
+		local _, any = next(bosses)
+		b = any
 	end
-	if not b or b.mode == "flee" then
-		return
+	if not b then
+		return false
 	end
-	local partId, from = cheapestPart(s)
-	if not partId then
-		S.Data.Notify(player, "nothingToThrow", nil, "warn")
-		return
+	if b.sleepUntil then
+		S.Data.Notify(player, "bossAsleep", nil, "warn")
+		return false
 	end
-	if from == "carried" then
-		s.carried[partId] = s.carried[partId] - 1
-		if s.carried[partId] <= 0 then
-			s.carried[partId] = nil
-		end
-	else
-		s.data.parts[partId] = s.data.parts[partId] - 1
+	local spent = test and { PartConfig.Order[1], PartConfig.Order[1] } or spendParts(s, Boss.ThrowCost)
+	if not spent then
+		S.Data.Notify(player, "bossNeedParts", nil, "warn")
+		return false
 	end
-	b.hits = b.hits + 1
-	b.helpers[player] = true
-	Net.Get("BossFx"):FireAllClients({ event = "throw", boss = b.id, from = hrp.Position, to = b.pos, part = partId, hits = b.hits })
-	if b.hits >= Boss.HitsToScare then
-		setMode(b, "flee", Boss.FleeTime)
-		Net.Get("BossFx"):FireAllClients({ event = "flee", boss = b.id, pos = b.pos })
-		-- everyone who helped gets a gear (arena zones, see PartConfig.GearDrops)
-		local gd = PartConfig.GearDrops[b.zone]
-		for p in pairs(b.helpers) do
-			if p.Parent and gd then
-				local gear = S.Gears.GiveRandom(p, PartConfig.BossGearDrops)
-				if gear then
-					S.Data.Notify(p, "bossScared", { gear.name }, "good")
-				end
-			end
-		end
-		b.helpers = {}
-	else
-		setMode(b, "stun", Boss.StunTime)
-		S.Data.Notify(player, "bossStunned", nil, "good")
-	end
+	-- book the sleep now (no yield since the checks above): a second throw in the same frame sees it and is refused
+	local wakeAt = now() + Boss.HitDelay + Boss.SleepTime
+	b.sleepUntil = wakeAt
+	setMode(b, "sleep")
+	Net.Get("BossFx"):FireAllClients({ event = "throw", boss = b.id, by = player.UserId, from = hrp.Position, to = b.pos, parts = spent, hit = now() + Boss.HitDelay })
 	S.Data.Push(player)
+	task.delay(Boss.HitDelay, land, b, player, wakeAt)
+	return true
 end
 
 function Boss.Start()
@@ -233,7 +357,7 @@ function Boss.Start()
 				id = look, zone = c:GetAttribute("ZoneId"), model = model, stats = Boss.Stats[look] or Boss.Stats.crusher,
 				center = Vector3.new(c.Position.X, 0, c.Position.Z), halfX = c:GetAttribute("HalfX"), halfZ = c:GetAttribute("HalfZ"),
 				halfL = model:GetAttribute("HalfL"), halfW = model:GetAttribute("HalfW"), height = model:GetAttribute("Height"),
-				yaw = 0, speed = 0, hits = 0, mode = "roam", modeUntil = 0, helpers = {}, covers = {}, rng = Random.new(),
+				yaw = 0, speed = 0, mode = "roam", modeUntil = 0, covers = {}, rng = Random.new(),
 			}
 			b.pos = b.center + Vector3.new(0, 0, b.halfZ * 0.5)
 			for _, part in ipairs(map:GetDescendants()) do

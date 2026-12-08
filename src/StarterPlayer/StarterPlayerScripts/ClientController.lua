@@ -134,6 +134,7 @@ Checkpoint.Start(UI, CineFx)
 Rewards.Start(UI)
 local cameraRow = Settings.Start(UI)
 OwnerTools.Start(UI, Tutorial) -- owner only: HIDE ALL UI (eye button / H), tutorial reset on a sandbox swap
+require(Client:WaitForChild("StudioTest")).Start() -- Studio + owner only: Alt+1..4 test triggers
 Trade.Start(UI)
 Backpack.Start(UI)
 PhotoMode.Start(UI, CineFx, cameraRow)

@@ -13,6 +13,7 @@
 --   * money off while newbie stays on -> the newbie keeps playing with the money it had before the top-up
 --   * both off   -> s.data = the real profile exactly as snapshotted (plus receipts credited meanwhile)
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -156,6 +157,22 @@ function OwnerService.Toggle(player, key, on)
 	topUp(s)
 	S.Data.Notify(player, on and "ownerOn" or "ownerOff", { NAMES[key] }, on and "good" or "info")
 	rebuild(player, s)
+end
+
+-- Studio-only test triggers (Alt+1..4 in StudioTest.lua): never run in a live server
+OwnerService.Tests = {
+	bosssleep = function(p)
+		S.Boss.Throw(p, true)
+	end,
+}
+function OwnerService.StudioTest(player, key, arg)
+	if not RunService:IsStudio() or not Owner.Is(player) or type(key) ~= "string" then
+		return
+	end
+	local h = OwnerService.Tests[key]
+	if h and S.Data.RateLimit(player, "studioTest", 0.5) then
+		h(player, arg)
+	end
 end
 
 function OwnerService.Start()

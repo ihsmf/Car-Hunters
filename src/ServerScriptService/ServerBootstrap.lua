@@ -197,6 +197,8 @@ Net.Get("UpgradeTrap").OnServerEvent:Connect(function(p) S.Trap.Upgrade(p) end)
 Net.Get("ApplyGear").OnServerEvent:Connect(function(p, uid, id) S.Gears.Apply(p, uid, id) end)
 -- owner-only test toggles: OwnerService re-checks the owner and the arguments
 Net.Get("OwnerToggle").OnServerEvent:Connect(function(p, key, on) S.Owner.Toggle(p, key, on) end)
+-- Studio-only test triggers (falling car, boss sleep, docks gate, events): OwnerService checks IsStudio + owner
+Net.Get("StudioTest").OnServerEvent:Connect(function(p, key, arg) S.Owner.StudioTest(p, key, arg) end)
 
 local function hookCharacter(player, char)
 	local hum = char:WaitForChild("Humanoid", 10)
