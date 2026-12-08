@@ -5,6 +5,7 @@
 --   Alt+6 desert wind gust in 3.5 s (vanes + countdown first)
 --   Alt+7 south drawbridge leaf blinks in 1 s, then clears and lifts
 --   Alt+8 drift district: inner-lane cars drift in 2.5 s (pink arc preview from 0.5 s)
+--   Alt+9 airport: the baggage tug reaches the middle crossing in 4 s (lane lamps + signals first)
 local RunService = game:GetService("RunService")
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
@@ -15,7 +16,7 @@ local Net = require(Shared:WaitForChild("Net"))
 local Owner = require(Shared:WaitForChild("Owner"))
 
 local StudioTest = {}
-local KEYS = { [Enum.KeyCode.One] = "fall", [Enum.KeyCode.Two] = "bosssleep", [Enum.KeyCode.Three] = "gate", [Enum.KeyCode.Four] = "event", [Enum.KeyCode.Five] = "barrier", [Enum.KeyCode.Six] = "gust", [Enum.KeyCode.Seven] = "bridge", [Enum.KeyCode.Eight] = "drift" }
+local KEYS = { [Enum.KeyCode.One] = "fall", [Enum.KeyCode.Two] = "bosssleep", [Enum.KeyCode.Three] = "gate", [Enum.KeyCode.Four] = "event", [Enum.KeyCode.Five] = "barrier", [Enum.KeyCode.Six] = "gust", [Enum.KeyCode.Seven] = "bridge", [Enum.KeyCode.Eight] = "drift", [Enum.KeyCode.Nine] = "tug" }
 
 function StudioTest.Start()
 	if not RunService:IsStudio() or not Owner.Is(Players.LocalPlayer) then

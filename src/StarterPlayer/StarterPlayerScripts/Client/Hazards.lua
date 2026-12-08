@@ -9,6 +9,8 @@
 --          lights marching along it towards the car's way
 --   Bridge: drawbridge leaves blink (stripes + beacons + signals LIFTING IN n), then CLEAR OFF pushes anyone on a leaf
 --           to its nearer end (bank or island) while it is still flat, then the leaf lifts; signals count down to GO
+--   Airport: the baggage tug + trailers drive on TrafficMath.TugUnits; the chevrons of its painted lane light up and
+--            march towards it `warn` s before it arrives; signals on the sidewalks say TUG IN n / TUG CROSSING / CLEAR
 -- Every warning uses words / shapes / motion, never colour alone, and none needs sound.
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -20,6 +22,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local MapConfig = require(Shared:WaitForChild("MapConfig"))
 local TrafficMath = require(Shared:WaitForChild("TrafficMath"))
 local VehicleKinds = require(Shared:WaitForChild("VehicleKinds"))
+local Net = require(Shared:WaitForChild("Net"))
 
 local C = Color3.fromRGB
 local Hazards = {}
@@ -548,6 +551,105 @@ local function drift(t, lanes)
 	sweep(p)
 end
 
+---------------------------------------------------------------- Airport
+local TG = MapConfig.Tug
+local unitAt = {} -- model -> "parked" | true
+local lampState = {}
+local crossS = {}
+local lastTugReport = 0
+local function airport(t, camZ, hrp)
+	if not TG then
+		return
+	end
+	local near = math.abs(camZ - (TG.zA + TG.zB) / 2) < nearDist()
+	if near then
+		local units = TrafficMath.TugUnits(t)
+		local byI = {}
+		for _, u in ipairs(units) do
+			byI[u.i] = u
+		end
+		for _, m in ipairs(tagList("TugUnit")) do
+			local u = byI[m:GetAttribute("Unit")]
+			if u then
+				m:PivotTo(CFrame.new(u.x, 0.05, u.z) * CFrame.Angles(0, math.atan2(-u.uz, u.ux), 0))
+				unitAt[m] = true
+			elseif unitAt[m] ~= "parked" then
+				unitAt[m] = "parked"
+				m:PivotTo(PARK)
+			end
+		end
+		-- lane chevrons: lit (and marching towards the tug) from `warn` s before the front reaches them until the
+		-- last trailer has passed
+		local _, d, n = TrafficMath.TugState(t)
+		local tail = d - TrafficMath.TugUnitBack(n) - TG.trailer.L / 2
+		for _, lamp in ipairs(tagList("TugLamp")) do
+			local sAt = lamp:GetAttribute("S") or 0
+			local eta = (sAt - d) / TG.speed
+			local st
+			if sAt <= d and sAt >= tail then
+				st = "on"
+			elseif eta > 0 and eta <= TG.warn then
+				st = (math.floor(eta * 5) % 2 == 0) and "warn" or "off2"
+			else
+				st = "off"
+			end
+			if lampState[lamp] ~= st then
+				if not lampState[lamp] then
+					lamp:SetAttribute("C0", lamp.Color)
+				end
+				lampState[lamp] = st
+				lamp.Material = (st == "warn" or st == "on") and Enum.Material.Neon or Enum.Material.SmoothPlastic
+				lamp.Color = (st == "on") and RED or ((st == "warn" or st == "off2") and AMBER or lamp:GetAttribute("C0"))
+			end
+		end
+		local blink = math.floor(os.clock() * 3) % 2 == 0
+		for _, head in ipairs(tagList("TugSignal")) do
+			local cx = head:GetAttribute("CrossX") or 0
+			local sAt = crossS[cx]
+			if not sAt then
+				sAt = TrafficMath.TugCross(cx) or 0
+				crossS[cx] = sAt
+			end
+			local eta, clearIn, cnt = TrafficMath.TugEta(sAt, t)
+			local icon, word, count, color, frac
+			if eta <= 0 then
+				icon, word, color = "✋", "TUG CROSSING", RED
+				count = string.format("CLEAR IN %d", math.ceil(clearIn))
+				frac = 0
+			elseif eta <= 6 then
+				icon, word, color = blink and "⚠" or "", "TUG COMING", AMBER
+				count = string.format("IN %d  +%d", math.ceil(eta), cnt)
+				frac = eta / 6
+			else
+				icon, word, color = "✔", "LANE CLEAR", GREEN
+				count = eta <= 12 and string.format("TUG IN %d", math.ceil(eta)) or ""
+				frac = 1
+			end
+			local key = string.format("%s|%s|%s|%d", word, icon, count, math.floor(frac * 40))
+			if shownState[head] ~= key then
+				shownState[head] = key
+				for _, g in ipairs(lightGui(head)) do
+					g.icon.Text = icon
+					g.icon.TextColor3 = color
+					g.word.Text = word
+					g.word.TextColor3 = color
+					g.count.Text = count
+					g.bar.BackgroundColor3 = color
+					g.bar.Size = UDim2.fromScale(frac, 1)
+				end
+			end
+		end
+	end
+	-- local hit check against exactly what is drawn (the server re-checks TrafficMath.TugHit with the same boxes)
+	local hum = hrp and hrp.Parent and hrp.Parent:FindFirstChildOfClass("Humanoid")
+	if hum and hum.Health > 0 and os.clock() - lastTugReport > 0.5 and not Players.LocalPlayer:GetAttribute("OwnerGod") then
+		if TrafficMath.TugHit(hrp.Position, t, 0) then
+			lastTugReport = os.clock()
+			Net.Get("TrafficHit"):FireServer()
+		end
+	end
+end
+
 ---------------------------------------------------------------- Bridge
 local BR = MapConfig.Bridge
 local leafBase = {}
@@ -683,6 +785,10 @@ function Hazards.Start()
 		circuit(t, lanes)
 		drift(t, lanes)
 		bridge(t, camZ)
+		do
+			local char = Players.LocalPlayer.Character
+			airport(t, camZ, char and char:FindFirstChild("HumanoidRootPart"))
+		end
 		if G then
 			local char = Players.LocalPlayer.Character
 			desert(t, cam.CFrame, char and char:FindFirstChild("HumanoidRootPart"))

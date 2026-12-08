@@ -195,6 +195,7 @@ M.BarShift = 0
 -- v31 batch 2 Studio tests (replicated, read by server and clients alike): gust / drawbridge cycle shifts and a forced
 -- drift time (traffic seconds)
 M.GustShift, M.BridgeShift, M.DriftTestT = 0, 0, nil
+M.TugShift, M.FloodShift = 0, 0
 local function readBarShift()
 	local v = workspace:GetAttribute("BarrierShift") or 0
 	if v ~= M.BarShift then
@@ -206,6 +207,8 @@ local function readBarShift()
 		end
 	end
 	M.GustShift = workspace:GetAttribute("GustShift") or 0
+	M.TugShift = workspace:GetAttribute("TugShift") or 0 -- v31 batch 3 Studio tests (Alt+9 / Alt+0)
+	M.FloodShift = workspace:GetAttribute("FloodShift") or 0
 	M.BridgeShift = workspace:GetAttribute("BridgeShift") or 0
 	local d = workspace:GetAttribute("DriftTest")
 	if d ~= M.DriftTestT then
@@ -699,6 +702,123 @@ function M.BridgePush(x, y, z, t)
 		end
 	end
 	return 0
+end
+
+-- v31 Airport baggage tug (MapConfig.Tug): one train per period on the shared traffic clock, the front at path distance
+-- d = phase * speed. Units (tug + n trailers) sit at fixed distances behind the front along the same polyline, so the
+-- trailers follow it exactly through the corner. Server HitTest and the client model read the same TugUnits.
+local TG = MapConfig.Tug
+if TG then
+	TG.seg = {}
+	local acc = 0
+	for i = 1, #TG.path - 1 do
+		local a, b = TG.path[i], TG.path[i + 1]
+		local len = (b - a).Magnitude
+		table.insert(TG.seg, { a = a, u = (b - a) / len, s0 = acc, len = len })
+		acc = acc + len
+	end
+	TG.length = acc
+end
+
+-- the path point (x, z) and direction (ux, uz) at distance s along it
+function M.TugAt(s)
+	local seg = TG.seg[#TG.seg]
+	for _, g in ipairs(TG.seg) do
+		if s < g.s0 + g.len then
+			seg = g
+			break
+		end
+	end
+	local k = s - seg.s0
+	return seg.a.X + seg.u.X * k, seg.a.Y + seg.u.Y * k, seg.u.X, seg.u.Y
+end
+
+-- cycle index, front distance along the path, trailer count of this cycle
+function M.TugState(t)
+	local u = t - TG.offset - M.TugShift
+	local c = math.floor(u / TG.period)
+	local d = (u - c * TG.period) * TG.speed
+	local n = TG.trailers[1] + math.floor(hash(c, 31, 977) * (TG.trailers[2] - TG.trailers[1] + 1))
+	return c, d, n
+end
+
+-- path distance of each unit's centre behind the front (unit 0 = the tug)
+function M.TugUnitBack(i)
+	if i == 0 then
+		return TG.tug.L / 2
+	end
+	return TG.tug.L + i * TG.hitch + (i - 0.5) * TG.trailer.L
+end
+
+-- every unit on the path at traffic time t: { x, z, ux, uz, L, W, H, i } (reused table, units off the path left out)
+local unitsOut = {}
+function M.TugUnits(t)
+	table.clear(unitsOut)
+	if not TG then
+		return unitsOut
+	end
+	local _, d, n = M.TugState(t)
+	for i = 0, n do
+		local s = d - M.TugUnitBack(i)
+		if s >= 0 and s <= TG.length then
+			local x, z, ux, uz = M.TugAt(s)
+			local dim = (i == 0) and TG.tug or TG.trailer
+			table.insert(unitsOut, { x = x, z = z, ux = ux, uz = uz, L = dim.L, W = dim.W, H = dim.H, i = i })
+		end
+	end
+	return unitsOut
+end
+
+-- is pos inside a unit's hit box (+1 like the cars, + margin)? Returns the unit's x direction (for the knock-back)
+function M.TugHit(pos, t, margin)
+	if not TG or pos.Z < TG.b1 - 4 or pos.Z > TG.b2 + 4 then
+		return nil
+	end
+	margin = margin or 0
+	for _, u in ipairs(M.TugUnits(t)) do
+		local dx, dz = pos.X - u.x, pos.Z - u.z
+		local along = dx * u.ux + dz * u.uz
+		local side = -dx * u.uz + dz * u.ux
+		if math.abs(along) <= u.L / 2 + 1 + margin and math.abs(side) <= u.W / 2 + 1 + margin and pos.Y < MapConfig.RoadTopY + u.H + 2.5 then
+			return (u.ux >= 0) and 1 or -1
+		end
+	end
+	return nil
+end
+
+-- seconds until the tug front reaches path distance s (0 while the train is over s), the seconds until the last
+-- trailer has passed s, and the trailer count of that train
+function M.TugEta(s, t)
+	local c, d, n = M.TugState(t)
+	local tail = d - M.TugUnitBack(n) - TG.trailer.L / 2
+	if d >= s and tail <= s then
+		return 0, (s - tail) / TG.speed, n
+	end
+	if d < s then
+		return (s - d) / TG.speed, (s - d + M.TugUnitBack(n) + TG.trailer.L / 2) / TG.speed, n
+	end
+	-- passed: the next cycle
+	local n2 = TG.trailers[1] + math.floor(hash(c + 1, 31, 977) * (TG.trailers[2] - TG.trailers[1] + 1))
+	local wait = TG.period - d / TG.speed + s / TG.speed
+	return wait, wait + (M.TugUnitBack(n2) + TG.trailer.L / 2) / TG.speed, n2
+end
+
+-- path distance where the path crosses x = px (first crossing), nil if it never does
+function M.TugCross(px)
+	for _, g in ipairs(TG.seg) do
+		local x0, x1 = g.a.X, g.a.X + g.u.X * g.len
+		if (px - x0) * (px - x1) <= 0 and math.abs(g.u.X) > 1e-6 then
+			return g.s0 + (px - x0) / g.u.X
+		end
+	end
+	return nil
+end
+
+-- server, Studio only: the tug front reaches the middle crossing (x = 0) in `lead` s
+function M.TestTug(lead)
+	local s = M.TugCross(0)
+	local now = M.Now()
+	workspace:SetAttribute("TugShift", (now - TG.offset - (s / TG.speed - lead)) % TG.period)
 end
 
 return M

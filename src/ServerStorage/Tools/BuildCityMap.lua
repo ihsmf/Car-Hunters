@@ -1954,6 +1954,109 @@ local function buildDocksExtras(ctx, zone, pal)
 	table.insert(ctx.foot, { x1 = xa, x2 = xb + 4, z1 = cz - cn.halfW - 4, z2 = cz + cn.halfW + 4 })
 end
 
+-- v31 Airport: the baggage tug lane across the apron (MapConfig.Tug): dashed yellow edges, chevrons along the centre
+-- (tagged TugLamp, attribute S = path distance: the client lights them ahead of the tug), signals on both sidewalks at
+-- each walking path (tagged TugSignal, attribute CrossX), and the tug + 4 trailer models (tagged TugUnit, attribute
+-- Unit; the client drives them on TrafficMath.TugUnits and hides unused trailers). Nothing else is built on the lane.
+local function tugModel(f, i)
+	local TG = MapConfig.Tug
+	local dim = (i == 0) and TG.tug or TG.trailer
+	local m = Instance.new("Model")
+	m.Name = (i == 0) and "BaggageTug" or ("BagTrailer" .. i)
+	local base = Part(m, "Base", Vector3.new(dim.L, 0.4, dim.W), CFrame.new(0, 0.7, 0), C(40, 42, 48), M.Metal, { collide = false })
+	base.PivotOffset = CFrame.new(0, -0.7, 0) -- the model pivot = ground centre, +X = forward
+	m.PrimaryPart = base
+	local tpl = Prefabs.FromTemplate((i == 0) and "R_BaggageTug" or "R_BagTrailer", m, CFrame.new(), { scale = 1 }) -- Blender (make_rush.py)
+	if tpl then
+		base.Transparency = 1
+	else
+		if i == 0 then
+			Part(m, "TugBody", Vector3.new(dim.L, 2.2, dim.W), CFrame.new(0, 2, 0), C(255, 200, 40), M.SmoothPlastic, { collide = false })
+			Part(m, "TugCab", Vector3.new(3, 2, dim.W - 0.6), CFrame.new(-1.2, 4.1, 0), C(60, 64, 72), M.Glass, { collide = false, t = 0.2 })
+			Part(m, "TugBeacon", Vector3.new(0.8, 0.6, 0.8), CFrame.new(-1.2, 5.4, 0), C(255, 140, 30), M.Neon, { collide = false, light = true })
+			Part(m, "TugStripe", Vector3.new(dim.L + 0.05, 0.4, dim.W + 0.05), CFrame.new(0, 1.4, 0), C(28, 28, 32), M.SmoothPlastic, { collide = false })
+		else
+			Part(m, "TrailerBed", Vector3.new(dim.L, 0.5, dim.W), CFrame.new(0, 1.5, 0), C(90, 96, 106), M.Metal, { collide = false })
+			local col = ({ C(230, 70, 50), C(60, 120, 220), C(70, 170, 100), C(240, 180, 40) })[i]
+			Part(m, "Bags", Vector3.new(dim.L - 1.2, 1.8, dim.W - 1), CFrame.new(0, 2.65, 0), col, M.Fabric, { collide = false })
+			Part(m, "TrailerRail", Vector3.new(dim.L, 0.3, dim.W), CFrame.new(0, 3.7, 0), C(200, 202, 206), M.Metal, { collide = false })
+			Part(m, "Hitch", Vector3.new(TG.hitch + 0.6, 0.3, 0.3), CFrame.new(dim.L / 2 + TG.hitch / 2, 1, 0), C(30, 30, 34), M.Metal, { collide = false })
+		end
+		for _, wx in ipairs({ -dim.L / 2 + 1.2, dim.L / 2 - 1.2 }) do
+			for _, wz in ipairs({ -1, 1 }) do
+				Part(m, "Wheel", Vector3.new(0.7, 1.4, 1.4), CFrame.new(wx, 0.7, wz * (dim.W / 2 - 0.2)) * CFrame.Angles(0, math.pi / 2, 0), C(24, 24, 26), M.SmoothPlastic,
+					{ collide = false, shape = Enum.PartType.Cylinder })
+			end
+		end
+	end
+	for _, d in ipairs(m:GetDescendants()) do
+		if d:IsA("BasePart") then
+			d.CanCollide, d.CanQuery, d.CanTouch = false, false, false
+		end
+	end
+	m:PivotTo(CFrame.new(TG.path[1].X, 0.05, TG.path[1].Y))
+	m:SetAttribute("Unit", i)
+	CollectionService:AddTag(m, "TugUnit")
+	m.Parent = f.StreetProps
+	return m
+end
+
+local function buildTugLane(ctx)
+	local f = ctx.f
+	local TG = MapConfig.Tug
+	local half = TG.tug.W / 2 + 2.2 -- the painted lane covers the hit box, trailer corners in the corner cut included
+	for gi, g in ipairs(TG.seg) do
+		local yaw = math.atan2(-g.u.Y, g.u.X)
+		local nrm = Vector2.new(-g.u.Y, g.u.X)
+		-- dashed yellow edges, inside the walls only
+		local k = 0
+		while k < g.len do
+			local mid = g.a + g.u * (k + 1.5)
+			if math.abs(mid.X) < HW - 2 then
+				for _, sd in ipairs({ -1, 1 }) do
+					local p = mid + nrm * (sd * half)
+					Part(f.Ground, "TugLaneDash", Vector3.new(3, 0.1, 0.45), CFrame.new(p.X, 0.16, p.Y) * CFrame.Angles(0, yaw, 0), YELLOW, M.SmoothPlastic, { collide = false, cast = false })
+				end
+			end
+			k = k + 6
+		end
+		-- chevrons along the centre pointing the way it drives (the lamps)
+		k = 6
+		while k < g.len - 2 do
+			local c = g.a + g.u * k
+			if math.abs(c.X) < HW - 4 then
+				for _, sd in ipairs({ -1, 1 }) do
+					local cf = CFrame.new(c.X, 0.18, c.Y) * CFrame.Angles(0, yaw, 0) * CFrame.new(-0.8, 0, sd * 0.9) * CFrame.Angles(0, sd * math.rad(40), 0)
+					local bar = Part(f.Ground, "TugLamp", Vector3.new(2.6, 0.12, 0.55), cf, C(255, 205, 40), M.SmoothPlastic, { collide = false, cast = false })
+					bar:SetAttribute("S", g.s0 + k)
+					CollectionService:AddTag(bar, "TugLamp")
+				end
+			end
+			k = k + 10
+		end
+		if gi == 2 then
+			table.insert(ctx.foot, { x1 = math.min(g.a.X, g.a.X + g.u.X * g.len) - half, x2 = math.max(g.a.X, g.a.X + g.u.X * g.len) + half, z1 = TG.zA - half - 1, z2 = TG.zB + half + 1 })
+		end
+	end
+	table.insert(ctx.foot, { x1 = -HW, x2 = HW, z1 = TG.zA - half - 1, z2 = TG.zA + half + 1 })
+	table.insert(ctx.foot, { x1 = -HW, x2 = HW, z1 = TG.zB - half - 1, z2 = TG.zB + half + 1 })
+	-- signals on both sidewalks at each walking path (the safe places to watch from)
+	for _, cx in ipairs(TG.signs) do
+		local sx = cx + ((cx == 0) and 16 or 6)
+		for _, e in ipairs({ { z = TG.b1 - 1.6, face = -1 }, { z = TG.b2 + 1.6, face = 1 } }) do
+			Part(f.StreetProps, "TugSignalPole", Vector3.new(0.5, 8, 0.5), CFrame.new(sx, 0.8 + 4, e.z), C(52, 56, 64), M.Metal)
+			local head = Part(f.StreetProps, "TugSignalHead", Vector3.new(3.4, 4.2, 0.8), CFrame.lookAt(Vector3.new(sx, 8.6, e.z), Vector3.new(sx, 8.6, e.z + e.face * 10)), C(24, 24, 28), M.Metal)
+			head:SetAttribute("CrossX", cx)
+			CollectionService:AddTag(head, "TugSignal")
+		end
+	end
+	for i = 0, TG.trailers[2] do
+		tugModel(f, i)
+	end
+	local rA = MapConfig.Roads[MapConfig.Zones[TG.zone].roads[1]]
+	hazardSign(ctx, rA, -14, "BAGGAGE TUG - WATCH THE YELLOW LANE AND THE SIGNALS", C(255, 205, 40))
+end
+
 local function buildZone(ctx, zid)
 	local f = ctx.f
 	local zone = MapConfig.Zones[zid]
@@ -2030,6 +2133,9 @@ local function buildZone(ctx, zid)
 	end
 	if MapConfig.Gust and zid == MapConfig.Gust.zone then
 		buildGustProps(ctx, zone)
+	end
+	if MapConfig.Tug and zid == MapConfig.Tug.zone then
+		buildTugLane(ctx)
 	end
 	local blocks = MapConfig.ZoneBlocks(zid)
 	for _, blk in ipairs(blocks) do

@@ -743,7 +743,7 @@ return EconomyConfig
 local MapConfig = {}
 
 MapConfig.Seed = 12345
-MapConfig.Version = 28 -- bump when the map changes: a saved older GeneratedMap is rebuilt at server start
+MapConfig.Version = 29 -- bump when the map changes: a saved older GeneratedMap is rebuilt at server start
 -- v31: the run zones are ~10% narrower than the plaza (the empty strips by the walls went); the plaza, its walls, the
 -- garage ring and the three boss arenas keep the full PlazaHalfWidth. Lanes, z order and distances are unchanged.
 MapConfig.PlazaHalfWidth = 190
@@ -1099,6 +1099,26 @@ do
 	MapConfig.Gust = g
 end
 
+-- v31 Airport: a baggage tug pulling 2-4 trailers runs across the apron between the runway and the service road on the
+-- shared traffic clock: in from behind the east wall along lane A, a corner cut diagonally over the middle crossing,
+-- out along lane B behind the west wall. Every `period` s; the trailer count (2-4) is fixed per cycle. The path is
+-- painted on the apron (dashed yellow + arrows); its lamps light `warn` s ahead of the tug front and signs at the three
+-- walking paths count down. TrafficMath.TugUnits / TugHit are the one source for the client model and server hit test.
+do
+	local zone = MapConfig.Zones.airport
+	local rA, rB = MapConfig.Roads[zone.roads[1]], MapConfig.Roads[zone.roads[2]]
+	local b1 = rA.z + rA.width / 2 + MapConfig.SidewalkWidth -- the apron block between the two roads
+	local b2 = rB.z - rB.width / 2 - MapConfig.SidewalkWidth
+	local zA, zB = b1 + 6, b2 - 6
+	local far = MapConfig.MapHalfWidth + 40 -- starts / ends behind the walls (out of sight)
+	MapConfig.Tug = {
+		zone = "airport", period = 30, speed = 20, offset = 4, warn = 2.5, b1 = b1, b2 = b2, zA = zA, zB = zB,
+		tug = { L = 7, W = 4.6, H = 4.4 }, trailer = { L = 8, W = 4.6, H = 3.8 }, hitch = 1.6, trailers = { 2, 4 },
+		path = { Vector2.new(far, zA), Vector2.new(24, zA), Vector2.new(-24, zB), Vector2.new(-far, zB) },
+		signs = { MapConfig.MapHalfWidth * 0.5, 0, -MapConfig.MapHalfWidth * 0.5 }, -- x of the walking paths it crosses
+	}
+end
+
 -- v31 narrowing: half width of the walled area at z. The plaza (up to the entry fence line), the boss arenas (gate to
 -- gate) and the end keep PlazaHalfWidth; every other district uses MapHalfWidth. WidthSteps = the z where it changes.
 MapConfig.EntryStepZ = MapConfig.EntryZ + 1.5 -- the entry fence line
@@ -1371,6 +1391,31 @@ function MapConfig.Validate()
 	for _, b in ipairs(MapConfig.River.bridges) do
 		if math.abs(b.x) + b.w / 2 &gt; HW - 20 then
 			table.insert(errors, "River bridge at x " .. b.x .. " is too close to the wall")
+		end
+	end
+	-- v31 Airport tug: its path keeps every unit's box inside the apron block (never on a road or a sidewalk), starts
+	-- and ends behind the walls, and one run (whole train) fits in a period
+	local tg = MapConfig.Tug
+	if tg then
+		local L = math.max(tg.tug.L, tg.trailer.L)
+		local Wd = math.max(tg.tug.W, tg.trailer.W)
+		local total = 0
+		for i = 1, #tg.path - 1 do
+			local a, b = tg.path[i], tg.path[i + 1]
+			local d = b - a
+			total = total + d.Magnitude
+			local u = d.Unit
+			local ext = math.abs(u.Y) * L / 2 + math.abs(u.X) * Wd / 2
+			if math.min(a.Y, b.Y) - ext &lt; tg.b1 + 1 or math.max(a.Y, b.Y) + ext &gt; tg.b2 - 1 then
+				table.insert(errors, "Airport tug path segment " .. i .. " leaves the apron block")
+			end
+		end
+		local train = tg.tug.L + tg.trailers[2] * (tg.hitch + tg.trailer.L)
+		if tg.period * tg.speed &lt; total + train + 2 * tg.speed then
+			table.insert(errors, "Airport tug: a run does not fit in its period")
+		end
+		if math.abs(tg.path[1].X) &lt; HW + 20 or math.abs(tg.path[#tg.path].X) &lt; HW + 20 then
+			table.insert(errors, "Airport tug path must start and end behind the walls")
 		end
 	end
 	for _, key in ipairs({ "Shop", "DonateStall", "MagnatPodium", "Leaderboard", "Tony" }) do
@@ -2087,6 +2132,7 @@ M.BarShift = 0
 -- v31 batch 2 Studio tests (replicated, read by server and clients alike): gust / drawbridge cycle shifts and a forced
 -- drift time (traffic seconds)
 M.GustShift, M.BridgeShift, M.DriftTestT = 0, 0, nil
+M.TugShift, M.FloodShift = 0, 0
 local function readBarShift()
 	local v = workspace:GetAttribute("BarrierShift") or 0
 	if v ~= M.BarShift then
@@ -2098,6 +2144,8 @@ local function readBarShift()
 		end
 	end
 	M.GustShift = workspace:GetAttribute("GustShift") or 0
+	M.TugShift = workspace:GetAttribute("TugShift") or 0 -- v31 batch 3 Studio tests (Alt+9 / Alt+0)
+	M.FloodShift = workspace:GetAttribute("FloodShift") or 0
 	M.BridgeShift = workspace:GetAttribute("BridgeShift") or 0
 	local d = workspace:GetAttribute("DriftTest")
 	if d ~= M.DriftTestT then
@@ -2591,6 +2639,123 @@ function M.BridgePush(x, y, z, t)
 		end
 	end
 	return 0
+end
+
+-- v31 Airport baggage tug (MapConfig.Tug): one train per period on the shared traffic clock, the front at path distance
+-- d = phase * speed. Units (tug + n trailers) sit at fixed distances behind the front along the same polyline, so the
+-- trailers follow it exactly through the corner. Server HitTest and the client model read the same TugUnits.
+local TG = MapConfig.Tug
+if TG then
+	TG.seg = {}
+	local acc = 0
+	for i = 1, #TG.path - 1 do
+		local a, b = TG.path[i], TG.path[i + 1]
+		local len = (b - a).Magnitude
+		table.insert(TG.seg, { a = a, u = (b - a) / len, s0 = acc, len = len })
+		acc = acc + len
+	end
+	TG.length = acc
+end
+
+-- the path point (x, z) and direction (ux, uz) at distance s along it
+function M.TugAt(s)
+	local seg = TG.seg[#TG.seg]
+	for _, g in ipairs(TG.seg) do
+		if s &lt; g.s0 + g.len then
+			seg = g
+			break
+		end
+	end
+	local k = s - seg.s0
+	return seg.a.X + seg.u.X * k, seg.a.Y + seg.u.Y * k, seg.u.X, seg.u.Y
+end
+
+-- cycle index, front distance along the path, trailer count of this cycle
+function M.TugState(t)
+	local u = t - TG.offset - M.TugShift
+	local c = math.floor(u / TG.period)
+	local d = (u - c * TG.period) * TG.speed
+	local n = TG.trailers[1] + math.floor(hash(c, 31, 977) * (TG.trailers[2] - TG.trailers[1] + 1))
+	return c, d, n
+end
+
+-- path distance of each unit's centre behind the front (unit 0 = the tug)
+function M.TugUnitBack(i)
+	if i == 0 then
+		return TG.tug.L / 2
+	end
+	return TG.tug.L + i * TG.hitch + (i - 0.5) * TG.trailer.L
+end
+
+-- every unit on the path at traffic time t: { x, z, ux, uz, L, W, H, i } (reused table, units off the path left out)
+local unitsOut = {}
+function M.TugUnits(t)
+	table.clear(unitsOut)
+	if not TG then
+		return unitsOut
+	end
+	local _, d, n = M.TugState(t)
+	for i = 0, n do
+		local s = d - M.TugUnitBack(i)
+		if s &gt;= 0 and s &lt;= TG.length then
+			local x, z, ux, uz = M.TugAt(s)
+			local dim = (i == 0) and TG.tug or TG.trailer
+			table.insert(unitsOut, { x = x, z = z, ux = ux, uz = uz, L = dim.L, W = dim.W, H = dim.H, i = i })
+		end
+	end
+	return unitsOut
+end
+
+-- is pos inside a unit's hit box (+1 like the cars, + margin)? Returns the unit's x direction (for the knock-back)
+function M.TugHit(pos, t, margin)
+	if not TG or pos.Z &lt; TG.b1 - 4 or pos.Z &gt; TG.b2 + 4 then
+		return nil
+	end
+	margin = margin or 0
+	for _, u in ipairs(M.TugUnits(t)) do
+		local dx, dz = pos.X - u.x, pos.Z - u.z
+		local along = dx * u.ux + dz * u.uz
+		local side = -dx * u.uz + dz * u.ux
+		if math.abs(along) &lt;= u.L / 2 + 1 + margin and math.abs(side) &lt;= u.W / 2 + 1 + margin and pos.Y &lt; MapConfig.RoadTopY + u.H + 2.5 then
+			return (u.ux &gt;= 0) and 1 or -1
+		end
+	end
+	return nil
+end
+
+-- seconds until the tug front reaches path distance s (0 while the train is over s), the seconds until the last
+-- trailer has passed s, and the trailer count of that train
+function M.TugEta(s, t)
+	local c, d, n = M.TugState(t)
+	local tail = d - M.TugUnitBack(n) - TG.trailer.L / 2
+	if d &gt;= s and tail &lt;= s then
+		return 0, (s - tail) / TG.speed, n
+	end
+	if d &lt; s then
+		return (s - d) / TG.speed, (s - d + M.TugUnitBack(n) + TG.trailer.L / 2) / TG.speed, n
+	end
+	-- passed: the next cycle
+	local n2 = TG.trailers[1] + math.floor(hash(c + 1, 31, 977) * (TG.trailers[2] - TG.trailers[1] + 1))
+	local wait = TG.period - d / TG.speed + s / TG.speed
+	return wait, wait + (M.TugUnitBack(n2) + TG.trailer.L / 2) / TG.speed, n2
+end
+
+-- path distance where the path crosses x = px (first crossing), nil if it never does
+function M.TugCross(px)
+	for _, g in ipairs(TG.seg) do
+		local x0, x1 = g.a.X, g.a.X + g.u.X * g.len
+		if (px - x0) * (px - x1) &lt;= 0 and math.abs(g.u.X) &gt; 1e-6 then
+			return g.s0 + (px - x0) / g.u.X
+		end
+	end
+	return nil
+end
+
+-- server, Studio only: the tug front reaches the middle crossing (x = 0) in `lead` s
+function M.TestTug(lead)
+	local s = M.TugCross(0)
+	local now = M.Now()
+	workspace:SetAttribute("TugShift", (now - TG.offset - (s / TG.speed - lead)) % TG.period)
 end
 
 return M
@@ -3165,7 +3330,7 @@ local Kinds = {
 }
 
 return Kinds
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXAD90F9F4E73742628339121424466D7D"><Properties><string name="Name">DonateConfig</string><ProtectedString name="Source">-- Golden Magnate stall. Prices in Robux. Grants are performed on the server (DonateService).
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX04BAA9AB50754C7E9500D87A50152237"><Properties><string name="Name">DonateConfig</string><ProtectedString name="Source">-- Golden Magnate stall. Prices in Robux. Grants are performed on the server (DonateService).
 local DonateConfig = {}
 
 DonateConfig.Products = {
@@ -3215,7 +3380,7 @@ function DonateConfig.Available(it, productIds, isStudio, randomRestricted)
 end
 
 return DonateConfig
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX129BFDA052214935BC6A27A1BCFACCB0"><Properties><string name="Name">ExhaustFx</string><ProtectedString name="Source">-- Rarity-based exhaust for cars parked in a garage. Rarer = denser, brighter, flashier.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX4E4402F70A634EAD83BB823E912B3377"><Properties><string name="Name">ExhaustFx</string><ProtectedString name="Source">-- Rarity-based exhaust for cars parked in a garage. Rarer = denser, brighter, flashier.
 -- Everything is created switched off and tagged: the client (Client/Perf.lua) only runs the ones near the camera.
 local CollectionService = game:GetService("CollectionService")
 local Kinds = require(script.Parent:WaitForChild("VehicleKinds"))
@@ -3323,7 +3488,7 @@ function ExhaustFx.Attach(model, def, rarityIndex)
 end
 
 return ExhaustFx
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXB77193A21D1A40449EB694B6143BA148"><Properties><string name="Name">GarageKit</string><ProtectedString name="Source">-- Shared garage pieces: colour style, parking bay, upper floors. Used by BuildCityMap (ground floor)
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX2C34C80FDC374F14A7531C298F8B853B"><Properties><string name="Name">GarageKit</string><ProtectedString name="Source">-- Shared garage pieces: colour style, parking bay, upper floors. Used by BuildCityMap (ground floor)
 -- and BaseService (floors 2-4 are built per owner). No two visible faces share a plane.
 local BaseLayout = require(script.Parent:WaitForChild("BaseLayout"))
 local MapConfig = require(script.Parent:WaitForChild("MapConfig"))
@@ -3563,7 +3728,7 @@ function GarageKit.ApplyStyle(root, style)
 end
 
 return GarageKit
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX252C1F39AD164D819B1527D14C005B13"><Properties><string name="Name">GearConfig</string><ProtectedString name="Source">-- Gears (v24; v25: cheaper, x2/x3 income, all money x10): timed boosts bought for money at Big Tony. A gear is applied to one car (car.gear = { id, exp }):
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0FAC725D044E4413B598651DA4FDC327"><Properties><string name="Name">GearConfig</string><ProtectedString name="Source">-- Gears (v24; v25: cheaper, x2/x3 income, all money x10): timed boosts bought for money at Big Tony. A gear is applied to one car (car.gear = { id, exp }):
 -- income gears boost that car, speed/luck gears boost the player while the geared car is parked (best one counts).
 -- Tony's stock changes every Window seconds; every player has their own stock, seeded by userId + window + gear.
 local GearConfig = {}
@@ -3678,7 +3843,7 @@ function GearConfig.CarMult(car, now)
 end
 
 return GearConfig
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX28A1D938FE26433688D827D257957128"><Properties><string name="Name">HeadlightData</string><ProtectedString name="Source">-- Hand-placed headlight positions for the car reveal (UI.ShowReveal -&gt; RevealFx.FindHeadlights).
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXDF0C876AE9F24886971127E8428B87A1"><Properties><string name="Name">HeadlightData</string><ProtectedString name="Source">-- Hand-placed headlight positions for the car reveal (UI.ShowReveal -&gt; RevealFx.FindHeadlights).
 -- car id -&gt; { R = right lamp, L = left lamp }, each a Vector3 of FRACTIONS of the car's body box
 -- (the box without wheels / mirrors / spoilers), so it survives ScaleTo and a 180 degree nose fix:
 --   X = forward (0.5 = the nose face), Y = up (0 = middle, -0.5 = bottom), Z = the car's right (+) / left (-)
@@ -3722,7 +3887,7 @@ return {
 	ssc_tuatarra = { R = Vector3.new(0.335, 0.000, 0.390), L = Vector3.new(0.336, 0.000, -0.390) },
 	toyoda_supera = { R = Vector3.new(0.443, -0.070, 0.310), L = Vector3.new(0.443, -0.070, -0.310) },
 }
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX42E157BB105A4F2AABF7721F3F872498"><Properties><string name="Name">IconIds</string><ProtectedString name="Source">-- HUD icons rendered in Blender (blender/make_icons.py), uploaded as Decals (tools/roblox_open_cloud.py icons).
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX1CB6DF16886A47C0A982CC1A140E2EE0"><Properties><string name="Name">IconIds</string><ProtectedString name="Source">-- HUD icons rendered in Blender (blender/make_icons.py), uploaded as Decals (tools/roblox_open_cloud.py icons).
 return {
 	backpack = 116978042268087,
 	bolts = 99278537617756,
@@ -3820,7 +3985,7 @@ return {
 	ui_wand = 75596770785180,
 	v12_block = 73805439979230,
 }
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0E35772E44EB40CEB0EC23FE5F67311D"><Properties><string name="Name">Icons</string><ProtectedString name="Source">-- HUD icons rendered from the Blender models (assets/icons), uploaded as Decals; shown through rbxthumb.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX86CD8A85890F4393AD2ED234CA265B8B"><Properties><string name="Name">Icons</string><ProtectedString name="Source">-- HUD icons rendered from the Blender models (assets/icons), uploaded as Decals; shown through rbxthumb.
 local ok, ids = pcall(require, script.Parent:WaitForChild("IconIds"))
 ids = ok and ids or {}
 
@@ -3835,7 +4000,7 @@ function Icons.Get(name)
 end
 
 return Icons
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXC76139F570424196AAD32088519EE563"><Properties><string name="Name">ModelIds</string><ProtectedString name="Source">-- Blender models uploaded as Roblox Model assets (tools/roblox_open_cloud.py models). ModelService loads them.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXF2EB1967EFB84AE0905661993E1A44C3"><Properties><string name="Name">ModelIds</string><ProtectedString name="Source">-- Blender models uploaded as Roblox Model assets (tools/roblox_open_cloud.py models). ModelService loads them.
 return {
 	A_Bleachers = 135440315177123,
 	A_CarPile = 128932209527864,
@@ -3915,7 +4080,7 @@ return {
 	Tree = 91149725586423,
 	TrophyFountain = 100227510823439,
 }
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0E767FD7477F4095B43C3D5CE46E46A5"><Properties><string name="Name">ModelLooks</string><ProtectedString name="Source">-- Material + colour for Blender meshes, by mesh name (the look name). Shared by ModelService and CarModelTool.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX41A28B1C89784F31888DC2D32202005E"><Properties><string name="Name">ModelLooks</string><ProtectedString name="Source">-- Material + colour for Blender meshes, by mesh name (the look name). Shared by ModelService and CarModelTool.
 local C = Color3.fromRGB
 local M = Enum.Material
 return {
@@ -3944,7 +4109,7 @@ return {
 	-- v27 Mythic parts (blender/make_parts.py): quantum core crystal, plasma turbine rings
 	Violet = { M.Neon, C(180, 80, 255), 0, 0, false }, Plasma = { M.Neon, C(80, 210, 255), 0, 0, false },
 }
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXB334DF4D42FB4E26B7E1E8D78A4FB584"><Properties><string name="Name">ModelSizes</string><ProtectedString name="Source">-- generated by blender/make_spawn.py + make_city.py: longest side (studs), bounding-box centre relative to the
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX24BC55294B304CEBB25AC16FAC2F0A4B"><Properties><string name="Name">ModelSizes</string><ProtectedString name="Source">-- generated by blender/make_spawn.py + make_city.py: longest side (studs), bounding-box centre relative to the
 -- model origin in Roblox axes (x, up, z), footprint w/d. ModelService puts the pivot back on the Blender origin.
 return {
 	A_Bleachers = { size = 24.01, c = { -0.02, 3.51, 0.03 } },
@@ -4023,7 +4188,7 @@ return {
 	Tree = { size = 10.50, c = { 0.05, 5.25, 0.15 }, w = 7.66, d = 6.70 },
 	TrophyFountain = { size = 18.10, c = { 0.00, 5.25, -0.00 } },
 }
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX57BCE2A1D4834CC4B97C855461614BCF"><Properties><string name="Name">Owner</string><ProtectedString name="Source">-- Who counts as the experience owner (owner-only tools: PhotoMode, the OWNER section of Settings).
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX4BB997FD7E394E3ABD24A503F88613FF"><Properties><string name="Name">Owner</string><ProtectedString name="Source">-- Who counts as the experience owner (owner-only tools: PhotoMode, the OWNER section of Settings).
 -- The client uses this only to show / hide owner buttons; the server checks it again on every owner remote.
 local Owner = {}
 
@@ -4051,7 +4216,7 @@ function Owner.Is(player)
 end
 
 return Owner
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXDC47AC75C7AC4D0783FFF171A631F5CB"><Properties><string name="Name">ProductIds</string><ProtectedString name="Source">-- Filled by tools/roblox_open_cloud.py (Open Cloud). 0 = not created yet: in Studio the purchase is simulated.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXF29740DE117E418888D3C9C5E84B92ED"><Properties><string name="Name">ProductIds</string><ProtectedString name="Source">-- Filled by tools/roblox_open_cloud.py (Open Cloud). 0 = not created yet: in Studio the purchase is simulated.
 return {
 	products = {
 		cash_s = 3731003169, cash_m = 3731003170, cash_l = 3731003172, cash_xl = 3731003176,
@@ -4063,7 +4228,7 @@ return {
 		vip = 2089064614, big_backpack = 2089850642, auto_collect = 2088122659, golden_car = 2088584671, double_contracts = 2089856627, fast_trap = 2089196630, golden_garage = 2089238683,
 	},
 }
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXC4FBB8191B4E4109936B519B6BC5D76B"><Properties><string name="Name">RewardConfig</string><ProtectedString name="Source">-- Daily login streak (7 days, missing a day resets) and playtime chests per session.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX85FD1CF5CE5341DA90DE10D47B790A1E"><Properties><string name="Name">RewardConfig</string><ProtectedString name="Source">-- Daily login streak (7 days, missing a day resets) and playtime chests per session.
 local R = {}
 
 -- money = max(min, income * seconds); parts added on top (v25: minimums x10)
@@ -4102,7 +4267,7 @@ function R.NextDay(daily, today)
 end
 
 return R
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX5B2752F49078445C89908903D7FE68B3"><Properties><string name="Name">ShopConfig</string><ProtectedString name="Source">-- Pit Stop upgrades (in-game money; v25: all prices x10). Effects are read on the server through ShopService.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXC830A663E84748D0825922C42731EFD1"><Properties><string name="Name">ShopConfig</string><ProtectedString name="Source">-- Pit Stop upgrades (in-game money; v25: all prices x10). Effects are read on the server through ShopService.
 local ShopConfig = {}
 
 local function curve(base, growth, max)
@@ -4136,7 +4301,7 @@ function ShopConfig.NextCost(id, level)
 end
 
 return ShopConfig
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX913CD2AC46E04458BF6CC406D5D6A649"><Properties><string name="Name">SkinConfig</string><ProtectedString name="Source">-- Garage skins: one active at a time, each recolours the whole garage and adds an income bonus.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXB4C431F42AFC421081860A26A020BD76"><Properties><string name="Name">SkinConfig</string><ProtectedString name="Source">-- Garage skins: one active at a time, each recolours the whole garage and adds an income bonus.
 local C = Color3.fromRGB
 local SkinConfig = {}
 
@@ -4198,13 +4363,13 @@ function SkinConfig.RebirthNeeds(n)
 end
 
 return SkinConfig
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX4E7CEA902BD1476FA16EB0077CE8FD44"><Properties><string name="Name">SoundIds</string><ProtectedString name="Source">-- Sound asset ids (ElevenLabs SFX uploaded by tools/roblox_open_cloud.py). 0 = not uploaded: built-in fallback is used.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX6741BEA41C7E4C06BFF545EFC7DFAC1A"><Properties><string name="Name">SoundIds</string><ProtectedString name="Source">-- Sound asset ids (ElevenLabs SFX uploaded by tools/roblox_open_cloud.py). 0 = not uploaded: built-in fallback is used.
 return {
 	click = 129701225439846, open = 137919267005389, err = 93818499880209, ping = 88613645625966, throw = 119327249998497, clank = 81236574431044, charge = 119801036998398, reveal = 104359112527062, revealBig = 89971480285601, land = 105360367997502, drive = 135356508628598,
 	pickup = 115648143432870, pickupBig = 88679381563835, bank = 106536817236294, bankCombo = 118911778326066, combo = 117977986909264, cash = 94389113268355, siren = 91817872654141, crash = 95389621886750, wrecked = 139719815735975, airbag = 86864075035630,
 	whoosh = 106593268383104, fanfare = 132390340647866, ambience = 0, step = 107581095754096, music = 93319827841893,
 }
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0208C742E7634E3E95D1606FAC1F90AA"><Properties><string name="Name">SpecialVehicles</string><ProtectedString name="Source">-- Hand-built shapes that are not cars: freight train, taxiing airliner, monster trucks (bosses).
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX692C70D329E84C08B9EAE992ECFA3131"><Properties><string name="Name">SpecialVehicles</string><ProtectedString name="Source">-- Hand-built shapes that are not cars: freight train, taxiing airliner, monster trucks (bosses).
 -- Same contract as VehicleFactory: Model with an anchored, invisible PrimaryPart "Root" at ground level,
 -- everything else welded to it, length along local +X.
 local SV = {}
@@ -4410,7 +4575,7 @@ function SV.Build(kindName, color)
 end
 
 return SV
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX9DF07121ED8E4D9590ED890AF2AAF1C3"><Properties><string name="Name">StartupManifest</string><ProtectedString name="Source">-- Scripts use the same counts on the server and client. Garage cars, upper floors
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXB1DBCDAF5E4F480DA4387918E2AD263D"><Properties><string name="Name">StartupManifest</string><ProtectedString name="Source">-- Scripts use the same counts on the server and client. Garage cars, upper floors
 -- and their attached effects can change while the static map is replicating.
 local Manifest = {}
 Manifest.Attribute = "StartupManifest"
@@ -4438,7 +4603,7 @@ function Manifest.CountModels(folder)
 end
 
 return Manifest
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXFD1D30824CB2430DAF2AFE45FA43D599"><Properties><string name="Name">TrapConfig</string><ProtectedString name="Source">-- Throw platform (trap) upgrades: every level looks cooler and adds luck.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX5C0088D85E7F4C399A409301857828D0"><Properties><string name="Name">TrapConfig</string><ProtectedString name="Source">-- Throw platform (trap) upgrades: every level looks cooler and adds luck.
 --   TrapConfig.MaxLevel           -&gt; 10
 --   TrapConfig.Costs[level]       -&gt; price to go from level-1 to level (index 2..MaxLevel)
 --   TrapConfig.LuckMult(level)    -&gt; x(1 + 0.06 * (level - 1)): Lv1 x1.00 ... Lv10 x1.54
@@ -4492,7 +4657,7 @@ function TrapConfig.NextCost(level)
 end
 
 return TrapConfig
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXAAD921878E90492BBC7AC792D47030C4"><Properties><string name="Name">WheelKit</string><ProtectedString name="Source">-- Wheel detection / repair shared by CarStoreTool (install time) and VehicleFactory (every spawn).
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXB355406E3AD948E1ACFE0FDDFB60947E"><Properties><string name="Name">WheelKit</string><ProtectedString name="Source">-- Wheel detection / repair shared by CarStoreTool (install time) and VehicleFactory (every spawn).
 -- Store cars often lose their wheels (transparent collider parts, chassis scripts); this puts real-looking
 -- wheels back wherever a wheel should be and nothing visible is there.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -7412,6 +7577,18 @@ function Traffic.HitTest(pos, t, roadIdx, margin)
 	return nil
 end
 
+-- v31 Airport: the baggage tug and its trailers (TrafficMath.TugUnits, the same boxes the client draws)
+function Traffic.HitAny(pos, t, roadIdx, margin)
+	if roadIdx then
+		local lane = Traffic.HitTest(pos, t, roadIdx, margin)
+		if lane then
+			return lane
+		end
+	end
+	local dir = TrafficMath.TugHit(pos, t, margin)
+	return dir and { dir = dir } or nil
+end
+
 -- Instant death: one touch = WRECKED, carried loot of this run is lost (InventoryService.OnDeath).
 local function wreck(player, s, hum, lane)
 	s.lastHit = os.clock()
@@ -7435,7 +7612,8 @@ local function eligible(player)
 		if hrp then
 			local pos = hrp.Position
 			local ri = TrafficMath.RoadAtZ(pos.Z, 3)
-			if ri and math.abs(pos.X) &lt;= MapConfig.MapHalfWidth + 6 then
+			local tug = MapConfig.Tug and pos.Z &gt; MapConfig.Tug.b1 - 4 and pos.Z &lt; MapConfig.Tug.b2 + 4 -- v31 airport apron
+			if (ri or tug) and math.abs(pos.X) &lt;= MapConfig.MapHalfWidth + 6 then
 				return s, hum, pos, ri
 			end
 		end
@@ -7452,7 +7630,7 @@ function Traffic.Start()
 		end
 		local t = TrafficMath.Now() -- v31: traffic clock (Slow Traffic event)
 		for back = 0, 0.5, 0.1 do
-			local lane = Traffic.HitTest(pos, t - back, ri, 2.5)
+			local lane = Traffic.HitAny(pos, t - back, ri, 2.5)
 			if lane then
 				wreck(player, s, hum, lane)
 				return
@@ -7471,7 +7649,7 @@ function Traffic.Start()
 		for _, player in ipairs(Players:GetPlayers()) do
 			local s, hum, pos, ri = eligible(player)
 			if s then
-				local lane = Traffic.HitTest(pos, t, ri, 0)
+				local lane = Traffic.HitAny(pos, t, ri, 0)
 				if lane then
 					wreck(player, s, hum, lane)
 				end
@@ -7748,7 +7926,7 @@ function Zone.Start()
 end
 
 return Zone
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0C6C90CF427D489A86EBA44524754ADF"><Properties><string name="Name">BossService</string><ProtectedString name="Source">-- Arena bosses: a monster truck per arena hunts the nearest player. Touch = WRECKED.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXB24B1751F9584539BAD623B810872923"><Properties><string name="Name">BossService</string><ProtectedString name="Source">-- Arena bosses: a monster truck per arena hunts the nearest player. Touch = WRECKED.
 -- THROW TO SURVIVE: one throw spends exactly 2 parts (cheapest first, carried then banked); the hit puts the boss to
 -- sleep for Boss.SleepTime seconds (no chase, no wreck). SleepUntil (server time) is replicated on the model so every
 -- client, late joiners included, shows the same countdown. While it sleeps (or a throw is in flight) a throw is refused
@@ -8156,7 +8334,7 @@ function Boss.Start()
 end
 
 return Boss
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX2DAB47770CA549EA9A92A13A23CB1FAC"><Properties><string name="Name">CheckpointService</string><ProtectedString name="Source">-- District checkpoints: at the far end of every district a player carrying loot chooses
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXC478BB28634B475E84ECEC53ACBDD98F"><Properties><string name="Name">CheckpointService</string><ProtectedString name="Source">-- District checkpoints: at the far end of every district a player carrying loot chooses
 --   SAVE &amp; GO HOME  -&gt; loot is banked right here and the player is teleported to the garage
 --   RISK IT         -&gt; teleported to the start of the next district (must be unlocked); loot stays at risk,
 --                      the run's risk multiplier grows by +0.5 (applied when the loot is finally banked).
@@ -8274,7 +8452,7 @@ function CP.Start()
 end
 
 return CP
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX27019BE4C1384BEBA2BB7C80AA2BDF9B"><Properties><string name="Name">ContractService</string><ProtectedString name="Source">-- Jobs: five active jobs per player. Finished jobs wait as "ready" until claimed in the safe zone
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX701AD930C6EC4A718AC7A980BCF0EFBD"><Properties><string name="Name">ContractService</string><ProtectedString name="Source">-- Jobs: five active jobs per player. Finished jobs wait as "ready" until claimed in the safe zone
 -- (v25: from the HUD JOBS panel only; the plaza Job Board and Dispatcher Dee are gone).
 local Players = game:GetService("Players")
 local HttpService = game:GetService("HttpService")
@@ -8575,7 +8753,7 @@ function Contracts.Start()
 end
 
 return Contracts
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXA5B11CFE06B24C118F08C4571DAFB782"><Properties><string name="Name">DocksService</string><ProtectedString name="Source">-- Docks extras (MapConfig.Docks; geometry from BuildCityMap.buildDocksExtras):
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXAC4B0BA98FD44BEDA5AC2AC48A7F566D"><Properties><string name="Name">DocksService</string><ProtectedString name="Source">-- Docks extras (MapConfig.Docks; geometry from BuildCityMap.buildDocksExtras):
 --   vault gate: open gateOpen s, shut gateClosed s, in a loop. Replicated on the gate model: GateOpen (bool) and
 --               GateUntil (server time of the next switch), so the sign timer is the same for everyone. The gate
 --               lifts / lowers slowly and never wrecks; the yard's rear opening (onto the truck road) is always open.
@@ -8810,7 +8988,7 @@ function Docks.Start()
 end
 
 return Docks
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXD058F004F2CE42F7983BBA647D8F9E91"><Properties><string name="Name">DonateService</string><ProtectedString name="Source">-- Golden Magnate stall: developer products + game passes, with idempotent receipt processing.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX82BDFDA9820842ED99AB72AC1266BE27"><Properties><string name="Name">DonateService</string><ProtectedString name="Source">-- Golden Magnate stall: developer products + game passes, with idempotent receipt processing.
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
@@ -9133,7 +9311,7 @@ function Donate.Start()
 end
 
 return Donate
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX3087721DEC6F47D6ABD86E792A8E16EE"><Properties><string name="Name">EventService</string><ProtectedString name="Source">-- v31 server events (EconomyConfig.Events): x3 Parts, x2 Luck, Slow Traffic. One at a time; Workspace attributes
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX28A972CBD7224D78A4FD3E7FF34F5496"><Properties><string name="Name">EventService</string><ProtectedString name="Source">-- v31 server events (EconomyConfig.Events): x3 Parts, x2 Luck, Slow Traffic. One at a time; Workspace attributes
 -- EventId / EventEnds (server time) are the banner for every client (late joiners included).
 -- Mult(kind) is what the game reads: "parts" (PartSpawnService), "luck" (CaptureService); 1 when not running.
 -- Slow Traffic sets a TrafficMath clock window [start, end) at `factor`, so cars slow down and speed up again
@@ -9253,7 +9431,7 @@ function Events.Start()
 end
 
 return Events
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0376642825E74F8B87FD8578BAB66137"><Properties><string name="Name">FallingCarService</string><ProtectedString name="Source">-- Highway hazard: traffic cars fall from the sky. The server picks a spot on a road near a player in the district,
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0C8D211160044898BA41AF819A35A071"><Properties><string name="Name">FallingCarService</string><ProtectedString name="Source">-- Highway hazard: traffic cars fall from the sky. The server picks a spot on a road near a player in the district,
 -- broadcasts it (FallingCar: pos, kind, hit = server time of impact) and, at the impact moment, wrecks only the
 -- players inside the ring (Traffic.Wreck: airbag, GOD MODE and spawn protection all apply). One car at a time.
 local Players = game:GetService("Players")
@@ -9379,7 +9557,7 @@ function Fall.Start()
 end
 
 return Fall
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXD92DD4F08820436FB11EA9778244BF19"><Properties><string name="Name">GearService</string><ProtectedString name="Source">-- Gears (v24): timed boosts bought for money at Big Tony (stock per player, new every GearConfig.Window seconds)
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX64189CB392FC4173A24BBC136EADC423"><Properties><string name="Name">GearService</string><ProtectedString name="Source">-- Gears (v24): timed boosts bought for money at Big Tony (stock per player, new every GearConfig.Window seconds)
 -- and applied to one owned car. Income gears boost that car (CarConfig.CarIncome); speed / luck gears boost the
 -- player while the geared car is parked (the best one counts, they do not stack).
 local Players = game:GetService("Players")
@@ -9602,7 +9780,7 @@ function Gears.Start()
 end
 
 return Gears
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXBAE12BD73EE5441D9441493A17A8CDB3"><Properties><string name="Name">HeavyLootService</string><ProtectedString name="Source">-- Heavy loot (PartConfig.Heavy): a big part carried in both hands, one at a time (s.heavy), outside the backpack.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX1EA562F07B8D47C9B60309A5CEEF0F33"><Properties><string name="Name">HeavyLootService</string><ProtectedString name="Source">-- Heavy loot (PartConfig.Heavy): a big part carried in both hands, one at a time (s.heavy), outside the backpack.
 --   pickups: a world model with a ProximityPrompt (Heavy.SpawnPickup); taking it welds a copy to the character
 --   carrying: the player's "Heavy" attribute = id (client SpeedLanes slows the walk and lowers the jump)
 --   drop:     G / the DROP button (remote HeavyDrop) puts it back on the ground as a pickup anyone can take again
@@ -9864,7 +10042,7 @@ function Heavy.Start()
 end
 
 return Heavy
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX38569685CE2045AA87ABADA39EF807AD"><Properties><string name="Name">HotDropService</string><ProtectedString name="Source">-- Hot Drop: every ~80 s a rare crate parachutes onto a dangerous spot. First player to grab it wins.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX8923AB3FD9B444DC9FB23245731C2F1E"><Properties><string name="Name">HotDropService</string><ProtectedString name="Source">-- Hot Drop: every ~80 s a rare crate parachutes onto a dangerous spot. First player to grab it wins.
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
@@ -10074,7 +10252,7 @@ function HotDrop.Start()
 end
 
 return HotDrop
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX45615D2FBA3C4FA58B22897C5F233FE2"><Properties><string name="Name">LeaderboardService</string><ProtectedString name="Source">-- Plaza leaderboard: big screen with tabs (Income / Collection / Rebirths) that cycle every 8 s,
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXD8118D54DCBC4280B3A7799285592EA9"><Properties><string name="Name">LeaderboardService</string><ProtectedString name="Source">-- Plaza leaderboard: big screen with tabs (Income / Collection / Rebirths) that cycle every 8 s,
 -- rank badges, avatar headshots, and the top 3 players standing as statues on the podium.
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -10406,7 +10584,7 @@ function LB.Start()
 end
 
 return LB
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX6BB647CE8DA64DC6BC0FF96982E4E948"><Properties><string name="Name">MechanicService</string><ProtectedString name="Source">-- Big Tony's Gears: the rich mechanic in his own garage on the plaza. He sells timed gears (GearService buys them;
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX63C18DEE741548B191C7AD5E26EE86D5"><Properties><string name="Name">MechanicService</string><ProtectedString name="Source">-- Big Tony's Gears: the rich mechanic in his own garage on the plaza. He sells timed gears (GearService buys them;
 -- this module only places Tony + his prompt). Jobs are claimed in the safe zone (JOBS panel), see ContractService.
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -10541,7 +10719,7 @@ function Mechanic.Start()
 end
 
 return Mechanic
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXE30122DE972143AE9B8F2BD4DD2FADC0"><Properties><string name="Name">ModelService</string><ProtectedString name="Source">-- Loads the Blender models that tools/roblox_open_cloud.py uploaded (ids in Shared/ModelIds.lua), styles their meshes
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXB218AD4C0CB54606AE87590658744F30"><Properties><string name="Name">ModelService</string><ProtectedString name="Source">-- Loads the Blender models that tools/roblox_open_cloud.py uploaded (ids in Shared/ModelIds.lua), styles their meshes
 -- by look name and installs them where the game looks for them:
 --   spawn models + street props -&gt; ServerStorage.BuilderAssets.Props   (map builder, Prefabs.FromTemplate)
 --   pickup / tuning parts       -&gt; ReplicatedStorage.PartModels        (PartVisual, WheelKit)
@@ -10701,7 +10879,7 @@ function ModelService.LoadAll()
 end
 
 return ModelService
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX66006AB3CA964506883254BC23C04BED"><Properties><string name="Name">OwnerService</string><ProtectedString name="Source">-- Owner-only test toggles (Settings &gt; OWNER). Every request is re-checked here: owner only (Shared/Owner), known
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXCAC0612F1BE74B7E88818CC81B93EB01"><Properties><string name="Name">OwnerService</string><ProtectedString name="Source">-- Owner-only test toggles (Settings &gt; OWNER). Every request is re-checked here: owner only (Shared/Owner), known
 -- flag, boolean value, rate limited, session ready. Flags live on the session (s.owner), never in the profile.
 --   god     GOD MODE: traffic / bosses / rivers never wreck you (TrafficService checks s.owner.god). Progress saves.
 --   money   INFINITE MONEY: sandbox, money kept at EconomyConfig.MaxMoney
@@ -10888,6 +11066,9 @@ OwnerService.Tests = {
 	drift = function() -- v31: every inner drift-lane car with a clear outer lane drifts in 2.5 s (arc from +0.5 s)
 		require(Shared:WaitForChild("TrafficMath")).TestDrift(2.5)
 	end,
+	tug = function() -- v31: the airport baggage tug reaches the middle crossing in 4 s
+		require(Shared:WaitForChild("TrafficMath")).TestTug(4)
+	end,
 }
 function OwnerService.StudioTest(player, key, arg)
 	if not RunService:IsStudio() or not Owner.Is(player) or type(key) ~= "string" then
@@ -10916,7 +11097,7 @@ function OwnerService.Start()
 end
 
 return OwnerService
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX7A57D104EE434E289280EBDBCAEFC12F"><Properties><string name="Name">RebirthService</string><ProtectedString name="Source">-- Rebirth (classic reset for a permanent income bonus + tokens) and garage skins.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX4E0519E5AB364EF6A96D1150E6B8AA89"><Properties><string name="Name">RebirthService</string><ProtectedString name="Source">-- Rebirth (classic reset for a permanent income bonus + tokens) and garage skins.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CarConfig = require(Shared:WaitForChild("CarConfig"))
@@ -11071,7 +11252,7 @@ function Rebirth.TokenPerk(player, id)
 end
 
 return Rebirth
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX833BE5B6031244AEBEBF8A500AD4BB4F"><Properties><string name="Name">RewardsService</string><ProtectedString name="Source">-- Daily streak + playtime chests. Everything is decided on the server.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXC0896C730DFC4B8B9F8F94D77A730622"><Properties><string name="Name">RewardsService</string><ProtectedString name="Source">-- Daily streak + playtime chests. Everything is decided on the server.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local R = require(Shared:WaitForChild("RewardConfig"))
@@ -11138,7 +11319,7 @@ function Rewards.ClaimChest(player, i)
 end
 
 return Rewards
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX7C29B9F75FF84A36B17E302AD3BBDB91"><Properties><string name="Name">ShopService</string><ProtectedString name="Source">-- Pit Stop: perks bought with in-game money + the mechanic NPC. All perk effects are read through this module.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX93FC2CDB55AE4DD99FB852CFA258DE9C"><Properties><string name="Name">ShopService</string><ProtectedString name="Source">-- Pit Stop: perks bought with in-game money + the mechanic NPC. All perk effects are read through this module.
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -11446,7 +11627,7 @@ function Shop.Start()
 end
 
 return Shop
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX9707ED5DCC254A8894077FE204A98AFA"><Properties><string name="Name">TradeService</string><ProtectedString name="Source">-- Player trading: request -&gt; accept -&gt; both sides offer cars / money / parts -&gt; both READY -&gt; 3 s countdown -&gt;
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXAD12500B36D54D78839D807FC6C0319A"><Properties><string name="Name">TradeService</string><ProtectedString name="Source">-- Player trading: request -&gt; accept -&gt; both sides offer cars / money / parts -&gt; both READY -&gt; 3 s countdown -&gt;
 -- the server re-checks everything and swaps atomically. Any change resets READY.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -11749,7 +11930,7 @@ end
 Trade._active = active
 Trade._execute = execute
 return Trade
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX78C9AF2513EB4C9C8FF0B37FE64E5C3A"><Properties><string name="Name">TrapService</string><ProtectedString name="Source">-- Throw platform upgrades (v24): Lv1..10, each level adds luck (TrapConfig.LuckMult) and a new look
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXB342E3340F64447997C69255AFC0C53C"><Properties><string name="Name">TrapService</string><ProtectedString name="Source">-- Throw platform upgrades (v24): Lv1..10, each level adds luck (TrapConfig.LuckMult) and a new look
 -- (BaseService.applyTrapLevel). Bought at your own trap (throw menu or the "Upgrade Platform" prompt).
 --   Trap.Upgrade(player)  -&gt; remote "UpgradeTrap"
 --   Trap.Level(s)         -&gt; 1..10
@@ -11827,7 +12008,7 @@ function Trap.Upgrade(player)
 end
 
 return Trap
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX25CD411DB26C4AFCA1BC80C984C47490"><Properties><string name="Name">WarpService</string><ProtectedString name="Source">-- Teleport buttons: home garage or any unlocked district. Server-validated.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXBD6CE3D2762D4FB69EA58E61C04D553F"><Properties><string name="Name">WarpService</string><ProtectedString name="Source">-- Teleport buttons: home garage or any unlocked district. Server-validated.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local MapConfig = require(Shared:WaitForChild("MapConfig"))
@@ -14092,6 +14273,109 @@ local function buildDocksExtras(ctx, zone, pal)
 	table.insert(ctx.foot, { x1 = xa, x2 = xb + 4, z1 = cz - cn.halfW - 4, z2 = cz + cn.halfW + 4 })
 end
 
+-- v31 Airport: the baggage tug lane across the apron (MapConfig.Tug): dashed yellow edges, chevrons along the centre
+-- (tagged TugLamp, attribute S = path distance: the client lights them ahead of the tug), signals on both sidewalks at
+-- each walking path (tagged TugSignal, attribute CrossX), and the tug + 4 trailer models (tagged TugUnit, attribute
+-- Unit; the client drives them on TrafficMath.TugUnits and hides unused trailers). Nothing else is built on the lane.
+local function tugModel(f, i)
+	local TG = MapConfig.Tug
+	local dim = (i == 0) and TG.tug or TG.trailer
+	local m = Instance.new("Model")
+	m.Name = (i == 0) and "BaggageTug" or ("BagTrailer" .. i)
+	local base = Part(m, "Base", Vector3.new(dim.L, 0.4, dim.W), CFrame.new(0, 0.7, 0), C(40, 42, 48), M.Metal, { collide = false })
+	base.PivotOffset = CFrame.new(0, -0.7, 0) -- the model pivot = ground centre, +X = forward
+	m.PrimaryPart = base
+	local tpl = Prefabs.FromTemplate((i == 0) and "R_BaggageTug" or "R_BagTrailer", m, CFrame.new(), { scale = 1 }) -- Blender (make_rush.py)
+	if tpl then
+		base.Transparency = 1
+	else
+		if i == 0 then
+			Part(m, "TugBody", Vector3.new(dim.L, 2.2, dim.W), CFrame.new(0, 2, 0), C(255, 200, 40), M.SmoothPlastic, { collide = false })
+			Part(m, "TugCab", Vector3.new(3, 2, dim.W - 0.6), CFrame.new(-1.2, 4.1, 0), C(60, 64, 72), M.Glass, { collide = false, t = 0.2 })
+			Part(m, "TugBeacon", Vector3.new(0.8, 0.6, 0.8), CFrame.new(-1.2, 5.4, 0), C(255, 140, 30), M.Neon, { collide = false, light = true })
+			Part(m, "TugStripe", Vector3.new(dim.L + 0.05, 0.4, dim.W + 0.05), CFrame.new(0, 1.4, 0), C(28, 28, 32), M.SmoothPlastic, { collide = false })
+		else
+			Part(m, "TrailerBed", Vector3.new(dim.L, 0.5, dim.W), CFrame.new(0, 1.5, 0), C(90, 96, 106), M.Metal, { collide = false })
+			local col = ({ C(230, 70, 50), C(60, 120, 220), C(70, 170, 100), C(240, 180, 40) })[i]
+			Part(m, "Bags", Vector3.new(dim.L - 1.2, 1.8, dim.W - 1), CFrame.new(0, 2.65, 0), col, M.Fabric, { collide = false })
+			Part(m, "TrailerRail", Vector3.new(dim.L, 0.3, dim.W), CFrame.new(0, 3.7, 0), C(200, 202, 206), M.Metal, { collide = false })
+			Part(m, "Hitch", Vector3.new(TG.hitch + 0.6, 0.3, 0.3), CFrame.new(dim.L / 2 + TG.hitch / 2, 1, 0), C(30, 30, 34), M.Metal, { collide = false })
+		end
+		for _, wx in ipairs({ -dim.L / 2 + 1.2, dim.L / 2 - 1.2 }) do
+			for _, wz in ipairs({ -1, 1 }) do
+				Part(m, "Wheel", Vector3.new(0.7, 1.4, 1.4), CFrame.new(wx, 0.7, wz * (dim.W / 2 - 0.2)) * CFrame.Angles(0, math.pi / 2, 0), C(24, 24, 26), M.SmoothPlastic,
+					{ collide = false, shape = Enum.PartType.Cylinder })
+			end
+		end
+	end
+	for _, d in ipairs(m:GetDescendants()) do
+		if d:IsA("BasePart") then
+			d.CanCollide, d.CanQuery, d.CanTouch = false, false, false
+		end
+	end
+	m:PivotTo(CFrame.new(TG.path[1].X, 0.05, TG.path[1].Y))
+	m:SetAttribute("Unit", i)
+	CollectionService:AddTag(m, "TugUnit")
+	m.Parent = f.StreetProps
+	return m
+end
+
+local function buildTugLane(ctx)
+	local f = ctx.f
+	local TG = MapConfig.Tug
+	local half = TG.tug.W / 2 + 2.2 -- the painted lane covers the hit box, trailer corners in the corner cut included
+	for gi, g in ipairs(TG.seg) do
+		local yaw = math.atan2(-g.u.Y, g.u.X)
+		local nrm = Vector2.new(-g.u.Y, g.u.X)
+		-- dashed yellow edges, inside the walls only
+		local k = 0
+		while k &lt; g.len do
+			local mid = g.a + g.u * (k + 1.5)
+			if math.abs(mid.X) &lt; HW - 2 then
+				for _, sd in ipairs({ -1, 1 }) do
+					local p = mid + nrm * (sd * half)
+					Part(f.Ground, "TugLaneDash", Vector3.new(3, 0.1, 0.45), CFrame.new(p.X, 0.16, p.Y) * CFrame.Angles(0, yaw, 0), YELLOW, M.SmoothPlastic, { collide = false, cast = false })
+				end
+			end
+			k = k + 6
+		end
+		-- chevrons along the centre pointing the way it drives (the lamps)
+		k = 6
+		while k &lt; g.len - 2 do
+			local c = g.a + g.u * k
+			if math.abs(c.X) &lt; HW - 4 then
+				for _, sd in ipairs({ -1, 1 }) do
+					local cf = CFrame.new(c.X, 0.18, c.Y) * CFrame.Angles(0, yaw, 0) * CFrame.new(-0.8, 0, sd * 0.9) * CFrame.Angles(0, sd * math.rad(40), 0)
+					local bar = Part(f.Ground, "TugLamp", Vector3.new(2.6, 0.12, 0.55), cf, C(255, 205, 40), M.SmoothPlastic, { collide = false, cast = false })
+					bar:SetAttribute("S", g.s0 + k)
+					CollectionService:AddTag(bar, "TugLamp")
+				end
+			end
+			k = k + 10
+		end
+		if gi == 2 then
+			table.insert(ctx.foot, { x1 = math.min(g.a.X, g.a.X + g.u.X * g.len) - half, x2 = math.max(g.a.X, g.a.X + g.u.X * g.len) + half, z1 = TG.zA - half - 1, z2 = TG.zB + half + 1 })
+		end
+	end
+	table.insert(ctx.foot, { x1 = -HW, x2 = HW, z1 = TG.zA - half - 1, z2 = TG.zA + half + 1 })
+	table.insert(ctx.foot, { x1 = -HW, x2 = HW, z1 = TG.zB - half - 1, z2 = TG.zB + half + 1 })
+	-- signals on both sidewalks at each walking path (the safe places to watch from)
+	for _, cx in ipairs(TG.signs) do
+		local sx = cx + ((cx == 0) and 16 or 6)
+		for _, e in ipairs({ { z = TG.b1 - 1.6, face = -1 }, { z = TG.b2 + 1.6, face = 1 } }) do
+			Part(f.StreetProps, "TugSignalPole", Vector3.new(0.5, 8, 0.5), CFrame.new(sx, 0.8 + 4, e.z), C(52, 56, 64), M.Metal)
+			local head = Part(f.StreetProps, "TugSignalHead", Vector3.new(3.4, 4.2, 0.8), CFrame.lookAt(Vector3.new(sx, 8.6, e.z), Vector3.new(sx, 8.6, e.z + e.face * 10)), C(24, 24, 28), M.Metal)
+			head:SetAttribute("CrossX", cx)
+			CollectionService:AddTag(head, "TugSignal")
+		end
+	end
+	for i = 0, TG.trailers[2] do
+		tugModel(f, i)
+	end
+	local rA = MapConfig.Roads[MapConfig.Zones[TG.zone].roads[1]]
+	hazardSign(ctx, rA, -14, "BAGGAGE TUG - WATCH THE YELLOW LANE AND THE SIGNALS", C(255, 205, 40))
+end
+
 local function buildZone(ctx, zid)
 	local f = ctx.f
 	local zone = MapConfig.Zones[zid]
@@ -14168,6 +14452,9 @@ local function buildZone(ctx, zid)
 	end
 	if MapConfig.Gust and zid == MapConfig.Gust.zone then
 		buildGustProps(ctx, zone)
+	end
+	if MapConfig.Tug and zid == MapConfig.Tug.zone then
+		buildTugLane(ctx)
 	end
 	local blocks = MapConfig.ZoneBlocks(zid)
 	for _, blk in ipairs(blocks) do
@@ -14995,7 +15282,7 @@ function Prefabs.Building(kind, parent, cf, w, d, h, pal, rng)
 end
 
 return Prefabs
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXEA12504955664668A632CDD5DC9EB863"><Properties><string name="Name">CarStoreTool</string><ProtectedString name="Source">-- Installs real car models from the Roblox Creator Store (free models) into ReplicatedStorage.CarModels.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX51C82CF4D57E495DB0E61232301CC9E9"><Properties><string name="Name">CarStoreTool</string><ProtectedString name="Source">-- Installs real car models from the Roblox Creator Store (free models) into ReplicatedStorage.CarModels.
 -- Run in Studio (edit mode), View &gt; Command Bar:
 --   require(game.ServerStorage.Tools.CarStoreTool).InstallAll()
 --   require(game.ServerStorage.Tools.CarStoreTool).Install("bmv_m3", 2629351758)   -- any other asset id
@@ -16116,7 +16403,7 @@ function Tool.Flip(carId)
 end
 
 return Tool
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX76483BA2555C4D178236E3A6AF64DA58"><Properties><string name="Name">ModelPreview</string><ProtectedString name="Source">-- Studio edit-mode preview: load the uploaded Blender models and build the whole map, to look around without Play.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX03140747233D44428C1ED49FB897F006"><Properties><string name="Name">ModelPreview</string><ProtectedString name="Source">-- Studio edit-mode preview: load the uploaded Blender models and build the whole map, to look around without Play.
 --   require(game.ServerStorage.Tools.ModelPreview).Run()
 -- Do NOT save the place afterwards if you want the server to rebuild the map itself (it rebuilds anyway when the
 -- saved map is older than MapConfig.Version). Clear(): removes the preview map.
@@ -20093,7 +20380,7 @@ function Fx.Hit(dir, flashFrame)
 end
 
 return Fx
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXABEC8A48E1D1434E9F4D7A7B6CC82D89"><Properties><string name="Name">Backpack</string><ProtectedString name="Source">-- BACKPACK: right-column button -&gt; panel with every part type: 3D icon, name, rarity and how many you have.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX798F76F8F20B4AEAA5635530F1877C59"><Properties><string name="Name">Backpack</string><ProtectedString name="Source">-- BACKPACK: right-column button -&gt; panel with every part type: 3D icon, name, rarity and how many you have.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local PartConfig = require(Shared:WaitForChild("PartConfig"))
@@ -20149,7 +20436,7 @@ function Backpack.Start(ui)
 end
 
 return Backpack
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX52F81D8462824AEA9BB54AF632B7F753"><Properties><string name="Name">BossFx</string><ProtectedString name="Source">-- Boss HUD + effects. THROW TO SURVIVE (arena only): one press throws 2 parts at the monster truck; the hit puts it
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX685276F8626345068C7CEFEDA0D59AA6"><Properties><string name="Name">BossFx</string><ProtectedString name="Source">-- Boss HUD + effects. THROW TO SURVIVE (arena only): one press throws 2 parts at the monster truck; the hit puts it
 -- to sleep for 30 s. The button is grey ("NEED 2 PARTS") with fewer than 2 parts and grey ("BOSS IS SLEEPING") while
 -- it sleeps. Over the cab a live "SLEEPING · 30s" tag counts down from the replicated SleepUntil attribute (server
 -- time), so late joiners see the same timer; the last 3 s turn amber/red with a wake-up cue.
@@ -20471,7 +20758,7 @@ function BossFx.Start(ui, cine)
 end
 
 return BossFx
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX3E48516552954204AABAFA252B974603"><Properties><string name="Name">CarPreload</string><ProtectedString name="Source">-- Car preloading (v22): reveals must show the car on their first frame.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX10C060C734A04AEE8331A71F9285269C"><Properties><string name="Name">CarPreload</string><ProtectedString name="Source">-- Car preloading (v22): reveals must show the car on their first frame.
 --  * content: ContentProvider:PreloadAsync downloads the meshes/textures of ReplicatedStorage.CarModels/&lt;id&gt;
 --    (owned cars first, then the cars of the rarities the player can realistically catch, rarest first)
 --  * templates: VehicleFactory.BuildCar prepares each real model once (clone + ScaleTo + welds, cached in its
@@ -20786,7 +21073,7 @@ function CarPreload.Start()
 end
 
 return CarPreload
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX450F796E751540E8B4047614972BB991"><Properties><string name="Name">Checkpoint</string><ProtectedString name="Source">-- Checkpoint choice card: SAVE &amp; GO HOME (bank now, teleport to the garage) or RISK IT (next district, bigger multiplier).
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXC844B2ED94604E689A94C8D7E44438E5"><Properties><string name="Name">Checkpoint</string><ProtectedString name="Source">-- Checkpoint choice card: SAVE &amp; GO HOME (bank now, teleport to the garage) or RISK IT (next district, bigger multiplier).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -20920,7 +21207,7 @@ function CP.Start(ui, cine)
 end
 
 return CP
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX72BD09C9164947759AF0C725B0EF6CC0"><Properties><string name="Name">CineFx</string><ProtectedString name="Source">-- Cinematic toolkit: camera shake / zoom / takeover, letterbox, darken, flash, glitch, big titles.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX710540EE1E994AEDA682B6A8639AF90C"><Properties><string name="Name">CineFx</string><ProtectedString name="Source">-- Cinematic toolkit: camera shake / zoom / takeover, letterbox, darken, flash, glitch, big titles.
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Lighting = game:GetService("Lighting")
@@ -21181,7 +21468,7 @@ function Cine.Reset(t)
 end
 
 return Cine
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX45CC06837B36458DAF2BB6799E8DA5BE"><Properties><string name="Name">ClientFx</string><ProtectedString name="Source">-- Small feedback effects: pickups, banking, donations, airbag, the Golden Magnate's coin toss.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX94684A001F504BAE8B00B88F4A1B250B"><Properties><string name="Name">ClientFx</string><ProtectedString name="Source">-- Small feedback effects: pickups, banking, donations, airbag, the Golden Magnate's coin toss.
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local TweenService = game:GetService("TweenService")
@@ -21423,7 +21710,7 @@ function Fx.Init(ui)
 end
 
 return Fx
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXE0E0044C5088448D899CD915485EF8D1"><Properties><string name="Name">DeathFx</string><ProtectedString name="Source">-- WRECKED! sequence: impact flash, heavy shake, glitch, grayscale-red grade, crane-up camera, countdown.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX9E15CE79DD284E3085576BDB36293642"><Properties><string name="Name">DeathFx</string><ProtectedString name="Source">-- WRECKED! sequence: impact flash, heavy shake, glitch, grayscale-red grade, crane-up camera, countdown.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -21591,7 +21878,7 @@ function DeathFx.Recover()
 end
 
 return DeathFx
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXC825183AABFD44DA9E1E64E323F5AC67"><Properties><string name="Name">DocksFx</string><ProtectedString name="Source">-- Docks (client): the vault gate timer over the gate ("GATE OPEN · 18s" green / "GATE SHUT · 30s" red), the
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX86D305BF34284D63832736E1A5D58DFF"><Properties><string name="Name">DocksFx</string><ProtectedString name="Source">-- Docks (client): the vault gate timer over the gate ("GATE OPEN · 18s" green / "GATE SHUT · 30s" red), the
 -- ship crossing beacons + countdown ("SHIP INCOMING · 5s", then "SHIP CROSSING - WAIT"), all from replicated
 -- attributes (server time) so late joiners see the same numbers. Also the heavy-loot DROP button / G key.
 local Workspace = game:GetService("Workspace")
@@ -21688,7 +21975,7 @@ function DocksFx.Start(ui)
 end
 
 return DocksFx
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX62649EB3E4D441E2B0A38F3335F7E743"><Properties><string name="Name">EventFx</string><ProtectedString name="Source">-- v31 server event banner (EventService): name + time left, top-right under the hot drop banner. Read from the
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXE34C13A950CD4489A9E52AD1292104E7"><Properties><string name="Name">EventFx</string><ProtectedString name="Source">-- v31 server event banner (EventService): name + time left, top-right under the hot drop banner. Read from the
 -- Workspace attributes EventId / EventEnds (server time), so late joiners see the running event and its timer.
 local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
@@ -21730,7 +22017,7 @@ function EventFx.Start(ui)
 end
 
 return EventFx
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXEB70F21E37F942A9A7C3FA0F0EEF367B"><Properties><string name="Name">FallFx</string><ProtectedString name="Source">-- Highway falling cars (client): a red ring on the asphalt with an outline that shrinks onto it over the warning
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX9859E8488973422AB7D079B77534739D"><Properties><string name="Name">FallFx</string><ProtectedString name="Source">-- Highway falling cars (client): a red ring on the asphalt with an outline that shrinks onto it over the warning
 -- time, the traffic car dropping from the sky, then the impact: dust, a short flash and a crack mark. Timed from the
 -- server's impact time (FallingCar.hit, server clock), so every client lands it at the same moment the server
 -- checks the ring. Purely visual: the server decides who is wrecked.
@@ -21873,7 +22160,7 @@ function FallFx.Start(ui)
 end
 
 return FallFx
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX3ABE060915D449AD972362839FAAB095"><Properties><string name="Name">GaragePrompts</string><ProtectedString name="Source">-- Own-garage bits created on this client only: the OPEN GARAGE prompt on the terminal, the price tag of the next bay,
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX8EE2F7F2DD894E97957263211D6F0B45"><Properties><string name="Name">GaragePrompts</string><ProtectedString name="Source">-- Own-garage bits created on this client only: the OPEN GARAGE prompt on the terminal, the price tag of the next bay,
 -- the invisible wall over the garage front (v30: the garage is run from the menu mode, GarageView), privacy walls.
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -22039,7 +22326,7 @@ function GP.Start(kit)
 end
 
 return GP
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXAE925D2C745E40AC8469014DD6DEC20A"><Properties><string name="Name">GarageView</string><ProtectedString name="Source">-- v30 GARAGE MENU MODE. Near your own garage (terminal prompt or the HUD GARAGE button) the camera locks onto the
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXB054CF3A2CC849E8ACBAAB0EEF8FD345"><Properties><string name="Name">GarageView</string><ProtectedString name="Source">-- v30 GARAGE MENU MODE. Near your own garage (terminal prompt or the HUD GARAGE button) the camera locks onto the
 -- garage like a menu: one floor at a time (▲ ▼), everything around it pure black, the cars outlined. Click / tap a car
 -- for its action card (UPGRADE, STORE, GEAR, SELL): the world blurs and the car lifts out of its bay, big and
 -- spinning. Empty bays park a car from storage, the next locked bay is bought right there, ▲ past the top level buys
@@ -24074,7 +24361,7 @@ function GV.Start(ui, cine)
 end
 
 return GV
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX3D0121BD5EA5460BBE33E8FCF48DABA5"><Properties><string name="Name">GearFx</string><ProtectedString name="Source">-- Gear auras (v24): every parked car with a running gear glows in that gear's own style; stronger gears look cooler.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXB9159605ACD34D8CAB8F29635208D171"><Properties><string name="Name">GearFx</string><ProtectedString name="Source">-- Gear auras (v24): every parked car with a running gear glows in that gear's own style; stronger gears look cooler.
 -- The server marks the parked car model (GeneratedMap.Bases.BaseNN.Cars.Car_&lt;slot&gt;) with the attributes GearId and
 -- GearExp (unix seconds, os.time based). Every client builds the aura locally (Workspace.GearFxLocal), never inside
 -- the server's model:
@@ -24687,7 +24974,7 @@ function GearFx.Start()
 end
 
 return GearFx
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX44B0CB828DB5400AB2EEE4BC45CCB580"><Properties><string name="Name">Hazards</string><ProtectedString name="Source">-- v31 district hazard telegraphs (client only, read-only): everything is computed from the shared traffic clock
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX7FE4FC9E6C0C4B26884DF8CA0382B567"><Properties><string name="Name">Hazards</string><ProtectedString name="Source">-- v31 district hazard telegraphs (client only, read-only): everything is computed from the shared traffic clock
 -- (TrafficMath.Now), the same numbers the server hit test uses, so what a warning shows is what will happen.
 --   Industrial: boom gates lower / rise, walk lights READY -&gt; WALK (countdown) -&gt; HURRY -&gt; STOP
 --   Neon: blinking corner lights + a chevron above every car that is about to change lanes (and back)
@@ -24698,6 +24985,8 @@ return GearFx
 --          lights marching along it towards the car's way
 --   Bridge: drawbridge leaves blink (stripes + beacons + signals LIFTING IN n), then CLEAR OFF pushes anyone on a leaf
 --           to its nearer end (bank or island) while it is still flat, then the leaf lifts; signals count down to GO
+--   Airport: the baggage tug + trailers drive on TrafficMath.TugUnits; the chevrons of its painted lane light up and
+--            march towards it `warn` s before it arrives; signals on the sidewalks say TUG IN n / TUG CROSSING / CLEAR
 -- Every warning uses words / shapes / motion, never colour alone, and none needs sound.
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -24709,6 +24998,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local MapConfig = require(Shared:WaitForChild("MapConfig"))
 local TrafficMath = require(Shared:WaitForChild("TrafficMath"))
 local VehicleKinds = require(Shared:WaitForChild("VehicleKinds"))
+local Net = require(Shared:WaitForChild("Net"))
 
 local C = Color3.fromRGB
 local Hazards = {}
@@ -25237,6 +25527,105 @@ local function drift(t, lanes)
 	sweep(p)
 end
 
+---------------------------------------------------------------- Airport
+local TG = MapConfig.Tug
+local unitAt = {} -- model -&gt; "parked" | true
+local lampState = {}
+local crossS = {}
+local lastTugReport = 0
+local function airport(t, camZ, hrp)
+	if not TG then
+		return
+	end
+	local near = math.abs(camZ - (TG.zA + TG.zB) / 2) &lt; nearDist()
+	if near then
+		local units = TrafficMath.TugUnits(t)
+		local byI = {}
+		for _, u in ipairs(units) do
+			byI[u.i] = u
+		end
+		for _, m in ipairs(tagList("TugUnit")) do
+			local u = byI[m:GetAttribute("Unit")]
+			if u then
+				m:PivotTo(CFrame.new(u.x, 0.05, u.z) * CFrame.Angles(0, math.atan2(-u.uz, u.ux), 0))
+				unitAt[m] = true
+			elseif unitAt[m] ~= "parked" then
+				unitAt[m] = "parked"
+				m:PivotTo(PARK)
+			end
+		end
+		-- lane chevrons: lit (and marching towards the tug) from `warn` s before the front reaches them until the
+		-- last trailer has passed
+		local _, d, n = TrafficMath.TugState(t)
+		local tail = d - TrafficMath.TugUnitBack(n) - TG.trailer.L / 2
+		for _, lamp in ipairs(tagList("TugLamp")) do
+			local sAt = lamp:GetAttribute("S") or 0
+			local eta = (sAt - d) / TG.speed
+			local st
+			if sAt &lt;= d and sAt &gt;= tail then
+				st = "on"
+			elseif eta &gt; 0 and eta &lt;= TG.warn then
+				st = (math.floor(eta * 5) % 2 == 0) and "warn" or "off2"
+			else
+				st = "off"
+			end
+			if lampState[lamp] ~= st then
+				if not lampState[lamp] then
+					lamp:SetAttribute("C0", lamp.Color)
+				end
+				lampState[lamp] = st
+				lamp.Material = (st == "warn" or st == "on") and Enum.Material.Neon or Enum.Material.SmoothPlastic
+				lamp.Color = (st == "on") and RED or ((st == "warn" or st == "off2") and AMBER or lamp:GetAttribute("C0"))
+			end
+		end
+		local blink = math.floor(os.clock() * 3) % 2 == 0
+		for _, head in ipairs(tagList("TugSignal")) do
+			local cx = head:GetAttribute("CrossX") or 0
+			local sAt = crossS[cx]
+			if not sAt then
+				sAt = TrafficMath.TugCross(cx) or 0
+				crossS[cx] = sAt
+			end
+			local eta, clearIn, cnt = TrafficMath.TugEta(sAt, t)
+			local icon, word, count, color, frac
+			if eta &lt;= 0 then
+				icon, word, color = "✋", "TUG CROSSING", RED
+				count = string.format("CLEAR IN %d", math.ceil(clearIn))
+				frac = 0
+			elseif eta &lt;= 6 then
+				icon, word, color = blink and "⚠" or "", "TUG COMING", AMBER
+				count = string.format("IN %d  +%d", math.ceil(eta), cnt)
+				frac = eta / 6
+			else
+				icon, word, color = "✔", "LANE CLEAR", GREEN
+				count = eta &lt;= 12 and string.format("TUG IN %d", math.ceil(eta)) or ""
+				frac = 1
+			end
+			local key = string.format("%s|%s|%s|%d", word, icon, count, math.floor(frac * 40))
+			if shownState[head] ~= key then
+				shownState[head] = key
+				for _, g in ipairs(lightGui(head)) do
+					g.icon.Text = icon
+					g.icon.TextColor3 = color
+					g.word.Text = word
+					g.word.TextColor3 = color
+					g.count.Text = count
+					g.bar.BackgroundColor3 = color
+					g.bar.Size = UDim2.fromScale(frac, 1)
+				end
+			end
+		end
+	end
+	-- local hit check against exactly what is drawn (the server re-checks TrafficMath.TugHit with the same boxes)
+	local hum = hrp and hrp.Parent and hrp.Parent:FindFirstChildOfClass("Humanoid")
+	if hum and hum.Health &gt; 0 and os.clock() - lastTugReport &gt; 0.5 and not Players.LocalPlayer:GetAttribute("OwnerGod") then
+		if TrafficMath.TugHit(hrp.Position, t, 0) then
+			lastTugReport = os.clock()
+			Net.Get("TrafficHit"):FireServer()
+		end
+	end
+end
+
 ---------------------------------------------------------------- Bridge
 local BR = MapConfig.Bridge
 local leafBase = {}
@@ -25372,6 +25761,10 @@ function Hazards.Start()
 		circuit(t, lanes)
 		drift(t, lanes)
 		bridge(t, camZ)
+		do
+			local char = Players.LocalPlayer.Character
+			airport(t, camZ, char and char:FindFirstChild("HumanoidRootPart"))
+		end
 		if G then
 			local char = Players.LocalPlayer.Character
 			desert(t, cam.CFrame, char and char:FindFirstChild("HumanoidRootPart"))
@@ -25388,7 +25781,7 @@ function Hazards.Start()
 end
 
 return Hazards
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXA27D0372BA4F4E0F80178B3622F865F7"><Properties><string name="Name">IntroFx</string><ProtectedString name="Source">-- Intro cinematic for new players (before the step-by-step tutorial), with SKIP. Six scenes on the real map, a copy of
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXD12713D6305D486AA3C695D410FF5F66"><Properties><string name="Name">IntroFx</string><ProtectedString name="Source">-- Intro cinematic for new players (before the step-by-step tutorial), with SKIP. Six scenes on the real map, a copy of
 -- the player's avatar acts them out:
 --   1 a tour of the hub (Pit Stop, Leaderboard, Big Tony's Gears)
 --   2 crossing a city road between the cars and grabbing a glowing part
@@ -25941,7 +26334,7 @@ function Intro.Start(ui, cine)
 end
 
 return Intro
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX639E12A172E940C596782045A405B340"><Properties><string name="Name">JoinFlow</string><ProtectedString name="Source">-- One light chase shot after startup assets are ready, followed by the existing tutorial choice.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXB25B439B716040229D25D4DEBF61159B"><Properties><string name="Name">JoinFlow</string><ProtectedString name="Source">-- One light chase shot after startup assets are ready, followed by the existing tutorial choice.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -26091,7 +26484,7 @@ function Join.Start(ui, cine, intro, tutorial)
 end
 
 return Join
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX26FD5EB49B284A75B8BA43AA351E7025"><Properties><string name="Name">JoinPreload</string><ProtectedString name="Source">local ContentProvider = game:GetService("ContentProvider")
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXC91CD9C88C4045C791BA14D8EA35933F"><Properties><string name="Name">JoinPreload</string><ProtectedString name="Source">local ContentProvider = game:GetService("ContentProvider")
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedFirst = game:GetService("ReplicatedFirst")
@@ -26385,7 +26778,7 @@ function JoinPreload.Hide()
 end
 
 return JoinPreload
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX14E56247D9184F77889A48492AB9299C"><Properties><string name="Name">Markers</string><ProtectedString name="Source">-- World markers (always on top) + an edge arrow pointing to the current objective.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXC2FDB44DFACB4506AF8ABEEDFE11A791"><Properties><string name="Name">Markers</string><ProtectedString name="Source">-- World markers (always on top) + an edge arrow pointing to the current objective.
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
@@ -26642,7 +27035,7 @@ function Markers.Start(kit, extraModule)
 end
 
 return Markers
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXC7DF368A034346D69B5A4A8883F8E620"><Properties><string name="Name">OwnerTools</string><ProtectedString name="Source">-- Owner-only client tools (Settings &gt; OWNER). Only the owner (Shared/Owner) gets any of this; the server re-checks
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX0A600E29C111485E8DDBBD1F054B8FC4"><Properties><string name="Name">OwnerTools</string><ProtectedString name="Source">-- Owner-only client tools (Settings &gt; OWNER). Only the owner (Shared/Owner) gets any of this; the server re-checks
 -- the owner on every owner remote (OwnerService), the client only shows / hides the section.
 --   * HIDE UI: keep movement, the platform HUD and pickup feedback available, plus cinematic screens during a throw.
 --     H or the touch restore button brings back the HUD.
@@ -26847,7 +27240,7 @@ function OwnerTools.Start(ui, tutorial)
 end
 
 return OwnerTools
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX24F694B1E2C94D18B0A32E02F4449760"><Properties><string name="Name">Perf</string><ProtectedString name="Source">-- Adaptive quality: measures FPS and steps HIGH -&gt; MED -&gt; LOW (and back) so the game stays smooth on every device.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXC1C51ABAFF534E7EAC666FBE092C9CEF"><Properties><string name="Name">Perf</string><ProtectedString name="Source">-- Adaptive quality: measures FPS and steps HIGH -&gt; MED -&gt; LOW (and back) so the game stays smooth on every device.
 --   Perf.Level()        -&gt; "HIGH" | "MED" | "LOW"
 --   Perf.Changed.Event  -&gt; fires (level) whenever the level changes
 --   Perf.Start()        -&gt; begins measuring, applies the lighting budget, the parked-car exhaust LOD and the skyline
@@ -27167,7 +27560,7 @@ end
 Perf.ApplyLighting = applyLighting
 
 return Perf
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXCAFA1E003CC84402B3B12E5C4BFB7DD1"><Properties><string name="Name">PhotoMode</string><ProtectedString name="Source">-- Owner-only filming mode: a small CAM button in Settings or the P key turns on a free-flying camera with the whole HUD
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXDA3F2D9D6705495AA9A6A6A7B0FD5797"><Properties><string name="Name">PhotoMode</string><ProtectedString name="Source">-- Owner-only filming mode: a small CAM button in Settings or the P key turns on a free-flying camera with the whole HUD
 -- hidden. WASD move, E/Q up/down, hold right mouse to look around, mouse wheel = zoom (field of view), Shift = fast,
 -- Ctrl = slow. P or the button again = back to normal. The character does not move while flying.
 -- Purely visual and client-side: only the experience owner sees the button.
@@ -27283,7 +27676,7 @@ function Photo.Start(ui, cine, cameraRow)
 end
 
 return Photo
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX6FC2AA9CE07F4CE48EB067BBDC0CFB9C"><Properties><string name="Name">RevealFx</string><ProtectedString name="Source">-- Reveal effects used by the car showcase (UI.ShowReveal): shockwave rings, contracting
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXA9F324BAD3DC458184E61B2D7515ACC3"><Properties><string name="Name">RevealFx</string><ProtectedString name="Source">-- Reveal effects used by the car showcase (UI.ShowReveal): shockwave rings, contracting
 -- energy rings, confetti + star bursts with gravity, flashes and shine sweeps, white smoke puffs, and the
 -- headlight finder (each car's own lamps: HeadlightData, else a scored search of its parts).
 -- Every effect lives inside a parent frame the caller owns: destroying that frame ends it (rings destroy themselves
@@ -28014,7 +28407,7 @@ function RevealFx.HeadlightRig(model, parent, scene, id)
 end
 
 return RevealFx
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX2FCC3D6C88924D4994D6B0D35763C526"><Properties><string name="Name">Rewards</string><ProtectedString name="Source">-- GIFTS: 7-day login streak + playtime chests. Button in the left column, red dot when something can be claimed.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX6B4360777BF14B6FA704936136911D72"><Properties><string name="Name">Rewards</string><ProtectedString name="Source">-- GIFTS: 7-day login streak + playtime chests. Button in the left column, red dot when something can be claimed.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared:WaitForChild("Net"))
@@ -28177,7 +28570,7 @@ function RW.Start(ui)
 end
 
 return RW
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXD34AB91D6A294F889DE34562C8DCAF1E"><Properties><string name="Name">Settings</string><ProtectedString name="Source">-- SETTINGS: music + sound-effect volume sliders and on/off switches. Saved in the player's profile
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXF5C424CD13E84B6DA90108B64684571F"><Properties><string name="Name">Settings</string><ProtectedString name="Source">-- SETTINGS: music + sound-effect volume sliders and on/off switches. Saved in the player's profile
 -- (DataService.SanitizeSettings), applied on join. Switches are read by other modules as LocalPlayer attributes
 -- "Opt_&lt;name&gt;" (false = off): markers (Markers), guide (Guidance), shake (CineFx), fov (SpeedLanes);
 -- notifications go through UI.SetNotificationsEnabled.
@@ -28408,7 +28801,7 @@ function Settings.Start(ui)
 end
 
 return Settings
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXAC6E03353946400A9656490A5FCD2577"><Properties><string name="Name">SpeedLanes</string><ProtectedString name="Source">-- Safe-zone sprint (v26, replaces the old speed lanes): anywhere in the plaza (MapConfig.ZoneAt == "plaza") except on
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX8CE9EC39DF9040ED98A765EB2DA023F1"><Properties><string name="Name">SpeedLanes</string><ProtectedString name="Source">-- Safe-zone sprint (v26, replaces the old speed lanes): anywhere in the plaza (MapConfig.ZoneAt == "plaza") except on
 -- the garage plots, the player runs at 2x their own walk speed (state.walkSpeed, perks and gears included), ramping in
 -- and out over 0.25 s, with a slightly wider FOV and a few wind streaks while moving. No boost on the bases and none
 -- outside the arch. Also the single owner of Humanoid.WalkSpeed on the client.
@@ -28556,13 +28949,14 @@ function SpeedLanes.Start(getBaseSpeed)
 end
 
 return SpeedLanes
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX28F946B5A4A6410CA060C3F74635A399"><Properties><string name="Name">StudioTest</string><ProtectedString name="Source">-- Studio-only test triggers for the owner (never active in a live server; OwnerService re-checks IsStudio + owner):
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX595DC1554042488794492E707A4FE91B"><Properties><string name="Name">StudioTest</string><ProtectedString name="Source">-- Studio-only test triggers for the owner (never active in a live server; OwnerService re-checks IsStudio + owner):
 --   Alt+1 falling car at your position   Alt+2 boss sleep (test throw, no parts spent)
 --   Alt+3 docks gate timer restart       Alt+4 start the next server event (repeat to cycle)
 --   Alt+5 industrial boom gate drops in 2.5 s (both barrier roads shift together)
 --   Alt+6 desert wind gust in 3.5 s (vanes + countdown first)
 --   Alt+7 south drawbridge leaf blinks in 1 s, then clears and lifts
 --   Alt+8 drift district: inner-lane cars drift in 2.5 s (pink arc preview from 0.5 s)
+--   Alt+9 airport: the baggage tug reaches the middle crossing in 4 s (lane lamps + signals first)
 local RunService = game:GetService("RunService")
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
@@ -28573,7 +28967,7 @@ local Net = require(Shared:WaitForChild("Net"))
 local Owner = require(Shared:WaitForChild("Owner"))
 
 local StudioTest = {}
-local KEYS = { [Enum.KeyCode.One] = "fall", [Enum.KeyCode.Two] = "bosssleep", [Enum.KeyCode.Three] = "gate", [Enum.KeyCode.Four] = "event", [Enum.KeyCode.Five] = "barrier", [Enum.KeyCode.Six] = "gust", [Enum.KeyCode.Seven] = "bridge", [Enum.KeyCode.Eight] = "drift" }
+local KEYS = { [Enum.KeyCode.One] = "fall", [Enum.KeyCode.Two] = "bosssleep", [Enum.KeyCode.Three] = "gate", [Enum.KeyCode.Four] = "event", [Enum.KeyCode.Five] = "barrier", [Enum.KeyCode.Six] = "gust", [Enum.KeyCode.Seven] = "bridge", [Enum.KeyCode.Eight] = "drift", [Enum.KeyCode.Nine] = "tug" }
 
 function StudioTest.Start()
 	if not RunService:IsStudio() or not Owner.Is(Players.LocalPlayer) then
@@ -28588,7 +28982,7 @@ function StudioTest.Start()
 end
 
 return StudioTest
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX34E1DCAD796C4581BF90BC388AA38A3F"><Properties><string name="Name">Trade</string><ProtectedString name="Source">-- Trading UI: garage menu MORE &gt; TRADE or the "Trade" prompt on a player -&gt; pick a player -&gt; request; incoming request card; two-sided trade window.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX8E9B4F2FBB24478F84170F0084268E5E"><Properties><string name="Name">Trade</string><ProtectedString name="Source">-- Trading UI: garage menu MORE &gt; TRADE or the "Trade" prompt on a player -&gt; pick a player -&gt; request; incoming request card; two-sided trade window.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -29022,7 +29416,7 @@ function TR.Start(ui)
 end
 
 return TR
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXADEE3BCC48BC42198CD910F615212DD3"><Properties><string name="Name">TrapVisuals</string><ProtectedString name="Source">-- Throw platform levels on the client (v24):
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX3E4871885DA84D19BDEFD5A3D0E42194"><Properties><string name="Name">TrapVisuals</string><ProtectedString name="Source">-- Throw platform levels on the client (v24):
 --   * spins the "TrapSpin" models (the geared turntable ring) that BaseService builds on every owned base nearby
 --   * scales the "TrapSpark" emitters (metal grinding sparks) with Perf (LOW = fewer sparks)
 --   * an "Upgrade Platform" prompt at your own trap (client-only, so only the owner sees it): hold to buy the next level
@@ -29317,7 +29711,7 @@ function TrapVisuals.Start(ui, storeModule, cine)
 end
 
 return TrapVisuals
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXB78203714E8B436CAB1B4E169ECE1593"><Properties><string name="Name">Tutorial</string><ProtectedString name="Source">-- First-time tutorial (10 steps) and, afterwards, the "next goal" line. One objective card at the top,
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX19E3E745C7AC46B0B822C7F5A56B4A07"><Properties><string name="Name">Tutorial</string><ProtectedString name="Source">-- First-time tutorial (10 steps) and, afterwards, the "next goal" line. One objective card at the top,
 -- a guide beam + marker in the world, and a pulse on the button you need. Progress is saved on the server
 -- (DataService.TutorialSteps must match DONE - 1).
 --   1 run to the City (sprint, arch)          6 upgrade your platform (skipped if it can't be paid)
@@ -29698,7 +30092,7 @@ function Tut.Start(ui, cine, guide)
 end
 
 return Tut
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX63D19425EEAC492EA9D949499A74961C"><Properties><string name="Name">UIExtra</string><ProtectedString name="Source">-- Extra HUD + panels: Pit Stop perks, Golden Magnate donations, combo meter, contracts, hot drop banner, boosts.
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXB3C93D9D768241A799E68758F2C5AAEF"><Properties><string name="Name">UIExtra</string><ProtectedString name="Source">-- Extra HUD + panels: Pit Stop perks, Golden Magnate donations, combo meter, contracts, hot drop banner, boosts.
 local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
 local ProximityPromptService = game:GetService("ProximityPromptService")
@@ -30872,7 +31266,7 @@ function X.Init(ui)
 end
 
 return X
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXFCA645CDF36C47CEAB3B4799A79BA62E"><Properties><string name="Name">VoidStage</string><ProtectedString name="Source">-- v26 throw cinematic in a black void (client only, visual only: the server already decided the result).
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXFDBADD1B6AB04EC896F58735D2A276F9"><Properties><string name="Name">VoidStage</string><ProtectedString name="Source">-- v26 throw cinematic in a black void (client only, visual only: the server already decided the result).
 --   VoidStage.Play(res, ctx, opts)   the player throws the parts onto a podium (only the player, the podium and the parts
 --                                    are lit; everything else is pure black) -&gt; the podium spins up with a rarity aura -&gt;
 --                                    flash, the car bursts out at the lens -&gt; void road: white lane lines only, the car
@@ -32212,7 +32606,7 @@ function VS.Teardown(ctx, camBack)
 end
 
 return VS
-</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX82587579D10E4A2A9B7C354CF64BD41C"><Properties><string name="Name">ZoneFx</string><ProtectedString name="Source">-- Per-district hazards on the client: level-crossing lights/arms (docks), sandstorm (desert),
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXBFB8DAFEB4F04B42ABBC139D71172BF8"><Properties><string name="Name">ZoneFx</string><ProtectedString name="Source">-- Per-district hazards on the client: level-crossing lights/arms (docks), sandstorm (desert),
 -- jet blast behind taxiing planes (airport), rain + lightning (storm).
 local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
@@ -32407,7 +32801,7 @@ function ZoneFx.Start()
 end
 
 return ZoneFx
-</ProtectedString></Properties></Item></Item></Item></Item><Item class="ReplicatedFirst" referent="RBXC1F85A59C42741528FFEBB4BC7E3885E"><Properties><string name="Name">ReplicatedFirst</string></Properties><Item class="ModuleScript" referent="RBXFBB2CA700F9747639B9A0339DC082053"><Properties><string name="Name">LoadingScreen</string><ProtectedString name="Source">local Players = game:GetService("Players")
+</ProtectedString></Properties></Item></Item></Item></Item><Item class="ReplicatedFirst" referent="RBXB18A6D394B734C72BC923018E66D90B3"><Properties><string name="Name">ReplicatedFirst</string></Properties><Item class="ModuleScript" referent="RBX9AA2C0E609144A9B9C8E812176C5C2F2"><Properties><string name="Name">LoadingScreen</string><ProtectedString name="Source">local Players = game:GetService("Players")
 local Loading = {}
 local screen, status, bar, skip, picker, progressBox, controlled
 local DEVICE_ATTRIBUTE = "CHStartupDevice"
@@ -32620,7 +33014,7 @@ function Loading.Hide()
 end
 
 return Loading
-</ProtectedString></Properties></Item><Item class="LocalScript" referent="RBXE9AB07C2534348D9869B815E8B6AD23A"><Properties><string name="Name">Startup</string><ProtectedString name="Source">local ReplicatedFirst = game:GetService("ReplicatedFirst")
+</ProtectedString></Properties></Item><Item class="LocalScript" referent="RBX09F638F6BCE54BEDBC1262875766A1F9"><Properties><string name="Name">Startup</string><ProtectedString name="Source">local ReplicatedFirst = game:GetService("ReplicatedFirst")
 local Loading = require(script.Parent:WaitForChild("LoadingScreen"))
 
 Loading.Show()

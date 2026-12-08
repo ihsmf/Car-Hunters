@@ -3,7 +3,7 @@ local C = Color3.fromRGB
 local MapConfig = {}
 
 MapConfig.Seed = 12345
-MapConfig.Version = 28 -- bump when the map changes: a saved older GeneratedMap is rebuilt at server start
+MapConfig.Version = 29 -- bump when the map changes: a saved older GeneratedMap is rebuilt at server start
 -- v31: the run zones are ~10% narrower than the plaza (the empty strips by the walls went); the plaza, its walls, the
 -- garage ring and the three boss arenas keep the full PlazaHalfWidth. Lanes, z order and distances are unchanged.
 MapConfig.PlazaHalfWidth = 190
@@ -359,6 +359,26 @@ do
 	MapConfig.Gust = g
 end
 
+-- v31 Airport: a baggage tug pulling 2-4 trailers runs across the apron between the runway and the service road on the
+-- shared traffic clock: in from behind the east wall along lane A, a corner cut diagonally over the middle crossing,
+-- out along lane B behind the west wall. Every `period` s; the trailer count (2-4) is fixed per cycle. The path is
+-- painted on the apron (dashed yellow + arrows); its lamps light `warn` s ahead of the tug front and signs at the three
+-- walking paths count down. TrafficMath.TugUnits / TugHit are the one source for the client model and server hit test.
+do
+	local zone = MapConfig.Zones.airport
+	local rA, rB = MapConfig.Roads[zone.roads[1]], MapConfig.Roads[zone.roads[2]]
+	local b1 = rA.z + rA.width / 2 + MapConfig.SidewalkWidth -- the apron block between the two roads
+	local b2 = rB.z - rB.width / 2 - MapConfig.SidewalkWidth
+	local zA, zB = b1 + 6, b2 - 6
+	local far = MapConfig.MapHalfWidth + 40 -- starts / ends behind the walls (out of sight)
+	MapConfig.Tug = {
+		zone = "airport", period = 30, speed = 20, offset = 4, warn = 2.5, b1 = b1, b2 = b2, zA = zA, zB = zB,
+		tug = { L = 7, W = 4.6, H = 4.4 }, trailer = { L = 8, W = 4.6, H = 3.8 }, hitch = 1.6, trailers = { 2, 4 },
+		path = { Vector2.new(far, zA), Vector2.new(24, zA), Vector2.new(-24, zB), Vector2.new(-far, zB) },
+		signs = { MapConfig.MapHalfWidth * 0.5, 0, -MapConfig.MapHalfWidth * 0.5 }, -- x of the walking paths it crosses
+	}
+end
+
 -- v31 narrowing: half width of the walled area at z. The plaza (up to the entry fence line), the boss arenas (gate to
 -- gate) and the end keep PlazaHalfWidth; every other district uses MapHalfWidth. WidthSteps = the z where it changes.
 MapConfig.EntryStepZ = MapConfig.EntryZ + 1.5 -- the entry fence line
@@ -631,6 +651,31 @@ function MapConfig.Validate()
 	for _, b in ipairs(MapConfig.River.bridges) do
 		if math.abs(b.x) + b.w / 2 > HW - 20 then
 			table.insert(errors, "River bridge at x " .. b.x .. " is too close to the wall")
+		end
+	end
+	-- v31 Airport tug: its path keeps every unit's box inside the apron block (never on a road or a sidewalk), starts
+	-- and ends behind the walls, and one run (whole train) fits in a period
+	local tg = MapConfig.Tug
+	if tg then
+		local L = math.max(tg.tug.L, tg.trailer.L)
+		local Wd = math.max(tg.tug.W, tg.trailer.W)
+		local total = 0
+		for i = 1, #tg.path - 1 do
+			local a, b = tg.path[i], tg.path[i + 1]
+			local d = b - a
+			total = total + d.Magnitude
+			local u = d.Unit
+			local ext = math.abs(u.Y) * L / 2 + math.abs(u.X) * Wd / 2
+			if math.min(a.Y, b.Y) - ext < tg.b1 + 1 or math.max(a.Y, b.Y) + ext > tg.b2 - 1 then
+				table.insert(errors, "Airport tug path segment " .. i .. " leaves the apron block")
+			end
+		end
+		local train = tg.tug.L + tg.trailers[2] * (tg.hitch + tg.trailer.L)
+		if tg.period * tg.speed < total + train + 2 * tg.speed then
+			table.insert(errors, "Airport tug: a run does not fit in its period")
+		end
+		if math.abs(tg.path[1].X) < HW + 20 or math.abs(tg.path[#tg.path].X) < HW + 20 then
+			table.insert(errors, "Airport tug path must start and end behind the walls")
 		end
 	end
 	for _, key in ipairs({ "Shop", "DonateStall", "MagnatPodium", "Leaderboard", "Tony" }) do

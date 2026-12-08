@@ -36,6 +36,18 @@ function Traffic.HitTest(pos, t, roadIdx, margin)
 	return nil
 end
 
+-- v31 Airport: the baggage tug and its trailers (TrafficMath.TugUnits, the same boxes the client draws)
+function Traffic.HitAny(pos, t, roadIdx, margin)
+	if roadIdx then
+		local lane = Traffic.HitTest(pos, t, roadIdx, margin)
+		if lane then
+			return lane
+		end
+	end
+	local dir = TrafficMath.TugHit(pos, t, margin)
+	return dir and { dir = dir } or nil
+end
+
 -- Instant death: one touch = WRECKED, carried loot of this run is lost (InventoryService.OnDeath).
 local function wreck(player, s, hum, lane)
 	s.lastHit = os.clock()
@@ -59,7 +71,8 @@ local function eligible(player)
 		if hrp then
 			local pos = hrp.Position
 			local ri = TrafficMath.RoadAtZ(pos.Z, 3)
-			if ri and math.abs(pos.X) <= MapConfig.MapHalfWidth + 6 then
+			local tug = MapConfig.Tug and pos.Z > MapConfig.Tug.b1 - 4 and pos.Z < MapConfig.Tug.b2 + 4 -- v31 airport apron
+			if (ri or tug) and math.abs(pos.X) <= MapConfig.MapHalfWidth + 6 then
 				return s, hum, pos, ri
 			end
 		end
@@ -76,7 +89,7 @@ function Traffic.Start()
 		end
 		local t = TrafficMath.Now() -- v31: traffic clock (Slow Traffic event)
 		for back = 0, 0.5, 0.1 do
-			local lane = Traffic.HitTest(pos, t - back, ri, 2.5)
+			local lane = Traffic.HitAny(pos, t - back, ri, 2.5)
 			if lane then
 				wreck(player, s, hum, lane)
 				return
@@ -95,7 +108,7 @@ function Traffic.Start()
 		for _, player in ipairs(Players:GetPlayers()) do
 			local s, hum, pos, ri = eligible(player)
 			if s then
-				local lane = Traffic.HitTest(pos, t, ri, 0)
+				local lane = Traffic.HitAny(pos, t, ri, 0)
 				if lane then
 					wreck(player, s, hum, lane)
 				end
