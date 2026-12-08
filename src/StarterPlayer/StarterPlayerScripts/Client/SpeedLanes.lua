@@ -8,6 +8,7 @@ local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local MapConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MapConfig"))
 local BaseLayout = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("BaseLayout"))
+local PartConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("PartConfig"))
 
 local SpeedLanes = {}
 SpeedLanes.Boosting = false
@@ -87,9 +88,30 @@ function SpeedLanes.Start(getBaseSpeed)
 			end
 			moving = hum.MoveDirection.Magnitude > 0.1
 			local base = getBaseSpeed and getBaseSpeed() or MapConfig.WalkSpeed
-			local want = base * mult
+			-- v31 heavy loot in both hands (player attribute "Heavy"): slower run, lower jump
+			local heavy = player:GetAttribute("Heavy") ~= nil
+			local want = base * mult * (heavy and PartConfig.HeavySpeedMul or 1)
 			if math.abs(hum.WalkSpeed - want) > 0.01 then
 				hum.WalkSpeed = want
+			end
+			if heavy ~= (hum:GetAttribute("HeavyJump") ~= nil) then
+				local useP = hum.UseJumpPower
+				if heavy then
+					hum:SetAttribute("HeavyJump", useP and hum.JumpPower or hum.JumpHeight)
+					if useP then
+						hum.JumpPower = hum.JumpPower * PartConfig.HeavyJumpMul
+					else
+						hum.JumpHeight = hum.JumpHeight * PartConfig.HeavyJumpMul
+					end
+				else
+					local was = hum:GetAttribute("HeavyJump")
+					hum:SetAttribute("HeavyJump", nil)
+					if useP then
+						hum.JumpPower = was
+					else
+						hum.JumpHeight = was
+					end
+				end
 			end
 		else
 			mult = 1

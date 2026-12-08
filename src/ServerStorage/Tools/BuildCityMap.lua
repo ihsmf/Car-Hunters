@@ -1569,6 +1569,92 @@ buildArena = function(ctx, zid)
 	end
 end
 
+-- Docks extras (MapConfig.Docks; DocksService runs the gate, the prize and the ship):
+--   vault: fenced yard by the checkpoint, timed gate on its west side (see-through bars, the prize visible behind
+--          it), rear opening at the east end of its south fence onto the truck road (the long way round)
+--   canal: west half only, railings on both quays with one gangway; the container ship berths across the gangway
+local function buildDocksExtras(ctx, zone, pal)
+	local f = ctx.f
+	local D = MapConfig.Docks
+	local v = D.vault
+	local x1, x2 = v.x1, v.x2
+	local z1, z2 = zone.zMax - v.zFromMax1, zone.zMax - v.zFromMax2
+	local zm = (z1 + z2) / 2
+	local FENCE, POST, H = C(150, 156, 164), C(60, 64, 72), 10
+	local function fence(name, a, b, alongX, at)
+		local len = b - a
+		if len <= 0.5 then
+			return
+		end
+		local mid = (a + b) / 2
+		local cf = alongX and CFrame.new(mid, H / 2, at) or CFrame.new(at, H / 2, mid)
+		local size = alongX and Vector3.new(len, H, 0.6) or Vector3.new(0.6, H, len)
+		Part(f.StreetProps, name, size, cf, FENCE, M.DiamondPlate, { t = 0.35 })
+		local capSize = alongX and Vector3.new(len, 0.5, 0.9) or Vector3.new(0.9, 0.5, len)
+		Part(f.StreetProps, name .. "Cap", capSize, cf * CFrame.new(0, H / 2, 0), POST, M.Metal, { collide = false })
+	end
+	Part(f.Ground, "VaultFloor", Vector3.new(x2 - x1, 0.2, z2 - z1), CFrame.new((x1 + x2) / 2, 0.12, zm), C(96, 100, 108), M.Concrete, { collide = false, cast = false })
+	fence("VaultFence", x1, x2, true, z2) -- north
+	fence("VaultFence", z1, z2, false, x2) -- east
+	fence("VaultFence", x1, x2 - v.rearW, true, z1) -- south, rear opening at its east end
+	fence("VaultFence", z1, zm - v.gateW / 2, false, x1) -- west, around the gate
+	fence("VaultFence", zm + v.gateW / 2, z2, false, x1)
+	for _, gz in ipairs({ zm - v.gateW / 2 - 0.8, zm + v.gateW / 2 + 0.8 }) do
+		Part(f.StreetProps, "VaultGatePost", Vector3.new(1.6, H + 4, 1.6), CFrame.new(x1, (H + 4) / 2, gz), POST, M.Metal)
+	end
+	-- the gate: one invisible blocker + see-through bars, moved as a model (DocksService lifts it to open)
+	local gate = Instance.new("Model")
+	gate.Name = "DocksGate"
+	local block = Part(gate, "Blocker", Vector3.new(1, H, v.gateW), CFrame.new(x1, H / 2, zm), C(255, 255, 255), M.SmoothPlastic, { t = 1 })
+	gate.PrimaryPart = block
+	for k = 0, 7 do
+		local bz = zm - v.gateW / 2 + (k + 0.5) * v.gateW / 8
+		Part(gate, "GateBar", Vector3.new(0.4, H, 0.4), CFrame.new(x1, H / 2, bz), C(214, 52, 44), M.Metal, { collide = false })
+	end
+	for _, y in ipairs({ 1, H - 1 }) do
+		Part(gate, "GateRail", Vector3.new(0.5, 0.8, v.gateW), CFrame.new(x1, y, zm), C(255, 200, 40), M.Metal, { collide = false })
+	end
+	gate.Parent = f.StreetProps
+	CollectionService:AddTag(gate, "DocksGate")
+	local sign = Part(f.StreetProps, "VaultSign", Vector3.new(1.2, 3.4, v.gateW + 3), CFrame.new(x1, H + 5.6, zm), C(255, 200, 40), M.SmoothPlastic)
+	Label(sign, Enum.NormalId.Left, "RARE PART - TIMED GATE", C(28, 28, 32))
+	Label(sign, Enum.NormalId.Right, "RARE PART - TIMED GATE", C(28, 28, 32))
+	CollectionService:AddTag(sign, "DocksGateSign")
+	local rear = Part(f.StreetProps, "VaultRearSign", Vector3.new(v.rearW, 2.4, 0.6), CFrame.new(x2 - v.rearW / 2, H + 1.8, z1), C(60, 150, 220), M.SmoothPlastic)
+	Label(rear, Enum.NormalId.Front, "BACK WAY IN", C(255, 255, 255))
+	Label(rear, Enum.NormalId.Back, "BACK WAY IN", C(255, 255, 255))
+	local spot = Part(f.StreetProps, "VaultPedestal", Vector3.new(5, 2, 5), CFrame.new((x1 + x2) / 2 + 4, 1, zm), C(40, 44, 52), M.Metal)
+	CollectionService:AddTag(spot, "DocksPrizeSpot")
+	table.insert(ctx.foot, { x1 = x1 - 4, x2 = x2 + 4, z1 = z1 - 4, z2 = z2 + 4 })
+
+	-- canal + gangway + beacons; the ship sails along -X..xEnd at the canal's z
+	local cn = D.canal
+	local cz = zone.zMin + cn.zFromMin
+	local xa, xb = -HW - 6, cn.xEnd
+	Part(f.Ground, "ShipCanal", Vector3.new(xb - xa, 0.2, 2 * cn.halfW), CFrame.new((xa + xb) / 2, 0.14, cz), C(40, 110, 170), M.SmoothPlastic, { collide = false, cast = false })
+	local ca, cb = cn.crossX - cn.crossW / 2, cn.crossX + cn.crossW / 2
+	for _, s in ipairs({ -1, 1 }) do
+		local qz = cz + s * (cn.halfW + 0.6)
+		Part(f.StreetProps, "QuayEdge", Vector3.new(xb - xa, 0.5, 1.2), CFrame.new((xa + xb) / 2, 0.25, qz), C(200, 190, 60), M.Concrete, { collide = false, cast = false })
+		for _, seg in ipairs({ { xa, ca }, { cb, xb } }) do
+			Part(f.StreetProps, "QuayRail", Vector3.new(seg[2] - seg[1], 3.6, 0.5), CFrame.new((seg[1] + seg[2]) / 2, 1.8, qz), C(230, 230, 236), M.Metal, { t = 0.2 })
+		end
+		local beacon = Part(f.StreetProps, "ShipBeacon", Vector3.new(1.4, 1.4, 1.4), CFrame.new(cn.crossX + s * (cn.crossW / 2 + 1), 5.2, qz), C(90, 40, 30), M.SmoothPlastic)
+		Part(f.StreetProps, "ShipBeaconPole", Vector3.new(0.5, 4.5, 0.5), CFrame.new(cn.crossX + s * (cn.crossW / 2 + 1), 2.25, qz), C(60, 64, 72), M.Metal)
+		CollectionService:AddTag(beacon, "ShipBeacon")
+	end
+	Part(f.StreetProps, "QuayEnd", Vector3.new(1.2, 3.6, 2 * cn.halfW + 2.4), CFrame.new(xb + 0.6, 1.8, cz), C(150, 150, 156), M.Concrete)
+	Part(f.Roads, "Gangway", Vector3.new(cn.crossW, 0.4, 2 * cn.halfW + 1.2), CFrame.new(cn.crossX, 0.3, cz), C(150, 104, 62), M.Wood)
+	local lane = Part(f.StreetProps, "ShipLane", Vector3.new(2, 1, 2), CFrame.new(cn.crossX, 0.5, cz), C(255, 255, 255), M.SmoothPlastic, { t = 1, collide = false })
+	lane:SetAttribute("OutX", xa - D.ship.len)
+	lane:SetAttribute("BerthX", cn.crossX + 4)
+	CollectionService:AddTag(lane, "ShipLane")
+	local warnSign = Part(f.StreetProps, "ShipSign", Vector3.new(cn.crossW, 2.6, 0.5), CFrame.new(cn.crossX, 7.6, cz - cn.halfW - 0.6), C(255, 200, 40), M.SmoothPlastic)
+	Label(warnSign, Enum.NormalId.Front, "SHIP CROSSING", C(28, 28, 32))
+	Label(warnSign, Enum.NormalId.Back, "SHIP CROSSING", C(28, 28, 32))
+	table.insert(ctx.foot, { x1 = xa, x2 = xb + 4, z1 = cz - cn.halfW - 4, z2 = cz + cn.halfW + 4 })
+end
+
 local function buildZone(ctx, zid)
 	local f = ctx.f
 	local zone = MapConfig.Zones[zid]
@@ -1639,6 +1725,9 @@ local function buildZone(ctx, zid)
 		buildRiver(ctx, riv, pal)
 	end
 
+	if zid == "docks" then
+		buildDocksExtras(ctx, zone, pal)
+	end
 	local blocks = MapConfig.ZoneBlocks(zid)
 	for _, blk in ipairs(blocks) do
 		if not (riv and blk[1] < riv.z2 and blk[2] > riv.z1) then

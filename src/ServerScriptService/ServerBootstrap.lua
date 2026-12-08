@@ -147,7 +147,7 @@ local S = {}
 local names = { Data = "DataService", Inventory = "InventoryService", Base = "BaseService", PartSpawn = "PartSpawnService",
 	Traffic = "TrafficService", Capture = "CaptureService", Cars = "CarCollectionService", Income = "IncomeService",
 	Upgrade = "UpgradeService", Zone = "ZoneService", Warp = "WarpService", Shop = "ShopService", Donate = "DonateService",
-	HotDrop = "HotDropService", Contracts = "ContractService", Gears = "GearService", Mechanic = "MechanicService", Boss = "BossService", Rebirth = "RebirthService", Leaderboard = "LeaderboardService", Checkpoint = "CheckpointService", Rewards = "RewardsService", Trade = "TradeService", Trap = "TrapService", Owner = "OwnerService", Falling = "FallingCarService" }
+	HotDrop = "HotDropService", Contracts = "ContractService", Gears = "GearService", Mechanic = "MechanicService", Boss = "BossService", Rebirth = "RebirthService", Leaderboard = "LeaderboardService", Checkpoint = "CheckpointService", Rewards = "RewardsService", Trade = "TradeService", Trap = "TrapService", Owner = "OwnerService", Falling = "FallingCarService", Heavy = "HeavyLootService", Docks = "DocksService" }
 for key, moduleName in pairs(names) do
 	S[key] = require(Services:WaitForChild(moduleName))
 end
@@ -193,6 +193,7 @@ Net.Get("Rebirth").OnServerEvent:Connect(function(p) S.Rebirth.Do(p) end)
 Net.Get("SetSkin").OnServerEvent:Connect(function(p, id) S.Rebirth.Skin(p, id) end)
 Net.Get("TokenPerk").OnServerEvent:Connect(function(p, id) S.Rebirth.TokenPerk(p, id) end)
 Net.Get("BossThrow").OnServerEvent:Connect(function(p) S.Boss.Throw(p) end)
+Net.Get("HeavyDrop").OnServerEvent:Connect(function(p) S.Heavy.Drop(p) end)
 Net.Get("UpgradeTrap").OnServerEvent:Connect(function(p) S.Trap.Upgrade(p) end)
 Net.Get("ApplyGear").OnServerEvent:Connect(function(p, uid, id) S.Gears.Apply(p, uid, id) end)
 -- owner-only test toggles: OwnerService re-checks the owner and the arguments

@@ -17,17 +17,18 @@ function Capture.Init(hub)
 end
 
 -- v28: counts = { partId = n }; rarity = average part rarity, capped by the part count (CarConfig.RollParts)
-function Capture.Roll(counts, r1, r2, pity, luck, r3)
-	return CarConfig.RollParts(counts, pity or 0, r1, r2, luck, r3)
+function Capture.Roll(counts, r1, r2, pity, luck, r3, bias)
+	return CarConfig.RollParts(counts, pity or 0, r1, r2, luck, r3, bias)
 end
 
 -- one car from a throw of `counts` parts, with pity + luck; records discovery. Returns rarity, def, isNew, bonus, pityUsed
 -- (pityUsed = the pity floor lifted this car)
-local function rollOne(s, counts)
+local function rollOne(s, counts, bias)
 	local d = s.data
-	-- luck widens the +1 tier step (perks, tokens, Lucky Hour, platform, gears; capped x3)
+	-- luck widens the +1 tier step (perks, tokens, Lucky Hour, platform, gears; capped x3); v31: x2 Luck event
+	local luck = S.Shop.LuckMult(s) * (S.Events and S.Events.Mult("luck") or 1)
 	local rarity, def, pityUsed =
-		Capture.Roll(counts, rng:NextNumber(), rng:NextNumber(), d.pity, S.Shop.LuckMult(s), rng:NextNumber())
+		Capture.Roll(counts, rng:NextNumber(), rng:NextNumber(), d.pity, luck, rng:NextNumber(), bias)
 	-- pity resets only when an Epic+ actually drops: a throw too small for Epic keeps it for the next one
 	if CarConfig.IsHighTier(rarity) then
 		d.pity = 0
@@ -114,7 +115,9 @@ function Capture.Throw(player)
 	for id, n in pairs(plan) do
 		S.Inventory.SpendBanked(player, id, n)
 	end
-	local rarity, def, isNew, bonus, pityUsed = rollOne(s, plan)
+	-- v31 heavy loot: one of each banked heavy part steers the car style inside the rolled rarity
+	local bias, heavyUsed = S.Heavy.TakeBias(s)
+	local rarity, def, isNew, bonus, pityUsed = rollOne(s, plan, bias)
 	local r = { partId = bestPart, typeId = def.id, rarity = rarity, isNew = isNew, bonus = bonus }
 	local copy = not isNew and bestCopy(d, def.id)
 	local showcaseCar
@@ -151,7 +154,7 @@ function Capture.Throw(player)
 	S.Base.RefreshAll(player)
 	Net.Get("ThrowResult"):FireClient(player, {
 		partId = r.partId, typeId = r.typeId, uid = r.uid, rarity = r.rarity, slot = r.slot, isNew = r.isNew, bonus = r.bonus,
-		merged = r.merged, sold = r.sold, pityUsed = pityUsed, parts = total, plan = plan, -- plan: the void throw shows these parts
+		merged = r.merged, sold = r.sold, pityUsed = pityUsed, parts = total, plan = plan, heavy = heavyUsed, -- plan: the void throw shows these parts
 		showcaseUid = showcaseCar and showcaseCar.uid, showcaseSlot = showcaseCar and showcaseCar.parkedSlot,
 		showcaseIncome = showcaseCar and CarConfig.CarIncome(showcaseCar),
 		animTime = animTime, speed = EconomyConfig.ThrowAnimTime / animTime,

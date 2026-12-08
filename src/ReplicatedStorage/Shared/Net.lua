@@ -33,6 +33,7 @@ Net.Names = {
 	"BossThrow",
 	"StudioTest",
 	"FallingCar",
+	"HeavyDrop",
 	"BossFx",
 	"Rebirth",
 	"SetSkin",

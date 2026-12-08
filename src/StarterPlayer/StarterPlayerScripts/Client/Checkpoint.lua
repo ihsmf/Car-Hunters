@@ -6,6 +6,7 @@ local Net = require(Shared:WaitForChild("Net"))
 local MapConfig = require(Shared:WaitForChild("MapConfig"))
 local Util = require(Shared:WaitForChild("Util"))
 local Strings = require(Shared:WaitForChild("Strings"))
+local PartConfig = require(Shared:WaitForChild("PartConfig"))
 
 local T = Strings.T
 local CP = {}
@@ -58,6 +59,24 @@ local function show(o)
 	local banked = math.floor(o.carried * o.combo * o.risk + 0.5)
 	K.text(card, { Text = string.format("You carry <b>%d parts</b>  ·  combo %s  ·  risk %s", o.carried, fmtMult(o.combo), fmtMult(o.risk)), Font = K.BODY, TextSize = 19, TextColor3 = P.ink,
 		RichText = true, Position = UDim2.fromOffset(28, 84), Size = UDim2.new(1, -56, 0, 26), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 82 })
+	-- v31 docks: a rare heavy part behind the timed gate next to this checkpoint (save now, or risk it for the part)
+	if o.prize and o.prize.id and not o.heavy then
+		local def = PartConfig.Heavy[o.prize.id]
+		local line = K.text(card, { Text = "", Font = K.BODY, TextSize = 16, TextColor3 = P.red, RichText = true, Position = UDim2.fromOffset(28, 106), Size = UDim2.new(1, -56, 0, 17),
+			TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 82 })
+		task.spawn(function()
+			while open == dim and line.Parent do
+				local left = math.max(0, math.ceil((o.prize.untilT or 0) - workspace:GetServerTimeNow()))
+				local gate = o.prize.open and string.format("gate closes in <b>%ds</b>", left) or string.format("gate opens in <b>%ds</b> (or the back way, through traffic)", left)
+				line.Text = string.format("%s <b>%s</b> behind the TIMED GATE nearby: %s", def and def.emoji or "", def and string.upper(def.name) or "RARE PART", gate)
+				if left <= 0 then
+					o.prize.open = not o.prize.open
+					o.prize.untilT = workspace:GetServerTimeNow() + (o.prize.open and MapConfig.Docks.gateOpen or MapConfig.Docks.gateClosed)
+				end
+				task.wait(0.25)
+			end
+		end)
+	end
 	-- two big choice cards
 	local function choice(x, color, title, lines, btnText, enabled, onPick)
 		-- white card with ink outline + shadow, the choice colour as a top strip (grey when not possible)

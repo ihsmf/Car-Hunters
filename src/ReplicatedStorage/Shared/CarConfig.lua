@@ -344,7 +344,9 @@ end
 
 -- one car from a throw of `counts` (r1, r2, r3 in [0, 1); luck = multiplier >= 1, see noiseOdds).
 -- Returns rarity, def, pityHit (true when the pity floor lifted the result)
-function CarConfig.RollParts(counts, pity, r1, r2, luck, r3)
+-- bias (v31 heavy loot, optional): { style = weight } - cars of that style weigh more in the rolled rarity's pool;
+-- the rarity itself is decided before and never changes
+function CarConfig.RollParts(counts, pity, r1, r2, luck, r3, bias)
 	local n, avg, cap = CarConfig.ThrowStats(counts)
 	local tier = 1
 	if n then
@@ -372,8 +374,27 @@ function CarConfig.RollParts(counts, pity, r1, r2, luck, r3)
 	end
 	local rarity = CarConfig.RarityOrder[tier]
 	local pool = CarConfig.ByRarity[rarity]
-	local def = pool[math.floor((r2 or 0) * #pool) + 1] or pool[#pool]
+	local def = CarConfig.PickInPool(pool, r2 or 0, bias)
 	return rarity, def, pityHit
+end
+
+-- one car of a rarity's pool from r in [0, 1): uniform, or weighted by style (bias = { style = weight })
+function CarConfig.PickInPool(pool, r, bias)
+	if bias then
+		local total = 0
+		for _, def in ipairs(pool) do
+			total = total + (bias[def.style] or 1)
+		end
+		local x, acc = r * total, 0
+		for _, def in ipairs(pool) do
+			acc = acc + (bias[def.style] or 1)
+			if x < acc then
+				return def
+			end
+		end
+		return pool[#pool]
+	end
+	return pool[math.floor(r * #pool) + 1] or pool[#pool]
 end
 
 -- the most likely rarity of a ChancesForParts row (ties go to the rarer one)

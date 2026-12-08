@@ -93,6 +93,7 @@ function Inv.Bank(player)
 		end
 	end
 	local zones = s.carriedZones or {}
+	local heavy = S.Heavy and S.Heavy.Bank(player, s) -- v31 heavy loot: banked as is (no combo extra)
 	s.carried = {}
 	s.carriedZones = {}
 	s.run = { picked = 0, mult = 1 }
@@ -111,8 +112,10 @@ function Inv.Bank(player)
 		end
 		S.Contracts.Progress(player, "speed", secs)
 		S.Data.Push(player)
+	elseif heavy then
+		S.Data.Push(player)
 	end
-	return moved > 0
+	return moved > 0 or heavy == true
 end
 
 function Inv.HasBanked(s, partId, n)
@@ -145,6 +148,9 @@ function Inv.OnDeath(player)
 	end
 	s.carriedZones = {}
 	s.run = { picked = 0, mult = 1 }
+	if S.Heavy then
+		S.Heavy.Lose(player) -- the heavy part in your hands goes too
+	end
 	if lost > 0 then
 		s.lastLost = lostTable -- the "Insurance" product can give it back
 		S.Data.Notify(player, "lost", { lost }, "error")
@@ -171,7 +177,7 @@ function Inv.Start()
 			task.wait(0.5)
 			for _, player in ipairs(Players:GetPlayers()) do
 				local s = S.Data.Get(player)
-				if s and s.ready and Inv.CarriedTotal(s) > 0 then
+				if s and s.ready and (Inv.CarriedTotal(s) > 0 or s.heavy) then
 					local hrp = S.Data.GetRoot(player)
 					if hrp and hrp.Position.Z < MapConfig.PlazaEndZ then
 						Inv.Bank(player)

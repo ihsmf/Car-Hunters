@@ -63,6 +63,7 @@ local function newProfile(isNew)
 			end
 			return t
 		end)(),
+		heavy = {}, -- v31 banked heavy loot (PartConfig.Heavy id -> count), used up by the next platform throw
 		unlockedZones = { city = true },
 		garageSlotCount = EconomyConfig.StartSlots,
 		floors = 1,
@@ -123,6 +124,12 @@ local function sanitize(raw)
 	if type(raw.parts) == "table" then
 		for id in pairs(PartConfig.Parts) do
 			p.parts[id] = toCount(raw.parts[id], 1e6)
+		end
+	end
+	if type(raw.heavy) == "table" then
+		for id in pairs(PartConfig.Heavy) do
+			local n = toCount(raw.heavy[id], 1000)
+			p.heavy[id] = n > 0 and n or nil
 		end
 	end
 	if type(raw.unlockedZones) == "table" then

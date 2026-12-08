@@ -131,6 +131,7 @@ GarageView.Start(UI, CineFx) -- v30 garage menu mode (HUD GARAGE button + termin
 ZoneFx.Start()
 BossFx.Start(UI, CineFx)
 require(Client:WaitForChild("FallFx")).Start(UI) -- highway: cars falling from the sky
+require(Client:WaitForChild("DocksFx")).Start(UI) -- docks: vault gate timer, ship crossing, heavy-loot DROP
 Checkpoint.Start(UI, CineFx)
 Rewards.Start(UI)
 local cameraRow = Settings.Start(UI)

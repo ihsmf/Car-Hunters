@@ -89,4 +89,17 @@ PartConfig.Cooldowns = { safe = { 45, 70 }, risky = { 60, 95 }, road = { 50, 80 
 PartConfig.CrateAmount = { road = 2 } -- road crates hold several parts
 PartConfig.CrateAmountTier = { [2] = 3, [3] = 4 } -- deeper districts: fatter crates
 
+-- v31 heavy loot (docks vault): carried in both hands, one at a time, never in the backpack count. Slows you
+-- (HeavySpeedMul / HeavyJumpMul, client SpeedLanes), can be dropped (G / DROP) and picked up again, lost on a crash.
+-- Banked into data.heavy; the next platform throw uses one of each and favours that car style inside the rolled
+-- rarity (CarConfig.RollParts bias): never changes the rarity itself. Not counted as boss-throw parts.
+PartConfig.Heavy = {
+	sport_engine = { id = "sport_engine", name = "Sport Engine", emoji = "🏎️", color = C(230, 60, 50), bias = "sport", model = "R_SportEngine" },
+	offroad_susp = { id = "offroad_susp", name = "Off-road Suspension", emoji = "🛻", color = C(90, 160, 70), bias = "suv", model = "R_OffroadSusp" },
+}
+PartConfig.HeavyOrder = { "sport_engine", "offroad_susp" }
+PartConfig.HeavySpeedMul = 0.65 -- walk speed while carrying
+PartConfig.HeavyJumpMul = 0.55 -- jump height while carrying
+PartConfig.HeavyBias = 4 -- weight of matching-style cars in the rarity's pool (others weigh 1)
+
 return PartConfig

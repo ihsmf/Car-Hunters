@@ -3,7 +3,7 @@ local C = Color3.fromRGB
 local MapConfig = {}
 
 MapConfig.Seed = 12345
-MapConfig.Version = 24 -- bump when the map changes: a saved older GeneratedMap is rebuilt at server start
+MapConfig.Version = 25 -- bump when the map changes: a saved older GeneratedMap is rebuilt at server start
 MapConfig.MapHalfWidth = 190
 MapConfig.StartZ = -330
 MapConfig.EndZ = 1056 -- recomputed below once every district is placed
@@ -153,6 +153,19 @@ MapConfig.Roads = {
 -- Highway hazard: cars fall from the sky onto the roads (FallingCarService + client FallFx). A red ring with a
 -- shrinking outline marks the spot for `warn` seconds; only the ring at the impact moment wrecks. One at a time.
 MapConfig.FallingCars = { zone = "highway", warn = 1.6, radius = 7, every = { 3.5, 6 }, spread = 22, kinds = { "sedan", "sport", "minibus", "supercar" } }
+
+-- Docks extras (BuildCityMap builds them, DocksService runs them). Offsets are from the docks zone's zMin / zMax.
+--   vault: a fenced yard next to the checkpoint with a rare heavy part on a pedestal behind a timed gate (west side,
+--          facing the run). A rear opening at the east end of its south fence (onto the truck road) is the long
+--          detour through traffic when the gate is shut: never a dead end, and the gate never wrecks anyone.
+--   canal: a short canal across the west half with one gangway; a container ship periodically sails in and berths
+--          across the gangway (beacons + horn + countdown first). The east half is the always-open way round.
+MapConfig.Docks = {
+	vault = { x1 = 52, x2 = 88, zFromMax1 = 38, zFromMax2 = 12, gateW = 12, rearW = 10 },
+	gateOpen = 25, gateClosed = 35, prizeRespawn = 45, prizes = { { "sport_engine", 0.65 }, { "offroad_susp", 0.35 } },
+	canal = { zFromMin = 20, halfW = 5, xEnd = -24, crossX = -70, crossW = 12 },
+	ship = { len = 64, width = 10, speed = 26, warn = 6, berth = 9, away = { 30, 45 } },
+}
 
 -- Tier 2-3 districts and the three boss arenas. style = which Tier 1 look the builder reuses.
 -- Each road: { off from zMin, lanesPerSide, laneWidth, speed, spacing, kinds, [loop, count, weave, surge] }

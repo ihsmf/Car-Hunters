@@ -29,7 +29,7 @@ end
 
 local function offer(player, pad)
 	local s = S.Data.Get(player)
-	if not s or not s.ready or S.Inventory.CarriedTotal(s) <= 0 then
+	if not s or not s.ready or (S.Inventory.CarriedTotal(s) <= 0 and not s.heavy) then
 		return
 	end
 	local zid = pad:GetAttribute("ZoneId")
@@ -46,6 +46,7 @@ local function offer(player, pad)
 		zone = zid, nextZone = nz, nextOpen = open, price = req and req.cost or nil,
 		carried = S.Inventory.CarriedTotal(s), combo = (s.run and s.run.mult) or 1,
 		risk = risk, nextRisk = math.min(CP.MaxRisk, risk + CP.RiskStep),
+		heavy = s.heavy, prize = S.Docks and S.Docks.PrizeInfo(zid) or nil, -- v31 docks: rare part behind the timed gate
 	})
 end
 
@@ -60,7 +61,7 @@ function CP.Choose(player, choice)
 	if not hrp or (hrp.Position - cp.pad.Position).Magnitude > 60 or os.clock() - cp.at > 60 then
 		return
 	end
-	if S.Inventory.CarriedTotal(s) <= 0 then
+	if S.Inventory.CarriedTotal(s) <= 0 and not s.heavy then
 		return
 	end
 	if choice == "save" then

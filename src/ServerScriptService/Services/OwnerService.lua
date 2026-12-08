@@ -167,6 +167,9 @@ OwnerService.Tests = {
 	fall = function(p)
 		S.Falling.Force(p)
 	end,
+	gate = function()
+		S.Docks.Test()
+	end,
 }
 function OwnerService.StudioTest(player, key, arg)
 	if not RunService:IsStudio() or not Owner.Is(player) or type(key) ~= "string" then
