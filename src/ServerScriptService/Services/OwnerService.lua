@@ -176,6 +176,9 @@ OwnerService.Tests = {
 	barrier = function() -- v31: industrial boom gate drops in 2.5 s
 		require(Shared:WaitForChild("TrafficMath")).TestBarrier(2.5)
 	end,
+	gust = function() -- v31: desert wind gust in 3.5 s (full warning first)
+		require(Shared:WaitForChild("TrafficMath")).TestGust(3.5)
+	end,
 }
 function OwnerService.StudioTest(player, key, arg)
 	if not RunService:IsStudio() or not Owner.Is(player) or type(key) ~= "string" then

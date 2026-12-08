@@ -22,7 +22,7 @@ function Traffic.HitTest(pos, t, roadIdx, margin)
 	margin = margin or 0
 	local groundY = MapConfig.RoadTopY
 	for _, lane in ipairs(TrafficMath.RoadLanes[roadIdx]) do
-		if math.abs(pos.Z - lane.z) < 7 + (lane.weaveA or 0) + (lane.lcA or 0) + 24 + margin then
+		if math.abs(pos.Z - lane.z) < 7 + (lane.weaveA or 0) + (lane.lcA or 0) + (lane.driftA or 0) + 24 + margin then
 			for k = 1, lane.count do
 				local kind = VehicleKinds[lane.kinds[k]]
 				local dz = math.abs(pos.Z - TrafficMath.CarZ(lane, k, t))

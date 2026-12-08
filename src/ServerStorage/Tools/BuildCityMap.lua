@@ -1142,6 +1142,59 @@ local function hazardSign(ctx, road, x, text, color)
 	Label(sign, Enum.NormalId.Back, text, C(20, 20, 24))
 end
 
+-- v31 Desert: concrete cover blocks (MapConfig.Gust.blocks, the same list the push reads) and wind vanes on the
+-- sidewalks: an arrow that turns to the coming gust + a wind sock (Client Hazards animates both, countdown included)
+local function buildGustProps(ctx, zone)
+	local f = ctx.f
+	local g = MapConfig.Gust
+	for _, b in ipairs(g.blocks) do
+		local y0 = 0.8 -- sidewalk / median top
+		local cf = CFrame.new(b.x, y0 + b.h / 2, b.z)
+		local blk = Prefabs.FromTemplate("R_CoverBlock", f.StreetProps, CFrame.new(b.x, y0, b.z)) -- Blender (make_rush.py)
+		if not blk then
+			blk = Part(f.StreetProps, "CoverBlock", Vector3.new(b.w, b.h, b.d), cf, C(176, 170, 160), M.Concrete)
+			for _, s in ipairs({ -1, 1 }) do
+				Part(f.StreetProps, "CoverStripe", Vector3.new(b.w + 0.1, 0.6, 0.1), cf * CFrame.new(0, b.h / 2 - 0.6, s * (b.d / 2 + 0.03)), C(255, 190, 40), M.SmoothPlastic, { collide = false, cast = false })
+			end
+		end
+		table.insert(ctx.foot, { x1 = b.x - b.w / 2 - 1, x2 = b.x + b.w / 2 + 1, z1 = b.z - b.d / 2 - 1, z2 = b.z + b.d / 2 + 1 })
+	end
+	for _, rid in ipairs(zone.roads) do
+		local road = MapConfig.Roads[rid]
+		for _, s in ipairs({ -1, 1 }) do
+			for _, x in ipairs({ -40, 54 }) do
+				local z = road.z + s * (road.width / 2 + 4.5)
+				Part(f.StreetProps, "WindVanePole", Vector3.new(0.5, 11, 0.5), CFrame.new(x, 0.8 + 5.5, z), C(52, 56, 64), M.Metal)
+				local vane = Instance.new("Model")
+				vane.Name = "WindVane"
+				local top = CFrame.new(x, 11.6, z)
+				local hub = Part(vane, "VaneHub", Vector3.new(0.9, 0.9, 0.9), top, C(40, 40, 46), M.Metal, { collide = false })
+				-- arrow along +Z from the hub (the client turns it): shaft + two head bars, white with a black edge
+				local arrow = Instance.new("Model")
+				arrow.Name = "WindArrow"
+				Part(arrow, "ArrowShaft", Vector3.new(0.5, 0.9, 6), top * CFrame.new(0, 1.6, 0), C(250, 250, 250), M.SmoothPlastic, { collide = false })
+				for _, k in ipairs({ -1, 1 }) do
+					Part(arrow, "ArrowHead", Vector3.new(0.5, 0.9, 3), top * CFrame.new(0, 1.6, 2.6) * CFrame.Angles(0, k * math.rad(40), 0) * CFrame.new(0, 0, -1.2), C(250, 250, 250), M.SmoothPlastic, { collide = false })
+				end
+				arrow.PrimaryPart = Part(arrow, "ArrowPivot", Vector3.new(0.4, 0.4, 0.4), top * CFrame.new(0, 1.6, 0), C(40, 40, 46), M.Metal, { collide = false, t = 1 })
+				arrow.Parent = vane
+				-- wind sock: four tapering bands, red / white, hanging from the hub along +Z
+				local sock = Instance.new("Model")
+				sock.Name = "WindSock"
+				for i = 0, 3 do
+					local r = 1.5 - i * 0.25
+					Part(sock, "SockBand", Vector3.new(1.4, r, r), top * CFrame.new(0, -0.6, 0.8 + i * 1.4) * CFrame.Angles(0, math.pi / 2, 0), (i % 2 == 0) and C(230, 60, 40) or C(245, 245, 245), M.Fabric, { collide = false, shape = CYL })
+				end
+				sock.PrimaryPart = Part(sock, "SockPivot", Vector3.new(0.4, 0.4, 0.4), top * CFrame.new(0, -0.6, 0), C(40, 40, 46), M.Metal, { collide = false, t = 1 })
+				sock.Parent = vane
+				vane.PrimaryPart = hub
+				vane.Parent = f.StreetProps
+				CollectionService:AddTag(vane, "WindVane")
+			end
+		end
+	end
+end
+
 local buildRail, buildRiver, buildArena -- forward
 local function buildRoad(ctx, road, pal, zid)
 	local f = ctx.f
@@ -1269,6 +1322,9 @@ local function buildRoad(ctx, road, pal, zid)
 	end
 	if road.packs then
 		hazardSign(ctx, road, -14, "RACERS IN PACKS - CROSS AFTER THE FLAG", C(255, 210, 40))
+	end
+	if MapConfig.Gust and road.zone == MapConfig.Gust.zone then
+		hazardSign(ctx, road, -14, "WIND GUSTS - HIDE BEHIND THE CONCRETE", C(255, 160, 50))
 	end
 	if zid == "highway" then
 		for _, s in ipairs({ -1, 1 }) do
@@ -1842,6 +1898,9 @@ local function buildZone(ctx, zid)
 
 	if zid == "docks" then
 		buildDocksExtras(ctx, zone, pal)
+	end
+	if MapConfig.Gust and zid == MapConfig.Gust.zone then
+		buildGustProps(ctx, zone)
 	end
 	local blocks = MapConfig.ZoneBlocks(zid)
 	for _, blk in ipairs(blocks) do

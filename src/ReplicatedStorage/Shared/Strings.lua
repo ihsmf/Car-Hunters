@@ -30,7 +30,7 @@ local en = {
 	zone_desc_city = "Calm streets. Bolts and tires.", zone_desc_highway = "Fast lanes. Tires, engines, turbos.",
 	zone_desc_industrial = "Heavy trucks. Engines and turbos.", zone_desc_neon = "Night racers. Turbos and cores.",
 	zone_desc_scrapyard = "BOSS: Crusher the monster truck. Throw parts to scare it!",
-	zone_desc_docks = "Freight trains cross the docks. Watch the lights!", zone_desc_desert = "Three-lane highway + sandstorms.",
+	zone_desc_docks = "Freight trains cross the docks. Watch the lights!", zone_desc_desert = "Three-lane highway + wind gusts. Hide behind the concrete!",
 	zone_desc_bridge = "Narrow bridges over a deep river. Don't fall!", zone_desc_airport = "Taxiing jets. Stay out of the blast!",
 	zone_desc_canyon = "BOSS: Juggernaut. Faster, wider, angrier.",
 	zone_desc_circuit = "Race cars at 110 studs/s. Gears drop here.", zone_desc_drift = "Cars weave between lanes. Gears drop.",

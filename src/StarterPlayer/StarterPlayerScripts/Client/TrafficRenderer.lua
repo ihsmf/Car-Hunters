@@ -159,7 +159,7 @@ function Renderer.Start()
 							if lane.dir < 0 then
 								cf = cf * flip
 							end
-							if lane.weaveA or lane.lc then -- drift weave / v31 neon lane change
+							if lane.weaveA or lane.lc or lane.drift then -- drift weave + arcs / v31 neon lane change
 								cf = cf * CFrame.Angles(0, TrafficMath.CarYaw(lane, k, t), 0)
 							end
 							if lane.packs and math.abs(x) > -TrafficMath.MinX - 1 then

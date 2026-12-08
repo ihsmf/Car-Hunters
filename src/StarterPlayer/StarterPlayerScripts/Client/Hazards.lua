@@ -3,9 +3,12 @@
 --   Industrial: boom gates lower / rise, walk lights READY -> WALK (countdown) -> HURRY -> STOP
 --   Neon: blinking corner lights + a chevron above every car that is about to change lanes (and back)
 --   Circuit: the LAST car of each pack carries a tall checkered flag; cross once it has passed
+--   Desert: wind vanes turn to the coming gust (arrow + sock) with a countdown, a HUD arrow in the district; the gust
+--           push itself is applied here (client movement, TrafficMath.GustStep: capped, never off a kerb into a lane)
 -- Every warning uses words / shapes / motion, never colour alone, and none needs sound.
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
+local Players = game:GetService("Players")
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -308,6 +311,164 @@ local function circuit(t, lanes)
 	sweep(p)
 end
 
+---------------------------------------------------------------- Desert
+local G = MapConfig.Gust
+local vanes = {}
+local function vaneTag(v)
+	if v:IsA("Model") then
+		local arrow, sock = v:FindFirstChild("WindArrow"), v:FindFirstChild("WindSock")
+		if arrow and sock and arrow.PrimaryPart and sock.PrimaryPart then
+			local bb = Instance.new("BillboardGui")
+			bb.Size = UDim2.fromOffset(150, 40)
+			bb.StudsOffsetWorldSpace = Vector3.new(0, 4.2, 0)
+			bb.MaxDistance = 300
+			local tl = Instance.new("TextLabel")
+			tl.Size = UDim2.fromScale(1, 1)
+			tl.BackgroundColor3 = DARK
+			tl.BackgroundTransparency = 0.2
+			tl.TextColor3 = AMBER
+			tl.Font = Enum.Font.GothamBlack
+			tl.TextScaled = true
+			tl.Text = ""
+			tl.Parent = bb
+			bb.Parent = v.PrimaryPart
+			vanes[v] = { arrow = arrow, sock = sock, a0 = arrow:GetPivot(), s0 = sock:GetPivot(), label = tl, bb = bb }
+		end
+	end
+end
+
+local hud
+local function gustHud()
+	if hud then
+		return hud
+	end
+	local pg = Players.LocalPlayer:WaitForChild("PlayerGui")
+	local sg = Instance.new("ScreenGui")
+	sg.Name = "GustHud"
+	sg.ResetOnSpawn = false
+	sg.IgnoreGuiInset = true
+	sg.Enabled = false
+	sg.Parent = pg
+	local box = Instance.new("Frame")
+	box.AnchorPoint = Vector2.new(0.5, 0)
+	box.Position = UDim2.new(0.5, 0, 0, 96)
+	box.Size = UDim2.fromOffset(210, 58)
+	box.BackgroundColor3 = DARK
+	box.BackgroundTransparency = 0.25
+	box.Parent = sg
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 12)
+	corner.Parent = box
+	local arrow = Instance.new("TextLabel")
+	arrow.BackgroundTransparency = 1
+	arrow.Size = UDim2.fromOffset(52, 52)
+	arrow.Position = UDim2.fromOffset(4, 3)
+	arrow.Font = Enum.Font.GothamBlack
+	arrow.TextScaled = true
+	arrow.Text = "⬆"
+	arrow.TextColor3 = WHITE
+	arrow.Parent = box
+	local word = Instance.new("TextLabel")
+	word.BackgroundTransparency = 1
+	word.Size = UDim2.new(1, -62, 1, -8)
+	word.Position = UDim2.fromOffset(58, 4)
+	word.Font = Enum.Font.GothamBlack
+	word.TextScaled = true
+	word.TextXAlignment = Enum.TextXAlignment.Left
+	word.TextColor3 = AMBER
+	word.Parent = box
+	hud = { gui = sg, arrow = arrow, word = word }
+	return hud
+end
+
+local lastVaneText
+local function desert(t, camCF, hrp)
+	local st, left, dir, strength = TrafficMath.GustState(t)
+	local now = os.clock()
+	local blink = math.floor(now * 3) % 2 == 0
+	-- vanes: the arrow points to where the wind blows (the coming gust while warning), bobbing towards it; the sock
+	-- hangs down while calm and streams out in the gust
+	local text
+	if st == "warn" then
+		text = string.format("GUST IN %d", math.ceil(left))
+	elseif st == "gust" then
+		text = "GUST!"
+	else
+		text = ""
+	end
+	local yaw = (dir > 0) and 0 or math.pi
+	local bob = (st == "warn") and math.sin(now * 8) * 0.6 or 0
+	local lift = (st == "gust") and (0.25 + 0.75 * strength) or ((st == "warn") and 0.25 or 0)
+	local camZ = camCF.Position.Z
+	local near = camZ > G.z1 - 260 and camZ < G.z2 + 120
+	if near then
+		for _, v in pairs(vanes) do
+			local a = CFrame.new(v.a0.Position) * CFrame.Angles(0, yaw, 0) * CFrame.new(0, 0, bob)
+			if (v.arrow:GetPivot().Position - a.Position).Magnitude > 1e-3 or v.arrow:GetPivot().LookVector:Dot(a.LookVector) < 0.999 then
+				v.arrow:PivotTo(a)
+			end
+			local flap = (st == "gust") and math.sin(now * 14) * 0.08 or 0
+			local sk = CFrame.new(v.s0.Position) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(math.rad(80) * (1 - lift) + flap, 0, 0)
+			if v.sock:GetPivot().LookVector:Dot(sk.LookVector) < 0.9999 then
+				v.sock:PivotTo(sk)
+			end
+		end
+		local vt = text .. ((st == "warn" and blink) and "!" or "")
+		if vt ~= lastVaneText then
+			lastVaneText = vt
+			for _, v in pairs(vanes) do
+				v.label.Text = text
+				v.bb.Enabled = text ~= ""
+				v.label.TextColor3 = (st == "gust") and RED or AMBER
+			end
+		end
+	end
+	-- HUD (inside the district only): an arrow turned to the wind as seen from the camera + words
+	local h = gustHud()
+	local pos = hrp and hrp.Position
+	local inside = pos and pos.Z > G.z1 and pos.Z < G.z2
+	local show = inside and st ~= "calm"
+	if h.gui.Enabled ~= show then
+		h.gui.Enabled = show
+	end
+	if show then
+		local look = camCF.LookVector
+		local fwd = Vector3.new(look.X, 0, look.Z)
+		if fwd.Magnitude > 1e-3 then
+			fwd = fwd.Unit
+			local right = Vector3.new(-fwd.Z, 0, fwd.X)
+			local w = Vector3.new(0, 0, dir)
+			h.arrow.Rotation = math.deg(math.atan2(w:Dot(right), w:Dot(fwd)))
+		end
+		local sheltered = st == "gust" and TrafficMath.GustSheltered(pos.X, pos.Z, dir)
+		local word = (st == "warn") and string.format("GUST IN %.1f", left) or (sheltered and "SHELTERED" or "GUST - PUSHING")
+		if h.word.Text ~= word then
+			h.word.Text = word
+		end
+		h.word.TextColor3 = (st == "gust" and not sheltered) and RED or (sheltered and GREEN or AMBER)
+		h.arrow.TextTransparency = (st == "warn" and not blink) and 0.5 or 0
+	end
+end
+
+-- client movement: the gust push (desert), straight along z
+local function push(dt)
+	local char = Players.LocalPlayer.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hrp or not hum or hum.Health <= 0 or hum.Sit or hrp.Anchored then
+		return
+	end
+	local p = hrp.Position
+	local t = TrafficMath.Now()
+	local dz = 0
+	if G and p.Z > G.z1 - 2 and p.Z < G.z2 + 2 then
+		dz = TrafficMath.GustStep(p.X, p.Z, t, dt)
+	end
+	if dz ~= 0 then
+		hrp.CFrame = hrp.CFrame + Vector3.new(0, 0, dz)
+	end
+end
+
 function Hazards.Start()
 	folder = Instance.new("Folder")
 	folder.Name = "HazardTelegraphs"
@@ -331,7 +492,19 @@ function Hazards.Start()
 		industrial(t, camZ, near)
 		neon(t, lanes)
 		circuit(t, lanes)
+		if G then
+			local char = Players.LocalPlayer.Character
+			desert(t, cam.CFrame, char and char:FindFirstChild("HumanoidRootPart"))
+		end
 	end)
+	for _, v in ipairs(CollectionService:GetTagged("WindVane")) do
+		vaneTag(v)
+	end
+	CollectionService:GetInstanceAddedSignal("WindVane"):Connect(vaneTag)
+	CollectionService:GetInstanceRemovedSignal("WindVane"):Connect(function(v)
+		vanes[v] = nil
+	end)
+	RunService.Heartbeat:Connect(push)
 end
 
 return Hazards

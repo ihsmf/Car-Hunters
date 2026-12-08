@@ -111,8 +111,8 @@ local function weather(zid, t, camPos)
 		cur = { d = atmo.Density, h = atmo.Haze, c = atmo.Color }
 	end
 	if zid == "desert" then
-		local wave = math.max(0, math.sin(t * 2 * math.pi / 40)) -- a storm front every 40 s
-		wantD, wantH, wantC = d0 + 0.45 * wave, h0 + 6 * wave, c0:Lerp(C(214, 170, 110), wave)
+		-- v31: warm tint only, no dust: nothing may hide the traffic (the gusts are shown by the wind vanes)
+		wantC = c0:Lerp(C(214, 170, 110), 0.35)
 	elseif zid == "storm" then
 		wantD, wantH, wantC = d0 + 0.4, h0 + 3, c0:Lerp(C(90, 100, 116), 0.8)
 		rate = RAIN_RATE[Perf.Level()] or 900

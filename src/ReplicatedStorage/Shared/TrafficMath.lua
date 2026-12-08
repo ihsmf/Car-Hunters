@@ -98,6 +98,9 @@ for ri, road in ipairs(MapConfig.Roads) do
 				for k = 1, n do
 					lane.weavePh[k] = rng() * 2 * math.pi
 				end
+				if road.drift and i == 1 then
+					lane.weaveA = nil -- v31 Drift: inner lanes drift in arcs instead (the median stays safe)
+				end
 			end
 			local sg = MapConfig.Surge
 			if sg then
@@ -132,6 +135,17 @@ for ri, road in ipairs(MapConfig.Roads) do
 			lane.lc = road.laneChange
 			lane.lcA = math.abs(lane.lcTarget.z - lane.z)
 			lane.lcCache = {}
+		end
+		if road.drift and lane.laneNo == 1 then
+			-- v31 Drift: inner-lane cars drift out in an arc over the outer lane of their side and back
+			for _, other in ipairs(lanes) do
+				if other.side == lane.side and other.laneNo == 2 then
+					lane.driftTarget = other
+				end
+			end
+			lane.drift = road.drift
+			lane.driftA = math.abs(lane.driftTarget.z - lane.z)
+			lane.driftCache = {}
 		end
 	end
 end
@@ -176,6 +190,9 @@ end
 
 -- v31 Studio test (OwnerService "barrier"): a replicated shift of every barrier cycle, so the gate drops on demand
 M.BarShift = 0
+-- v31 batch 2 Studio tests (replicated, read by server and clients alike): gust / drawbridge cycle shifts and a forced
+-- drift time (traffic seconds)
+M.GustShift, M.BridgeShift, M.DriftTestT = 0, 0, nil
 local function readBarShift()
 	local v = workspace:GetAttribute("BarrierShift") or 0
 	if v ~= M.BarShift then
@@ -186,6 +203,30 @@ local function readBarShift()
 			end
 		end
 	end
+	M.GustShift = workspace:GetAttribute("GustShift") or 0
+	M.BridgeShift = workspace:GetAttribute("BridgeShift") or 0
+	local d = workspace:GetAttribute("DriftTest")
+	if d ~= M.DriftTestT then
+		M.DriftTestT = d
+		for _, lane in ipairs(M.Lanes) do
+			if lane.driftCache then
+				table.clear(lane.driftCache)
+			end
+		end
+	end
+end
+
+-- server, Studio only: next desert gust in `lead` s / the first drawbridge leaf starts to BLINK in `lead` s / every
+-- inner drift-lane car with a clear outer lane drifts in `lead` s (arc preview from lead - preview)
+function M.TestGust(lead)
+	workspace:SetAttribute("GustShift", (M.Now() + lead) % MapConfig.Gust.period)
+end
+function M.TestBridge(lead)
+	local b = MapConfig.Bridge
+	workspace:SetAttribute("BridgeShift", (M.Now() + lead - b.spans[1].offset - b.open) % b.period)
+end
+function M.TestDrift(lead)
+	workspace:SetAttribute("DriftTest", M.Now() + lead)
 end
 
 -- traffic time now (use this instead of GetServerTimeNow() for car positions)
@@ -421,6 +462,80 @@ function M.TurnSignal(lane, k, t)
 	return 0
 end
 
+-- v31 Drift: cycle c (period dr.every) lets inner-lane cars (chance dr.chance) drift out over the outer lane and back
+-- in dr.dur s, only when the outer lane stays clear of the car throughout. A Studio test time (DriftTest) replaces the
+-- draws of its cycle: every car whose outer lane is clear drifts at exactly that time.
+local function driftStart(lane, k, c)
+	local dr = lane.drift
+	local cache = lane.driftCache[c]
+	if not cache then
+		trim(lane.driftCache)
+		cache = {}
+		lane.driftCache[c] = cache
+		local tgt = lane.driftTarget
+		local test = M.DriftTestT
+		local forced = test and math.floor(test / dr.every) == c
+		for kk = 1, lane.count do
+			local T
+			if forced then
+				T = test
+			elseif hash(lane.index, kk, c + 101) < dr.chance then
+				local span = dr.every - dr.dur - dr.preview - 1
+				T = c * dr.every + dr.preview + 0.4 + hash(kk, lane.index, c + 211) * span
+			end
+			if T then
+				local ok = true
+				for s = T - 0.5, T + dr.dur + 0.5, 0.25 do
+					local xk = dToX(lane, baseD(lane, kk, s))
+					for m = 1, tgt.count do
+						if math.abs(xk - dToX(tgt, baseD(tgt, m, s))) < (lane.lens[kk] + tgt.lens[m]) / 2 + 6 then
+							ok = false
+							break
+						end
+					end
+					if not ok then
+						break
+					end
+				end
+				cache[kk] = ok and T or false
+			end
+		end
+	end
+	return cache[k]
+end
+
+-- drift of car k at t: 0..1 of the way to the outer lane centre (a smooth arc out and back), and its start time T
+function M.DriftShift(lane, k, t)
+	local dr = lane.drift
+	if not dr then
+		return 0
+	end
+	local c = math.floor(t / dr.every)
+	for _, cc in ipairs({ c, c - 1 }) do
+		local T = driftStart(lane, k, cc)
+		if T and t >= T and t < T + dr.dur then
+			return (1 - math.cos(2 * math.pi * (t - T) / dr.dur)) / 2, T
+		end
+	end
+	return 0
+end
+
+-- the drift of car k previewed at t (from dr.preview s before it starts until it ends): its start time T, or nil
+function M.DriftPreview(lane, k, t)
+	local dr = lane.drift
+	if not dr then
+		return nil
+	end
+	local c = math.floor((t + dr.preview) / dr.every)
+	for _, cc in ipairs({ c, c - 1 }) do
+		local T = driftStart(lane, k, cc)
+		if T and t >= T - dr.preview and t < T + dr.dur then
+			return T
+		end
+	end
+	return nil
+end
+
 -- loop position of car k (barrier stops included)
 function M.CarD(lane, k, t)
 	local p = prog(lane, t)
@@ -436,6 +551,9 @@ end
 
 -- lane centre z of car k at time t (drift lanes weave side to side, neon cars change lanes)
 function M.CarZ(lane, k, t)
+	if lane.drift then
+		return lane.z + (lane.driftTarget.z - lane.z) * M.DriftShift(lane, k, t)
+	end
 	if lane.weaveA then
 		return lane.z + lane.weaveA * math.sin(lane.weaveW * t + lane.weavePh[k])
 	end
@@ -452,6 +570,8 @@ function M.CarYaw(lane, k, t)
 		dz = lane.weaveA * lane.weaveW * math.cos(lane.weaveW * t + lane.weavePh[k])
 	elseif lane.lc then
 		dz = (M.CarZ(lane, k, t + 0.05) - M.CarZ(lane, k, t - 0.05)) / 0.1
+	elseif lane.drift then
+		dz = 1.8 * (M.CarZ(lane, k, t + 0.05) - M.CarZ(lane, k, t - 0.05)) / 0.1 -- nose past the path: oversteer
 	else
 		return 0
 	end
@@ -466,6 +586,117 @@ function M.RoadAtZ(z, margin)
 		end
 	end
 	return nil
+end
+
+---------------------------------------------------------------- v31 Desert wind gusts (traffic clock)
+local G = MapConfig.Gust
+local function gustDir(c)
+	return (hash(c, 17, 29) < 0.5) and -1 or 1
+end
+-- gust state at traffic time t: "calm" | "warn" | "gust", seconds left in it, world z direction of the current (gust)
+-- or the coming gust (calm / warn), push strength 0..1
+function M.GustState(t)
+	local u = t - M.GustShift
+	local c = math.floor(u / G.period)
+	local dt = u - c * G.period
+	if dt < G.blow then
+		return "gust", G.blow - dt, gustDir(c), math.clamp(math.min(dt, G.blow - dt) / G.ramp, 0, 1)
+	elseif dt >= G.period - G.warn then
+		return "warn", G.period - dt, gustDir(c + 1), 0
+	end
+	return "calm", G.period - G.warn - dt, gustDir(c + 1), 0
+end
+
+-- true on the lee side of a concrete block (or pressed against its windward face) for wind towards dir
+function M.GustSheltered(x, z, dir)
+	for _, b in ipairs(G.blocks) do
+		if math.abs(x - b.x) <= b.w / 2 + 0.5 then
+			local d = (z - b.z) * dir -- downwind distance from the block centre
+			if d >= -(b.d / 2 + 2) and d <= b.d / 2 + G.shelter then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- gust push (studs/s along z) for a player at (x, z)
+function M.GustPush(x, z, t)
+	if z < G.z1 or z > G.z2 then
+		return 0
+	end
+	local st, _, dir, s = M.GustState(t)
+	if st ~= "gust" or s <= 0 or M.GustSheltered(x, z, dir) then
+		return 0
+	end
+	return dir * G.speed * s
+end
+
+-- in a traffic lane (on the asphalt, off the median)?
+function M.InLanes(z)
+	local ri = M.RoadAtZ(z, 0)
+	if not ri then
+		return false
+	end
+	local r = MapConfig.Roads[ri]
+	return math.abs(z - r.z) > r.median / 2
+end
+
+-- z displacement of one push step (client movement): nobody is carried from a kerb, the median or the ground into a lane
+function M.GustStep(x, z, t, dt)
+	local v = M.GustPush(x, z, t)
+	if v == 0 then
+		return 0
+	end
+	local nz = z + v * dt
+	if M.InLanes(nz) and not M.InLanes(z) then
+		return 0
+	end
+	return v * dt
+end
+
+---------------------------------------------------------------- v31 Bridge drawbridge leaves (traffic clock)
+local BR = MapConfig.Bridge
+-- leaf state at traffic time t: "down" | "blink" | "clear" | "lifting" | "up" | "lowering", seconds left in it,
+-- lift 0..1 (0 = flat and walkable, 1 = BR.angle up)
+function M.BridgeState(span, t)
+	local dt = (t - span.offset - M.BridgeShift) % BR.period
+	local e1 = BR.open
+	local e2 = e1 + BR.warn
+	local e3 = e2 + BR.push
+	local e4 = e3 + BR.move
+	local e5 = e4 + BR.up
+	if dt < e1 then
+		return "down", e1 - dt, 0
+	elseif dt < e2 then
+		return "blink", e2 - dt, 0
+	elseif dt < e3 then
+		return "clear", e3 - dt, 0
+	elseif dt < e4 then
+		local u = (dt - e3) / BR.move
+		return "lifting", e4 - dt, u * u * (3 - 2 * u)
+	elseif dt < e5 then
+		return "up", e5 - dt, 1
+	end
+	local u = (BR.period - dt) / BR.move
+	return "lowering", BR.period - dt, u * u * (3 - 2 * u)
+end
+
+-- push (studs/s along z) for a player at (x, y, z): from CLEAR until the leaf is down again, anyone on it slides at
+-- BR.pushSpeed to its nearer end (the bank or the island), both solid ground. Lifting itself never wrecks.
+function M.BridgePush(x, y, z, t)
+	if math.abs(x - BR.x) > BR.w / 2 + 0.5 or y > 14 then
+		return 0
+	end
+	for _, sp in ipairs(BR.spans) do
+		if z >= sp.z1 - 1 and z <= sp.z2 + 1 then
+			local st = M.BridgeState(sp, t)
+			if st ~= "down" and st ~= "blink" then
+				return (z - sp.z1 < sp.z2 - z) and -BR.pushSpeed or BR.pushSpeed
+			end
+		end
+	end
+	return 0
 end
 
 return M

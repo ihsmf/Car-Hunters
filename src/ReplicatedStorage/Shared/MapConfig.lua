@@ -3,7 +3,7 @@ local C = Color3.fromRGB
 local MapConfig = {}
 
 MapConfig.Seed = 12345
-MapConfig.Version = 26 -- bump when the map changes: a saved older GeneratedMap is rebuilt at server start
+MapConfig.Version = 27 -- bump when the map changes: a saved older GeneratedMap is rebuilt at server start
 -- v31: the run zones are ~10% narrower than the plaza (the empty strips by the walls went); the plaza, its walls, the
 -- garage ring and the three boss arenas keep the full PlazaHalfWidth. Lanes, z order and distances are unchanged.
 MapConfig.PlazaHalfWidth = 190
@@ -175,6 +175,10 @@ MapConfig.Docks = {
 -- v31 Circuit: racers come in dense packs of 3-4 (both lanes of a side together, `spacing` studs apart) with long gaps;
 -- the loop is loopMul x the tunnel-to-tunnel length so a gap after the LAST car lasts >= SafeCross seconds
 local CIRCUIT_PACKS = { size = { 3, 4 }, spacing = 22, count = 3, loopMul = 2, jitter = 0.08, safeCross = 2.0 }
+-- v31 Drift: every `every` s some inner-lane cars drift out in an arc over the outer lane and back (`dur` s); the arc
+-- is painted on the road `preview` s before. Inner lanes never weave, outer lanes weave a little (`weave` on the road),
+-- so the wide median behind its low barriers (`median`) is always safe.
+local DRIFT = { every = 8, chance = 0.4, dur = 1.6, preview = 2.0 }
 
 -- Tier 2-3 districts and the three boss arenas. style = which Tier 1 look the builder reuses.
 -- Each road: { off from zMin, lanesPerSide, laneWidth, speed, spacing, kinds, [loop, count, weave, surge] }
@@ -213,8 +217,8 @@ local EXTRA = {
 	{ id = "drift", tier = 3, name = "DRIFT DISTRICT", len = 230, style = "neon", hazard = "weave",
 		palette = { ground = C(52, 56, 70), road = C(32, 34, 40), sidewalk = C(100, 104, 116), curb = C(76, 80, 92), accent = C(255, 90, 140), accent2 = C(80, 200, 255),
 			buildings = { C(70, 60, 90), C(50, 56, 72), C(90, 70, 80), C(40, 46, 60) } },
-		roads = { { off = 66, lanes = 2, lw = 10.5, speed = { 74, 92 }, spacing = { 64, 90 }, kinds = { "sport", "muscle", "supercar" }, weave = 3.4 },
-			{ off = 161, lanes = 2, lw = 10.5, speed = { 78, 96 }, spacing = { 62, 86 }, kinds = { "sport", "muscle", "supercar" }, weave = 3.8 } } },
+		roads = { { off = 66, lanes = 2, lw = 10.5, speed = { 74, 92 }, spacing = { 64, 90 }, kinds = { "sport", "muscle", "supercar" }, weave = 1.2, median = 8, drift = DRIFT },
+			{ off = 161, lanes = 2, lw = 10.5, speed = { 78, 96 }, spacing = { 62, 86 }, kinds = { "sport", "muscle", "supercar" }, weave = 1.2, median = 8, drift = DRIFT } } },
 	{ id = "storm", tier = 3, name = "STORM VALLEY", len = 230, style = "neon", hazard = "storm",
 		palette = { ground = C(70, 84, 80), road = C(34, 36, 40), sidewalk = C(110, 116, 120), curb = C(84, 90, 96), accent = C(255, 230, 120), accent2 = C(120, 170, 255),
 			buildings = { C(80, 90, 100), C(60, 70, 80), C(100, 104, 110), C(50, 56, 64) } },
@@ -308,7 +312,50 @@ do
 end
 
 -- river crossing in the bridge district: z range of water between its two roads
-MapConfig.River = { zone = "bridge", z1 = MapConfig.Zones.bridge.zMin + 84, z2 = MapConfig.Zones.bridge.zMin + 146, bridges = { { x = 0, w = 16 }, { x = -86, w = 8 }, { x = 86, w = 8 } } }
+MapConfig.River = { zone = "bridge", z1 = MapConfig.Zones.bridge.zMin + 84, z2 = MapConfig.Zones.bridge.zMin + 146, bridges = { { x = 0, w = 16, lift = true }, { x = -86, w = 8 }, { x = 86, w = 8 } } }
+
+-- v31 Bridge: the middle bridge is a drawbridge in two leaves with a safe island between them; the side bridges are the
+-- long detour and never move. Each leaf (traffic seconds, its own offset): down `open` s, BLINK `warn` s, then CLEAR
+-- `push` s (still flat: anyone on it is pushed at `pushSpeed` to the nearer end, bank or island), lifts over `move` s
+-- to `angle` degrees about its bank hinge, stays up, lowers over `move` s. Lifting never wrecks anyone by itself.
+do
+	local r = MapConfig.River
+	local zc = (r.z1 + r.z2) / 2
+	local island = 12
+	MapConfig.Bridge = {
+		zone = "bridge", x = 0, w = 16, island = island, zc = zc,
+		period = 20, open = 11, warn = 3, push = 1.5, move = 1.6, angle = 68, pushSpeed = 12,
+		spans = {
+			{ z1 = r.z1, z2 = zc - island / 2, hinge = r.z1, dir = 1, offset = 0 },
+			{ z1 = zc + island / 2, z2 = r.z2, hinge = r.z2, dir = -1, offset = 10 },
+		},
+	}
+	local b = MapConfig.Bridge
+	b.up = b.period - b.open - b.warn - b.push - 2 * b.move
+end
+
+-- v31 Desert: wind gusts across the roads (along +-Z) on the shared traffic clock. Each cycle (`period` s) starts with
+-- a gust of `blow` s (eases in / out over `ramp` s, at most `speed` studs/s, weaker than walking); the `warn` s before
+-- it the wind socks and arrows turn to the coming direction with a countdown. Never pushes anyone from the kerb or
+-- the ground onto the asphalt (only someone already on the road drifts). No push on the lee side of a concrete block
+-- (within `shelter` studs downwind, over the block's width) or pressed against its windward face.
+do
+	local zone = MapConfig.Zones.desert
+	local g = { zone = "desert", period = 15, warn = 3.5, blow = 3, ramp = 0.6, speed = 6, shelter = 9, blocks = {} }
+	for _, rid in ipairs(zone.roads) do
+		local r = MapConfig.Roads[rid]
+		for _, x in ipairs({ -126, -26, 74, 124 }) do -- on the median
+			table.insert(g.blocks, { x = x, z = r.z, w = 8, d = 3, h = 4.5 })
+		end
+		for _, s in ipairs({ -1, 1 }) do -- on both sidewalks
+			for _, x in ipairs({ -120, -25, 40, 112 }) do
+				table.insert(g.blocks, { x = x, z = r.z + s * (r.width / 2 + 3), w = 8, d = 3, h = 4.5 })
+			end
+		end
+	end
+	g.z1, g.z2 = zone.zMin, zone.zMax
+	MapConfig.Gust = g
+end
 
 -- v31 narrowing: half width of the walled area at z. The plaza (up to the entry fence line), the boss arenas (gate to
 -- gate) and the end keep PlazaHalfWidth; every other district uses MapHalfWidth. WidthSteps = the z where it changes.
