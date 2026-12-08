@@ -96,7 +96,7 @@ function Heavy.SpawnPickup(id, cf, onTaken)
 	end
 	local m = build(id)
 	m:PivotTo(cf)
-	local anchor = m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart")
+	local anchor = m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart", true)
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.ActionText = "Pick up"
 	prompt.ObjectText = PartConfig.Heavy[id].name
