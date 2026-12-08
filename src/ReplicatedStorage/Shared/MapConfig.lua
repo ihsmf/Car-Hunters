@@ -3,7 +3,7 @@ local C = Color3.fromRGB
 local MapConfig = {}
 
 MapConfig.Seed = 12345
-MapConfig.Version = 34 -- bump when the map changes: a saved older GeneratedMap is rebuilt at server start
+MapConfig.Version = 35 -- bump when the map changes: a saved older GeneratedMap is rebuilt at server start
 -- v31: the run zones are ~10% narrower than the plaza (the empty strips by the walls went); the plaza, its walls, the
 -- garage ring and the three boss arenas keep the full PlazaHalfWidth. Lanes, z order and distances are unchanged.
 MapConfig.PlazaHalfWidth = 190
@@ -490,6 +490,285 @@ function MapConfig.ZoneBlocks(zoneId)
 	return blocks
 end
 
+-- v32 signs: one layout for BuildCityMap and Validate. Every map sign keeps the walking paths and the crossing
+-- approaches clear, its text fits (two short lines at most, equal-size, never under `minText` studs = readable at
+-- 40 studs) and nothing stands in front of it from where it is read.
+--   hazard: a wide, low board (top <= `top`) beside the crossing, `gap` studs or more from the crossing centre (outside
+--           the block path), on the far sidewalk facing the player who waits on the near kerb (HazardSignSpot); never
+--           in a hazard footprint (then `back` studs behind the near sidewalk, turned `yaw` degrees to the path)
+--   light:  the traffic lights stand `light` studs from the crossing centre, on the other side from the hazard sign
+--   arch:   the gate beam: the district name big, the checkpoint line small (the checkpoint pad is just before it)
+MapConfig.Signs = {
+	charW = 0.62, -- LuckiestGuy advance per character / text size (capitals, spaces included)
+	minText = 1.2, -- studs
+	maxChars = 22, -- per line on hazard / kerb boards
+	pad = 0.3, -- studs of padding round the text on every board
+	pathHalf = 13.4, -- the block path in front of the middle crossing (BuildCityMap BlockPath + its edges)
+	zebraHalf = 3.5,
+	clear = 6, -- nothing stands within this many studs of a zebra on the approach
+	hazard = { w = 22, h = 4.2, top = 7, gap = 16, back = 5.5, yaw = 25 },
+	light = 15,
+	arch = { h = 5.6, y = 23, nameH = 3.0, subH = 1.4 },
+	text = {
+		laneChange = { "BLINKING CAR", "CHANGES LANE" },
+		packs = { "CROSS AFTER THE FLAG", "WAIT ON THE MEDIAN" },
+		packsSide = { "STOP ON THE MEDIAN", "LOOK AGAIN" },
+		drift = { "PINK ARC = DRIFT PATH", "WAIT BEHIND BARRIER" },
+		island = { "CROSS IN TWO HOPS", "WAIT ON THE ISLAND" },
+		gust = { "WIND GUSTS", "HIDE BEHIND CONCRETE" },
+		barrier = { "GATE STOPS TRAFFIC", "CROSS ON WALK" },
+		tug = { "BAGGAGE TUG", "WATCH THE SIGNALS" },
+		flood = { "BEACONS FLASH = FLOOD", "WATER SLOWS YOU" },
+		bridge = { "DRAWBRIDGE LIFTS", "WAIT ON THE ISLAND" },
+		rush = { "RUSH: CARS DROP", "PACKS AND DRIFTS" },
+		halfway = { "HALF WAY", "SAVE OR RISK FOR PRIZE" },
+		checkpoint = "CHECKPOINT · SAVE OR RISK", -- small line under the gate name (and under END OF THE CITY)
+	},
+}
+
+-- the three zebra crossings of every road (BuildCityMap paints them; the tug signs use the same x)
+function MapConfig.CrossingXs()
+	local hw = MapConfig.MapHalfWidth
+	return { -hw * 0.5, 0, hw * 0.5 }
+end
+
+-- text size (studs) of equal-size lines in a w x h box: the smaller of the line box height and the width fit
+function MapConfig.SignTextSize(lines, w, h)
+	local S = MapConfig.Signs
+	local longest = 1
+	for _, t in ipairs(lines) do
+		longest = math.max(longest, utf8.len(t) or #t)
+	end
+	return math.min((h - 2 * S.pad) / #lines * 0.9, (w - 2 * S.pad) / (longest * S.charW))
+end
+
+-- hazard rectangles no sign may stand in (x1, x2, z1, z2): tug lanes, flood basins, the Rush drop yard, the river
+function MapConfig.HazardRects()
+	local out = {}
+	local tg = MapConfig.Tug
+	if tg then
+		local half = tg.tug.W / 2 + 3.2
+		table.insert(out, { x1 = -MapConfig.MapHalfWidth, x2 = MapConfig.MapHalfWidth, z1 = tg.zA - half, z2 = tg.zB + half, what = "tug lane" })
+	end
+	for _, b in ipairs(MapConfig.Flood and MapConfig.Flood.basins or {}) do
+		table.insert(out, { x1 = b.x1 - 2, x2 = b.x2 + 2, z1 = b.z1 - 2, z2 = b.z2 + 2, what = "flood basin" })
+	end
+	local fr = MapConfig.FallingCars.rush
+	if fr then
+		local z0 = MapConfig.Zones[fr.zone].zMin
+		table.insert(out, { x1 = -fr.half - fr.radius, x2 = fr.half + fr.radius, z1 = z0 + fr.zFrom - fr.radius - 1, z2 = z0 + fr.zTo + fr.radius + 1, what = "drop yard" })
+	end
+	local rv = MapConfig.River
+	if rv then
+		table.insert(out, { x1 = -MapConfig.MapHalfWidth, x2 = MapConfig.MapHalfWidth, z1 = rv.z1, z2 = rv.z2, what = "river / drawbridge" })
+	end
+	return out
+end
+
+local function inRects(rects, x1, x2, z1, z2)
+	for _, r in ipairs(rects) do
+		if x2 > r.x1 and x1 < r.x2 and z2 > r.z1 and z1 < r.z2 then
+			return r
+		end
+	end
+	return nil
+end
+
+-- which side of a crossing its hazard sign stands on (+1 = +x): towards the middle of the map (the middle crossing:
+-- -x), unless the far sidewalk has something in the way there (a gust cover block, the far walk light at a barrier).
+-- The second result is true when both sides of the far sidewalk are taken (the sign then stands behind the near one).
+function MapConfig.SignSide(cx, road)
+	local pref = (cx > 0.5) and { -1, 1 } or ((cx < -0.5) and { 1, -1 } or { -1, 1 })
+	if not road then
+		return pref[1]
+	end
+	local H = MapConfig.Signs.hazard
+	local zf = road.z + road.width / 2 + MapConfig.SidewalkWidth / 2
+	for _, side in ipairs(pref) do
+		local a, b = cx + side * H.gap, cx + side * (H.gap + H.w)
+		local x1, x2 = math.min(a, b) - 3, math.max(a, b) + 3
+		local blocked = road.barrier ~= nil and side == -1 -- the far walk light stands at -x of a barrier crossing
+		for _, gb in ipairs((MapConfig.Gust and road.zone == MapConfig.Gust.zone) and MapConfig.Gust.blocks or {}) do
+			if math.abs(gb.z - zf) < 4 and gb.x + gb.w / 2 > x1 and gb.x - gb.w / 2 < x2 then
+				blocked = true
+			end
+		end
+		if not blocked then
+			return side, false
+		end
+	end
+	return pref[1], true
+end
+
+-- the hazard sign of crossing cx of `road`: centre x, z, yaw (radians; its Front face looks -z, at the player waiting
+-- on the near kerb) and its footprint (x1, x2, z1, z2). Default: flat on the FAR sidewalk's back half, beside the
+-- crossing: in view across the road from the waiting spot (~48 studs), never between the player and the road, low
+-- enough to see the far lanes over it. zBack instead puts it behind that line, turned towards the path (the bridge
+-- bank, the Rush gate strip), and so does a far sidewalk inside a hazard footprint.
+function MapConfig.HazardSignSpot(road, cx, zBack)
+	local S = MapConfig.Signs
+	local H = S.hazard
+	local side, taken = MapConfig.SignSide(cx, road)
+	local rects = MapConfig.HazardRects()
+	if not zBack then
+		local x = cx + side * (H.gap + H.w / 2)
+		local z = road.z + road.width / 2 + MapConfig.SidewalkWidth - 1.2
+		local spot = { x = x, z = z, yaw = 0, x1 = x - H.w / 2, x2 = x + H.w / 2, z1 = z - 0.4, z2 = z + 0.4, flat = true, far = true }
+		if not taken and not inRects(rects, spot.x1, spot.x2, spot.z1, spot.z2) then
+			return spot
+		end
+		zBack = road.z - road.width / 2 - MapConfig.SidewalkWidth
+	end
+	local a = math.rad(H.yaw)
+	local ex, ez = H.w / 2 * math.cos(a), H.w / 2 * math.sin(a) -- half extents of the turned board
+	local x = cx + side * (H.gap + ex)
+	local z = zBack - H.back
+	return { x = x, z = z, yaw = side * a, x1 = x - ex, x2 = x + ex, z1 = z - ez - 0.4, z2 = z + ez + 0.4, flat = false, far = false }
+end
+
+-- traffic lights at a crossing: { x, z, yaw } on both sidewalks, on the other side from the hazard sign
+function MapConfig.TrafficLightSpots(road, cx)
+	local side = -MapConfig.SignSide(cx, road)
+	local out = {}
+	for _, s in ipairs({ -1, 1 }) do
+		table.insert(out, { x = cx + side * MapConfig.Signs.light, z = road.z + s * (road.width / 2 + 4.6), yaw = (s < 0) and math.pi or 0 })
+	end
+	return out
+end
+
+-- every hazard / kerb sign the map builds next to a road crossing: { road, cx, key } (BuildCityMap builds exactly these)
+function MapConfig.RoadSigns()
+	local out = {}
+	for _, r in ipairs(MapConfig.Roads) do
+		if not r.rail then
+			local main
+			if r.laneChange then
+				main = "laneChange"
+			elseif r.packs then
+				main = "packs"
+			elseif r.drift then
+				main = "drift"
+			elseif r.barrier then
+				main = "barrier"
+			elseif r.island and r.id == MapConfig.Zones.city.roads[1] then
+				main = "island"
+			elseif MapConfig.Gust and r.zone == MapConfig.Gust.zone then
+				main = "gust"
+			elseif MapConfig.Tug and r.zone == MapConfig.Tug.zone and r.id == MapConfig.Zones[r.zone].roads[1] then
+				main = "tug"
+			elseif MapConfig.Flood and r.zone == MapConfig.Flood.zone and r.id == MapConfig.Zones[r.zone].roads[1] then
+				main = "flood"
+			end
+			if main then
+				table.insert(out, { road = r, cx = r.barrier and r.barrier.x or 0, key = main })
+			end
+			if r.packs then
+				for _, cx in ipairs(MapConfig.CrossingXs()) do
+					if cx ~= 0 then
+						table.insert(out, { road = r, cx = cx, key = "packsSide" })
+					end
+				end
+			end
+		end
+	end
+	return out
+end
+
+-- the sign rules MapConfig can check (BuildCityMap's lune check covers the built map: tools / scratchpad signs check)
+function MapConfig.SignErrors(errors)
+	local S = MapConfig.Signs
+	local H = S.hazard
+	local rects = MapConfig.HazardRects()
+	for key, lines in pairs(S.text) do
+		if type(lines) == "table" then
+			if #lines > 2 then
+				table.insert(errors, "Sign " .. key .. ": more than 2 lines")
+			end
+			for _, t in ipairs(lines) do
+				if (utf8.len(t) or #t) > S.maxChars then
+					table.insert(errors, "Sign " .. key .. ": line '" .. t .. "' is longer than " .. S.maxChars .. " characters")
+				end
+			end
+			if MapConfig.SignTextSize(lines, H.w, H.h) < S.minText then
+				table.insert(errors, "Sign " .. key .. ": text under " .. S.minText .. " studs on the hazard board")
+			end
+		end
+	end
+	if H.top > 7 or H.top - H.h < 2.5 then
+		table.insert(errors, "Hazard board must be low (top <= 7) and clear of the ground")
+	end
+	-- the arch: name big, checkpoint line small, both readable on the gate beam
+	local A = S.arch
+	local beamW = 2 * MapConfig.GateHalfWidth + 8
+	for id, z in pairs(MapConfig.Zones) do
+		local name = z.arena and (z.name .. " - BOSS") or z.name
+		local nameSize = math.min(A.nameH * 0.9, (beamW - 2 * S.pad) / ((utf8.len(name) or #name) * S.charW))
+		local subSize = math.min(A.subH * 0.9, (beamW - 2 * S.pad) / ((utf8.len(S.text.checkpoint) or 0) * S.charW))
+		if nameSize < 2 or subSize < S.minText or A.nameH + A.subH + 2 * S.pad > A.h then
+			table.insert(errors, "Gate arch of " .. id .. ": text does not fit")
+		end
+	end
+	local xs = MapConfig.CrossingXs()
+	for _, rs in ipairs(MapConfig.RoadSigns()) do
+		local r = rs.road
+		local sp = MapConfig.HazardSignSpot(r, rs.cx)
+		local tag = string.format("Road%d %s sign", r.id, rs.key)
+		for _, cx in ipairs(xs) do
+			local reach = S.zebraHalf + S.clear
+			if cx == 0 then
+				reach = math.max(reach, S.pathHalf)
+			end
+			if sp.x2 > cx - reach and sp.x1 < cx + reach then
+				table.insert(errors, tag .. ": on the walking path / crossing approach at x " .. cx)
+			end
+		end
+		if not (sp.far and sp.z1 > r.z + r.width / 2) and sp.z2 > r.z - r.width / 2 - MapConfig.SidewalkWidth then
+			table.insert(errors, tag .. ": stands between the kerb waiting spot and the road")
+		end
+		local hit = inRects(rects, sp.x1, sp.x2, sp.z1, sp.z2)
+		if hit then
+			table.insert(errors, tag .. ": inside the " .. hit.what)
+		end
+		if math.abs(sp.x) + H.w / 2 > MapConfig.MapHalfWidth - 4 then
+			table.insert(errors, tag .. ": outside the walls")
+		end
+		-- the traffic lights: off the crossing approach, not in front of the sign from the path
+		for _, tl in ipairs(MapConfig.TrafficLightSpots(r, rs.cx)) do
+			if math.abs(tl.x - rs.cx) < S.zebraHalf + S.clear or (rs.cx == 0 and math.abs(tl.x) < S.pathHalf) then
+				table.insert(errors, tag .. ": a traffic light stands on the crossing approach")
+			end
+			if (tl.x - rs.cx) * (sp.x - rs.cx) > 0 then
+				table.insert(errors, tag .. ": a traffic light stands on the sign's side")
+			end
+		end
+	end
+	-- 2D line of sight (top view + height): the far traffic lights never cover the text of the arch / checkpoint board
+	-- ahead, seen from the middle crossing's approach (eye y 5, 6 to 24 studs behind the near kerb)
+	local TL_TOP, TL_HALF = 12.6, 0.8
+	for zid, zone in pairs(MapConfig.Zones) do
+		local last = zone.roads[#zone.roads] and MapConfig.Roads[zone.roads[#zone.roads]]
+		if last and not last.rail and not last.barrier then
+			local gz = zone.zMax + 8 -- the next gate (or the end sign)
+			local bw = 2 * MapConfig.GateHalfWidth + 8 - 2 * S.pad
+			local y1 = A.y - A.h / 2 + S.pad
+			for _, d in ipairs({ 6, 12, 24 }) do
+				local ez = last.z - last.width / 2 - MapConfig.SidewalkWidth - d
+				for _, tl in ipairs(MapConfig.TrafficLightSpots(last, 0)) do
+					local t = (tl.z - ez) / (gz - ez)
+					if t > 0 and t < 1 then
+						-- the face points whose ray passes the light's x: x_face = tl.x / t (and y at the light below its top)
+						local xf = math.abs(tl.x) / t
+						local yAt = 5 + t * (y1 - 5)
+						if xf - TL_HALF / t < bw / 2 and yAt < TL_TOP then
+							table.insert(errors, string.format("%s: a traffic light (x %.1f) covers the arch text seen from %d studs behind road %d", zid, tl.x, d, last.id))
+						end
+					end
+				end
+			end
+		end
+	end
+end
+
 function MapConfig.Validate()
 	local errors = {}
 	for _, r in ipairs(MapConfig.Roads) do
@@ -785,6 +1064,7 @@ function MapConfig.Validate()
 			table.insert(errors, key .. " is not on the hub ring")
 		end
 	end
+	MapConfig.SignErrors(errors) -- v32 signs
 	return errors
 end
 

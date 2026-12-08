@@ -89,6 +89,105 @@ end
 local WHITE = C(240, 240, 245)
 local YELLOW = C(255, 205, 40)
 
+-- v32 signs (MapConfig.Signs): padded text lines on a part face. Equal-size lines by default; with `sub` the first line
+-- is the big one and the rest share the small size (arch: district name + checkpoint line). Each line is TextScaled
+-- but capped at the size the longest line fits at, so nothing is clipped and every line reads at the same size.
+-- The part gets attributes SignText ("line / line") and SignTextH (studs, the smallest line) for the checks.
+local FACE_W = {
+	[Enum.NormalId.Front] = "XY", [Enum.NormalId.Back] = "XY", [Enum.NormalId.Left] = "ZY", [Enum.NormalId.Right] = "ZY",
+	[Enum.NormalId.Top] = "XZ", [Enum.NormalId.Bottom] = "XZ",
+}
+local function SignText(part, face, lines, color, sub)
+	local S = MapConfig.Signs
+	local ax = FACE_W[face]
+	local w, h = part.Size[string.sub(ax, 1, 1)], part.Size[string.sub(ax, 2, 2)]
+	local gui = Instance.new("SurfaceGui")
+	gui.Name = "Gui"
+	gui.Face = face
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 24
+	gui.LightInfluence = 0
+	gui.Parent = part
+	-- line boxes (fractions of the inner height) and their text size in studs
+	local innerH = h - 2 * S.pad
+	local boxes, sizes = {}, {}
+	if sub then
+		local A = S.arch
+		local share = A.nameH / (A.nameH + A.subH)
+		boxes[1] = share
+		sizes[1] = MapConfig.SignTextSize({ lines[1] }, w, 2 * S.pad + innerH * share)
+		local rest = { table.unpack(lines, 2) }
+		for i = 2, #lines do
+			boxes[i] = (1 - share) / #rest
+			sizes[i] = math.min(MapConfig.SignTextSize(rest, w, 2 * S.pad + innerH * (1 - share)), sizes[1] * 0.6)
+		end
+	else
+		local s = MapConfig.SignTextSize(lines, w, h)
+		for i = 1, #lines do
+			boxes[i], sizes[i] = 1 / #lines, s
+		end
+	end
+	local y = S.pad / h
+	local minSize = math.huge
+	local first
+	for i, t in ipairs(lines) do
+		local l = Instance.new("TextLabel")
+		l.Name = (i == 1) and "Label" or ("Label" .. i)
+		l.BackgroundTransparency = 1
+		l.Position = UDim2.fromScale(S.pad / w, y)
+		l.Size = UDim2.fromScale(1 - 2 * S.pad / w, innerH / h * boxes[i])
+		l.TextColor3 = color or C(255, 255, 255)
+		l.Font = Enum.Font.LuckiestGuy
+		l.TextScaled = true
+		l.TextWrapped = false
+		l.Text = t
+		local cap = Instance.new("UITextSizeConstraint")
+		cap.MaxTextSize = math.clamp(math.floor(sizes[i] * gui.PixelsPerStud), 1, 100)
+		cap.Parent = l
+		l.Parent = gui
+		y = y + innerH / h * boxes[i]
+		minSize = math.min(minSize, cap.MaxTextSize / gui.PixelsPerStud)
+		first = first or l
+	end
+	part:SetAttribute("SignText", table.concat(lines, " / "))
+	part:SetAttribute("SignTextH", math.floor(minSize * 100) / 100)
+	return first
+end
+
+-- v32: a low, wide hazard board on two short legs at a MapConfig.HazardSignSpot (beside the crossing, never on the path)
+local HAZARD_COLOR = {
+	laneChange = C(255, 180, 30), packs = C(255, 210, 40), packsSide = C(255, 210, 40), drift = C(255, 120, 170),
+	island = C(90, 210, 120), gust = C(255, 160, 50), barrier = C(255, 200, 40), tug = C(255, 205, 40),
+	flood = C(120, 170, 255), bridge = C(60, 170, 230), rush = C(255, 120, 40),
+}
+local function hazardBoard(ctx, sp, key)
+	local f = ctx.f
+	local H = MapConfig.Signs.hazard
+	local lines = MapConfig.Signs.text[key]
+	local ground = sp.flat and 0.8 or 0
+	local cf = CFrame.new(sp.x, H.top - H.h / 2, sp.z) * CFrame.Angles(0, sp.yaw, 0)
+	local sign = Part(f.StreetProps, "HazardSign", Vector3.new(H.w, H.h, 0.5), cf, HAZARD_COLOR[key] or YELLOW, M.SmoothPlastic)
+	sign:SetAttribute("Sign", key)
+	local legH = H.top - H.h - ground
+	for _, lx in ipairs({ -(H.w / 2 - 1.6), H.w / 2 - 1.6 }) do
+		Part(f.StreetProps, "HazardSignLeg", Vector3.new(0.5, legH, 0.4), cf * CFrame.new(lx, -H.h / 2 - legH / 2, 0.45), C(52, 56, 64), M.Metal)
+	end
+	SignText(sign, Enum.NormalId.Front, lines, C(20, 20, 24))
+	SignText(sign, Enum.NormalId.Back, lines, C(20, 20, 24))
+	table.insert(ctx.foot, { x1 = sp.x1 - 1, x2 = sp.x2 + 1, z1 = sp.z1 - 1, z2 = sp.z2 + 1 })
+	return sign
+end
+
+-- nothing tall (lamps, trees, posts) within `d` studs of a crossing line
+local function nearCrossing(x, d)
+	for _, cx in ipairs(MapConfig.CrossingXs()) do
+		if math.abs(x - cx) < d then
+			return cx
+		end
+	end
+	return nil
+end
+
 -- v23 skyline: background buildings outside the perimeter wall, two depth rows along the whole map (plaza included).
 -- Blender models Skyline_* (ModelService installs them by their ModelIds name); a missing one falls back to a plain
 -- box tower. Pure scenery: no collision/touch/query, no shadows, tagged "Skyline" with attribute Row (the client
@@ -264,7 +363,8 @@ local function buildWorld(ctx)
 		end
 	end
 	local fin = Part(f.Buildings, "EndSign", Vector3.new(120, 14, 1.2), CFrame.new(0, 19, zE - 1.5), C(26, 30, 38), M.SmoothPlastic)
-	Label(fin, Enum.NormalId.Front, "END OF THE CITY", C(255, 210, 60))
+	fin:SetAttribute("Sign", "end")
+	SignText(fin, Enum.NormalId.Front, { "END OF THE CITY", MapConfig.Signs.text.checkpoint }, C(255, 210, 60), true) -- v32: the last checkpoint's line
 end
 
 -- Garage v2: clean showroom. Ground floor is static; floors 2-4 are added by BaseService (GarageFloors).
@@ -1043,14 +1143,19 @@ local function buildGate(ctx, gate, zone)
 	local gz = gate.z
 	local gw = MapConfig.GateHalfWidth
 	local len = HW - gw - 2
+	local A = MapConfig.Signs.arch
 	for _, s in ipairs({ -1, 1 }) do
 		Part(f.ZoneGates, "Fence", Vector3.new(len, 10, 4), CFrame.new(s * (gw + 2 + len / 2), 5, gz), pal.curb, M.Metal)
 		Part(f.ZoneGates, "FenceCap", Vector3.new(len, 0.6, 4.4), CFrame.new(s * (gw + 2 + len / 2), 10.3, gz), C(52, 56, 64), M.Metal, { collide = false })
-		Part(f.ZoneGates, "GatePillar", Vector3.new(4, 20, 5), CFrame.new(s * (gw + 2), 10, gz), C(30, 34, 46), M.Metal)
+		Part(f.ZoneGates, "GatePillar", Vector3.new(4, A.y + A.h / 2, 5), CFrame.new(s * (gw + 2), (A.y + A.h / 2) / 2, gz), C(30, 34, 46), M.Metal)
 	end
-	local beam = Part(f.ZoneGates, "GateBeam", Vector3.new(2 * gw + 8, 4, 5), CFrame.new(0, 22, gz), C(20, 22, 32), M.Metal)
-	Label(beam, Enum.NormalId.Front, zone.name, pal.accent)
-	Label(beam, Enum.NormalId.Back, zone.name, pal.accent)
+	-- v32: two lines that fit the beam: the district name big, the checkpoint line (its pad is just before the gate)
+	-- small; the arena gates name the boss arena (no second banner behind the gate)
+	local beam = Part(f.ZoneGates, "GateBeam", Vector3.new(2 * gw + 8, A.h, 5), CFrame.new(0, A.y, gz), C(20, 22, 32), M.Metal)
+	beam:SetAttribute("Sign", "arch")
+	local name = zone.arena and (zone.name .. " - BOSS") or zone.name
+	SignText(beam, Enum.NormalId.Front, { name, MapConfig.Signs.text.checkpoint }, pal.accent, true)
+	SignText(beam, Enum.NormalId.Back, { zone.name }, pal.accent)
 	local barrier = Part(f.ZoneGates, "GateBarrier_" .. zone.id, Vector3.new(2 * gw, 20, 1.5), CFrame.new(0, 10, gz), C(214, 52, 44), M.SmoothPlastic)
 	barrier:SetAttribute("ZoneId", zone.id)
 	CollectionService:AddTag(barrier, "ZoneGate")
@@ -1116,7 +1221,7 @@ local function buildBarrier(ctx, road, pal)
 		CollectionService:AddTag(arm, "BoomArm")
 		-- walk light on this sidewalk, facing the far kerb (read it from across the road), and one more facing the
 		-- sidewalk behind it
-		local lx = b.x - side * (b.half + 1.6)
+		local lx = b.x - side * math.max(b.half + 1.6, MapConfig.Signs.zebraHalf + MapConfig.Signs.clear + 1) -- v32: off the approach
 		local lz = z0 + side * (W / 2 + 3.2)
 		Part(f.StreetProps, "WalkLightPole", Vector3.new(0.5, 9, 0.5), CFrame.new(lx, 0.8 + 4.5, lz), C(52, 56, 64), M.Metal)
 		local head = Part(f.StreetProps, "WalkLightHead", Vector3.new(3.4, 4.2, 0.8), CFrame.lookAt(Vector3.new(lx, 8.6, lz), Vector3.new(lx, 8.6, z0)), C(24, 24, 28), M.Metal)
@@ -1124,28 +1229,13 @@ local function buildBarrier(ctx, road, pal)
 		CollectionService:AddTag(head, "WalkLight")
 		Part(f.StreetProps, "WalkLightVisor", Vector3.new(3.6, 0.3, 1.2), head.CFrame * CFrame.new(0, 2.2, -0.5), C(24, 24, 28), M.Metal, { collide = false })
 	end
-	-- sign ahead of the crossing so the gate cycle is introduced before the first road
-	local sz = z0 - W / 2 - MapConfig.SidewalkWidth - 6
-	local sign = Part(f.StreetProps, "BarrierSign", Vector3.new(16, 3, 0.6), CFrame.new(b.x - 14, 6, sz) * CFrame.Angles(0, math.pi, 0), YEL, M.SmoothPlastic)
-	Part(f.StreetProps, "BarrierSignPole", Vector3.new(0.5, 6, 0.5), CFrame.new(b.x - 14, 3, sz + 0.5), C(52, 56, 64), M.Metal)
-	Label(sign, Enum.NormalId.Front, "GATE STOPS TRAFFIC - CROSS ON WALK", DARK)
-	Label(sign, Enum.NormalId.Back, "GATE STOPS TRAFFIC - CROSS ON WALK", DARK)
+	-- (v32: the GATE STOPS TRAFFIC sign is one of the road's hazard signs, MapConfig.RoadSigns)
 end
 
--- v31: a sign on the kerb before a hazard road (seen from the safe sidewalk before the first lane)
-local function hazardSign(ctx, road, x, text, color)
-	local f = ctx.f
-	local sz = road.z - road.width / 2 - MapConfig.SidewalkWidth - 6
-	-- v31 review fix: never inside a hazard area (the Rush drop yard ends at this sidewalk): then on the sidewalk's back edge
-	local fr = MapConfig.FallingCars.rush
-	local yard = fr and road.zone == fr.zone and MapConfig.Zones[fr.zone]
-	if inFootprint(ctx.foot, x, sz, 1) or (yard and sz > yard.zMin + fr.zFrom - fr.radius - 1 and sz < yard.zMin + fr.zTo + fr.radius + 1) then
-		sz = road.z - road.width / 2 - MapConfig.SidewalkWidth + 0.8
-	end
-	local sign = Part(f.StreetProps, "HazardSign", Vector3.new(18, 3, 0.6), CFrame.new(x, 6, sz) * CFrame.Angles(0, math.pi, 0), color, M.SmoothPlastic)
-	Part(f.StreetProps, "HazardSignPole", Vector3.new(0.5, 6, 0.5), CFrame.new(x, 3, sz + 0.5), C(52, 56, 64), M.Metal)
-	Label(sign, Enum.NormalId.Front, text, C(20, 20, 24))
-	Label(sign, Enum.NormalId.Back, text, C(20, 20, 24))
+-- v31: a sign before a hazard road (seen from the path up to the crossing). v32: beside the crossing, low and wide,
+-- one per crossing (MapConfig.RoadSigns / HazardSignSpot; the spot avoids every hazard footprint)
+local function hazardSign(ctx, road, cx, key)
+	return hazardBoard(ctx, MapConfig.HazardSignSpot(road, cx), key)
 end
 
 -- v31 Desert: concrete cover blocks (MapConfig.Gust.blocks, the same list the push reads) and wind vanes on the
@@ -1275,19 +1365,15 @@ local function buildDrawbridge(ctx, riv)
 		CollectionService:AddTag(leaf, "BridgeLeaf")
 		-- signals at both ends of the leaf, facing whoever is about to step on: one on the bank, one on the island
 		for _, e in ipairs({ { z = sp.hinge - sp.dir * 2.5, face = -sp.dir }, { z = (sp.dir > 0) and (sp.z2 + 2) or (sp.z1 - 2), face = sp.dir } }) do
-			local hx = x + w / 2 + 1.6
+			local hx = x + math.max(w / 2 + 1.6, MapConfig.Signs.zebraHalf + MapConfig.Signs.clear + 0.6) -- v32: off the approach
 			Part(f.StreetProps, "BridgeSignalPole", Vector3.new(0.5, 9, 0.5), CFrame.new(hx, 0.4 + 4.5, e.z), C(52, 56, 64), M.Metal)
 			local head = Part(f.StreetProps, "BridgeSignalHead", Vector3.new(3.4, 4.2, 0.8), CFrame.lookAt(Vector3.new(hx, 8.4, e.z), Vector3.new(hx, 8.4, e.z + e.face * 10)), C(24, 24, 28), M.Metal)
 			head:SetAttribute("Span", i)
 			CollectionService:AddTag(head, "BridgeSignal")
 		end
 	end
-	-- sign on the south bank, read before the river
-	local sz = riv.z1 - 7
-	local sign = Part(f.StreetProps, "HazardSign", Vector3.new(22, 3, 0.6), CFrame.new(x - 20, 6, sz) * CFrame.Angles(0, math.pi, 0), C(60, 170, 230), M.SmoothPlastic)
-	Part(f.StreetProps, "HazardSignPole", Vector3.new(0.5, 6, 0.5), CFrame.new(x - 20, 3, sz + 0.5), C(52, 56, 64), M.Metal)
-	Label(sign, Enum.NormalId.Front, "DRAWBRIDGE LIFTS - WAIT ON THE ISLAND OR USE THE SIDE BRIDGES", DARK)
-	Label(sign, Enum.NormalId.Back, "DRAWBRIDGE LIFTS - WAIT ON THE ISLAND OR USE THE SIDE BRIDGES", DARK)
+	-- sign on the south bank, read before the river (v32: beside the bridge path, low and wide)
+	hazardBoard(ctx, MapConfig.HazardSignSpot(nil, x, riv.z1 - 2), "bridge")
 end
 
 local buildRail, buildRiver, buildArena -- forward
@@ -1340,16 +1426,44 @@ local function buildRoad(ctx, road, pal, zid)
 			end
 		end
 	end
+	-- v32: this road's hazard signs (built last, MapConfig.RoadSigns): kerb props keep out of their x range on their
+	-- sidewalk (s = +1 far, -1 near) so nothing stands in front of them
+	local mySigns = {}
+	for _, rs in ipairs(MapConfig.RoadSigns()) do
+		if rs.road == road then
+			table.insert(mySigns, MapConfig.HazardSignSpot(road, rs.cx))
+		end
+	end
+	local function signAt(px, s, margin)
+		for _, sp in ipairs(mySigns) do
+			if ((s > 0) == sp.far) and px > sp.x1 - margin and px < sp.x2 + margin then
+				return sp
+			end
+		end
+		return nil
+	end
 	local v = 1
 	for x = -(HW - 30), HW - 30, 60 do
 		for _, s in ipairs({ -1, 1 }) do
-			Prefabs.Lamp(f.StreetProps, Vector3.new(x + s * 30, 0.8, z0 + s * (W / 2 + 1.6)), v, pal.accent, (s < 0) and (-math.pi / 2) or (math.pi / 2))
+			-- v32: no lamp pole on a crossing approach or in front of the arch ahead (the middle crossing keeps 24 clear)
+			-- (moved to the traffic-light side) and none in front of a hazard sign on the far sidewalk
+			local lx = x + s * 30
+			local cx = nearCrossing(lx, 24)
+			if cx and (cx == 0 or math.abs(lx - cx) < MapConfig.Signs.zebraHalf + MapConfig.Signs.clear + 1) then
+				local d = (cx == 0) and 24 or (MapConfig.Signs.zebraHalf + MapConfig.Signs.clear + 1)
+				lx = cx - MapConfig.SignSide(cx, road) * d
+			end
+			local sp = signAt(lx, s, 3)
+			if sp then
+				lx = (math.abs(sp.x1 - 3 - lx) < math.abs(sp.x2 + 3 - lx)) and (sp.x1 - 3.5) or (sp.x2 + 3.5)
+			end
+			Prefabs.Lamp(f.StreetProps, Vector3.new(lx, 0.8, z0 + s * (W / 2 + 1.6)), v, pal.accent, (s < 0) and (-math.pi / 2) or (math.pi / 2))
 		end
 		v = v % 3 + 1
 	end
 	for x = -(HW - 20), HW - 20, 50 do
-		local onIsland = road.island and (math.abs(x) < 12 or math.abs(math.abs(x) - HW * 0.5) < 12) -- v31: keep the islands free
-		if ctx.rng() < MapConfig.DecorationDensity + 0.15 and not (road.barrier and math.abs(x - road.barrier.x) < 16) and not onIsland then
+		local onCrossing = nearCrossing(x, 12) -- v31: keep the islands free; v32: every crossing's median
+		if ctx.rng() < MapConfig.DecorationDensity + 0.15 and not (road.barrier and math.abs(x - road.barrier.x) < 16) and not onCrossing then
 			if zid == "neon" then
 				Prefabs.Lamp(f.StreetProps, Vector3.new(x, 0.8, z0), 3, pal.accent2, 0)
 			elseif zid == "industrial" or zid == "highway" then
@@ -1359,19 +1473,30 @@ local function buildRoad(ctx, road, pal, zid)
 			end
 		end
 	end
-	for _, x in ipairs({ -HW * 0.5, 0, HW * 0.5 }) do
-		for _, s in ipairs({ -1, 1 }) do
-			if road.barrier and math.abs(x - road.barrier.x) < 16 then
-				continue -- v31: the barrier crossing has its own walk lights
-			end
-			Prefabs.TrafficLight(f.StreetProps, Vector3.new(x + s * 6, 0.8, z0 + s * (W / 2 + 4.6)), (s < 0) and math.pi or 0)
+	local lights = {}
+	for _, x in ipairs(MapConfig.CrossingXs()) do
+		if road.barrier and math.abs(x - road.barrier.x) < 16 then
+			continue -- v31: the barrier crossing has its own walk lights
 		end
+		-- v32: off the crossing approach, on the other side from the hazard sign (MapConfig.TrafficLightSpots)
+		for _, tl in ipairs(MapConfig.TrafficLightSpots(road, x)) do
+			Prefabs.TrafficLight(f.StreetProps, Vector3.new(tl.x, 0.8, tl.z), tl.yaw)
+			table.insert(lights, tl.x)
+		end
+	end
+	local function nearLight(px)
+		for _, lx in ipairs(lights) do
+			if math.abs(px - lx) < 4 then
+				return true
+			end
+		end
+		return false
 	end
 	local srng = ctx.rng
 	for x = -(HW - 10), HW - 10, 65 do
 		for _, s in ipairs({ -1, 1 }) do
 			local px = x + rr(srng, -8, 8)
-			if math.abs(px) > 12 and math.abs(math.abs(px) - HW * 0.5) > 10 then
+			if math.abs(px) > 12 and math.abs(math.abs(px) - HW * 0.5) > 10 and not nearLight(px) and not signAt(px, s, 2) then
 				local pz = z0 + s * (W / 2 + 4.8)
 				local roll = srng()
 				if zid == "city" or zid == "highway" then
@@ -1413,23 +1538,18 @@ local function buildRoad(ctx, road, pal, zid)
 	if road.barrier then
 		buildBarrier(ctx, road, pal)
 	end
-	if road.laneChange then
-		hazardSign(ctx, road, -14, "BLINKING CAR = IT CHANGES LANE", C(255, 180, 30))
+	-- v32: the hazard / kerb signs of this road, one readable board per crossing at most (MapConfig.RoadSigns)
+	for _, rs in ipairs(MapConfig.RoadSigns()) do
+		if rs.road == road then
+			hazardSign(ctx, road, rs.cx, rs.key)
+		end
 	end
 	if road.packs then
-		hazardSign(ctx, road, -14, "CROSS AFTER THE FLAG - WAIT ON THE MEDIAN", C(255, 210, 40))
 		-- review fix: the full crossing is only safe at x = 0; every crossing gets a painted WAIT box on the median and
-		-- a LOOK AGAIN board, and the side zebras a kerb sign
-		for _, cx in ipairs({ -HW * 0.5, 0, HW * 0.5 }) do
+		-- the side zebras a STOP ON THE MEDIAN / LOOK AGAIN sign (v32: that sign replaces the small LOOK AGAIN boards)
+		for _, cx in ipairs(MapConfig.CrossingXs()) do
 			local box = Part(f.StreetProps, "WaitBox", Vector3.new(9, 0.12, M_ - 2), CFrame.new(cx, 0.92, z0), C(255, 210, 40), M.SmoothPlastic, { collide = false, cast = false })
-			Label(box, Enum.NormalId.Top, "WAIT HERE", C(20, 20, 24))
-			Part(f.StreetProps, "LookPost", Vector3.new(0.4, 7.2, 0.4), CFrame.new(cx + 5.4, 0.9 + 3.6, z0), C(52, 56, 64), M.Metal)
-			local board = Part(f.StreetProps, "LookBoard", Vector3.new(3.2, 2.2, 0.3), CFrame.new(cx + 5.4, 0.9 + 6.8, z0), C(255, 210, 40), M.SmoothPlastic, { collide = false })
-			Label(board, Enum.NormalId.Front, "LOOK AGAIN", C(20, 20, 24))
-			Label(board, Enum.NormalId.Back, "LOOK AGAIN", C(20, 20, 24))
-			if cx ~= 0 then
-				hazardSign(ctx, road, cx - 12, "STOP ON THE MEDIAN - LOOK AGAIN", C(255, 210, 40))
-			end
+			SignText(box, Enum.NormalId.Top, { "WAIT HERE" }, C(20, 20, 24))
 		end
 	end
 	if road.drift then
@@ -1454,17 +1574,17 @@ local function buildRoad(ctx, road, pal, zid)
 				end
 			end
 		end
-		hazardSign(ctx, road, -14, "PINK ARC = DRIFT PATH - WAIT BEHIND THE INNER BARRIER", C(255, 120, 170))
 	end
 	if road.island then
 		-- v31 City: a SAFE refuge on the median at every crossing: green paint with a white border, SAFE painted on
-		-- it, a bollard at each corner and a SAFE post; no car's hit box reaches the median (MapConfig.Validate)
+		-- it and a bollard at each corner; no car's hit box reaches the median (MapConfig.Validate). v32: no SAFE
+		-- board on a pole (it stood between the player and the road); each overlay sits 0.08 above what it covers
 		local top = 0.9
 		local iz = M_ - 1.4
-		for _, x in ipairs({ -HW * 0.5, 0, HW * 0.5 }) do
-			Part(f.StreetProps, "SafeIslandBorder", Vector3.new(13, 0.1, iz), CFrame.new(x, top + 0.02, z0), WHITE, M.SmoothPlastic, { collide = false, cast = false })
-			local paint = Part(f.StreetProps, "SafeIsland", Vector3.new(12, 0.12, iz - 1), CFrame.new(x, top + 0.04, z0), C(60, 190, 90), M.SmoothPlastic, { collide = false, cast = false })
-			Label(paint, Enum.NormalId.Top, "SAFE", WHITE)
+		for _, x in ipairs(MapConfig.CrossingXs()) do
+			Part(f.StreetProps, "SafeIslandBorder", Vector3.new(13, 0.1, iz), CFrame.new(x, top + 0.03, z0), WHITE, M.SmoothPlastic, { collide = false, cast = false })
+			local paint = Part(f.StreetProps, "SafeIsland", Vector3.new(12, 0.12, iz - 1), CFrame.new(x, top + 0.1, z0), C(60, 190, 90), M.SmoothPlastic, { collide = false, cast = false })
+			SignText(paint, Enum.NormalId.Top, { "SAFE" }, WHITE)
 			for _, sx in ipairs({ -1, 1 }) do
 				for _, sz in ipairs({ -1, 1 }) do
 					local bx, bz = x + sx * 5.6, z0 + sz * (iz / 2 - 0.6)
@@ -1476,19 +1596,7 @@ local function buildRoad(ctx, road, pal, zid)
 					end
 				end
 			end
-			-- SAFE post beside the zebra (not on it): a green board with a tick, readable from both kerbs
-			local px = x + 4.6
-			Part(f.StreetProps, "SafePost", Vector3.new(0.4, 7.2, 0.4), CFrame.new(px, top + 3.6, z0), C(52, 56, 64), M.Metal)
-			local board = Part(f.StreetProps, "SafeBoard", Vector3.new(2.6, 2.2, 0.3), CFrame.new(px, top + 6.8, z0), C(60, 190, 90), M.SmoothPlastic, { collide = false })
-			Label(board, Enum.NormalId.Front, "✔ SAFE", WHITE)
-			Label(board, Enum.NormalId.Back, "✔ SAFE", WHITE)
 		end
-		if road.id == MapConfig.Zones.city.roads[1] then
-			hazardSign(ctx, road, -14, "CROSS IN TWO HOPS - WAIT ON THE SAFE ISLAND", C(90, 210, 120))
-		end
-	end
-	if MapConfig.Gust and road.zone == MapConfig.Gust.zone then
-		hazardSign(ctx, road, -14, "WIND GUSTS - HIDE BEHIND THE CONCRETE", C(255, 160, 50))
 	end
 	if zid == "highway" then
 		for _, s in ipairs({ -1, 1 }) do
@@ -1505,6 +1613,7 @@ end
 
 local function placeBlock(ctx, blk, pal, zid)
 	local f = ctx.f
+	local zidFull = zid
 	zid = MapConfig.Zones[zid].style
 	local rng = ctx.rng
 	local zA, zB = blk[1], blk[2]
@@ -1625,14 +1734,28 @@ local function placeBlock(ctx, blk, pal, zid)
 	if zid == "city" and depth > 60 and not runStart then
 		Prefabs.Kiosk(f.StreetProps, Vector3.new(rr(rng, 18, 40) * (rng() < 0.5 and -1 or 1), 0, (zA + zB) / 2), 0, pick(rng, pal.buildings), "SNACKS")
 	end
-	if zid == "neon" then
-		local zc = (zA + zB) / 2
-		for _, sx in ipairs({ -1, 1 }) do
-			Part(f.StreetProps, "BannerPost", Vector3.new(1.2, 18, 1.2), CFrame.new(sx * 22, 9, zc), C(52, 56, 64), M.Metal)
+	-- v32: only between two roads (never right after the gate arch or in front of the next one) and off hazard footprints
+	local zoneCfg = MapConfig.Zones[zidFull]
+	local between = zA > zoneCfg.zMin + 1 and zB < zoneCfg.zMax - 1
+	local bz = (zA + zB) / 2
+	local inHazard = false
+	for _, h in ipairs(MapConfig.HazardRects()) do
+		if h.x1 < 18 and h.x2 > -18 and h.z1 < bz + 2 and h.z2 > bz - 2 then
+			inHazard = true
 		end
-		local ban = Part(f.StreetProps, "Banner", Vector3.new(43, 4, 0.5), CFrame.new(0, 15.8, zc), C(30, 34, 44), M.SmoothPlastic)
-		Label(ban, Enum.NormalId.Front, "NIGHT RACERS ONLY", C(255, 170, 60))
-		Label(ban, Enum.NormalId.Back, "DRIVE SAFE", C(255, 255, 255))
+	end
+	if zid == "neon" and between and not inHazard then
+		local zc = bz
+		-- v32: narrower and higher, text padded inside the board; the traffic lights / lamps stand outside its sight lines
+		local BW, BY, BH = 32, 18.4, 4.4
+		for _, sx in ipairs({ -1, 1 }) do
+			Part(f.StreetProps, "BannerPost", Vector3.new(1.2, BY + BH / 2, 1.2), CFrame.new(sx * (BW / 2 + 0.6), (BY + BH / 2) / 2, zc), C(52, 56, 64), M.Metal)
+		end
+		local ban = Part(f.StreetProps, "Banner", Vector3.new(BW, BH, 0.5), CFrame.new(0, BY, zc), C(30, 34, 44), M.SmoothPlastic)
+		ban:SetAttribute("Sign", "banner")
+		SignText(ban, Enum.NormalId.Front, { "NIGHT RACERS ONLY" }, C(255, 170, 60))
+		SignText(ban, Enum.NormalId.Back, { "DRIVE SAFE" }, C(255, 255, 255))
+		table.insert(ctx.foot, { x1 = -BW / 2 - 1.5, x2 = BW / 2 + 1.5, z1 = zc - 1.5, z2 = zc + 1.5 })
 	end
 end
 
@@ -1872,12 +1995,7 @@ buildArena = function(ctx, zid)
 			end
 		end
 	end
-	local banner = Part(f.StreetProps, "ArenaBanner", Vector3.new(60, 6, 1), CFrame.new(0, 26, zone.zMin + 4), C(28, 30, 38), M.SmoothPlastic, { collide = false })
-	for _, s in ipairs({ -1, 1 }) do
-		Part(f.StreetProps, "BannerPost", Vector3.new(1.4, 29.6, 1.4), CFrame.new(s * 30.6, 14.8, zone.zMin + 4), C(52, 56, 64), M.Metal)
-	end
-	Label(banner, Enum.NormalId.Front, zone.name .. " - BOSS", pal.accent)
-	Label(banner, Enum.NormalId.Back, "SURVIVE THE BOSS", pal.accent)
+	-- (v32: the gate arch names the boss arena; the banner right behind it overlapped the arch from the approach)
 	-- loot: many safe-ish points + a rich centre
 	local counts = PartConfig.PointCounts[zid] or { safe = 16, risky = 8 }
 	local idc = 0
@@ -1956,12 +2074,13 @@ local function buildDocksExtras(ctx, zone, pal)
 	gate.Parent = f.StreetProps
 	CollectionService:AddTag(gate, "DocksGate")
 	local sign = Part(f.StreetProps, "VaultSign", Vector3.new(1.2, 3.4, v.gateW + 3), CFrame.new(x1, H + 5.6, zm), C(255, 200, 40), M.SmoothPlastic)
-	Label(sign, Enum.NormalId.Left, "RARE PART - TIMED GATE", C(28, 28, 32))
-	Label(sign, Enum.NormalId.Right, "RARE PART - TIMED GATE", C(28, 28, 32))
+	sign:SetAttribute("Sign", "vault")
+	SignText(sign, Enum.NormalId.Left, { "RARE PART", "TIMED GATE" }, C(28, 28, 32))
+	SignText(sign, Enum.NormalId.Right, { "RARE PART", "TIMED GATE" }, C(28, 28, 32))
 	CollectionService:AddTag(sign, "DocksGateSign")
 	local rear = Part(f.StreetProps, "VaultRearSign", Vector3.new(v.rearW, 2.4, 0.6), CFrame.new(x2 - v.rearW / 2, H + 1.8, z1), C(60, 150, 220), M.SmoothPlastic)
-	Label(rear, Enum.NormalId.Front, "BACK WAY IN", C(255, 255, 255))
-	Label(rear, Enum.NormalId.Back, "BACK WAY IN", C(255, 255, 255))
+	SignText(rear, Enum.NormalId.Front, { "BACK WAY IN" }, C(255, 255, 255))
+	SignText(rear, Enum.NormalId.Back, { "BACK WAY IN" }, C(255, 255, 255))
 	local spot = Part(f.StreetProps, "VaultPedestal", Vector3.new(5, 2, 5), CFrame.new((x1 + x2) / 2 + 4, 1, zm), C(40, 44, 52), M.Metal)
 	CollectionService:AddTag(spot, "DocksPrizeSpot")
 	table.insert(ctx.foot, { x1 = x1 - 4, x2 = x2 + 4, z1 = z1 - 4, z2 = z2 + 4 })
@@ -1989,8 +2108,8 @@ local function buildDocksExtras(ctx, zone, pal)
 	lane:SetAttribute("BerthX", cn.crossX + 4)
 	CollectionService:AddTag(lane, "ShipLane")
 	local warnSign = Part(f.StreetProps, "ShipSign", Vector3.new(cn.crossW, 2.6, 0.5), CFrame.new(cn.crossX, 7.6, cz - cn.halfW - 0.6), C(255, 200, 40), M.SmoothPlastic)
-	Label(warnSign, Enum.NormalId.Front, "SHIP CROSSING", C(28, 28, 32))
-	Label(warnSign, Enum.NormalId.Back, "SHIP CROSSING", C(28, 28, 32))
+	SignText(warnSign, Enum.NormalId.Front, { "SHIP CROSSING" }, C(28, 28, 32))
+	SignText(warnSign, Enum.NormalId.Back, { "SHIP CROSSING" }, C(28, 28, 32))
 	table.insert(ctx.foot, { x1 = xa, x2 = xb + 4, z1 = cz - cn.halfW - 4, z2 = cz + cn.halfW + 4 })
 end
 
@@ -2082,7 +2201,7 @@ local function buildTugLane(ctx)
 	table.insert(ctx.foot, { x1 = -HW, x2 = HW, z1 = TG.zB - half - 1, z2 = TG.zB + half + 1 })
 	-- signals on both sidewalks at each walking path (the safe places to watch from)
 	for _, cx in ipairs(TG.signs) do
-		local sx = cx + ((cx == 0) and 16 or 6)
+		local sx = cx + ((cx == 0) and 21 or 10) -- v32: off the crossing approach (zebra + 6), clear of the traffic light
 		for _, e in ipairs({ { z = TG.b1 - 1.6, face = -1 }, { z = TG.b2 + 1.6, face = 1 } }) do
 			Part(f.StreetProps, "TugSignalPole", Vector3.new(0.5, 8, 0.5), CFrame.new(sx, 0.8 + 4, e.z), C(52, 56, 64), M.Metal)
 			local head = Part(f.StreetProps, "TugSignalHead", Vector3.new(3.4, 4.2, 0.8), CFrame.lookAt(Vector3.new(sx, 8.6, e.z), Vector3.new(sx, 8.6, e.z + e.face * 10)), C(24, 24, 28), M.Metal)
@@ -2093,8 +2212,6 @@ local function buildTugLane(ctx)
 	for i = 0, TG.trailers[2] do
 		tugModel(f, i)
 	end
-	local rA = MapConfig.Roads[MapConfig.Zones[TG.zone].roads[1]]
-	hazardSign(ctx, rA, -14, "BAGGAGE TUG - WATCH THE YELLOW LANE AND THE SIGNALS", C(255, 205, 40))
 end
 
 -- v31 Storm: flood basins (MapConfig.Flood). A darker mud patch with a yellow / black border and FLOOD ZONE painted on
@@ -2149,17 +2266,23 @@ local function buildFloodBasins(ctx)
 			dash(b.x2, z, false)
 		end
 		local word = Part(f.Ground, "FloodWord", Vector3.new(math.min(w - 4, 24), 0.1, 5), CFrame.new(cx, 0.22, b.z1 + 4), C(70, 66, 58), M.SmoothPlastic, { collide = false, cast = false, t = 1 })
-		Label(word, Enum.NormalId.Top, "FLOOD ZONE - WATER SLOWS YOU", C(255, 205, 40))
+		SignText(word, Enum.NormalId.Top, { "FLOOD ZONE", "WATER SLOWS YOU" }, C(255, 205, 40))
 		local water = Part(f.StreetProps, "FloodWater", Vector3.new(w, 1, d), CFrame.new(cx, -2, cz), C(70, 120, 190), M.Glass, { collide = false, cast = false, t = 0.35 })
 		water:SetAttribute("Basin", i)
 		CollectionService:AddTag(water, "FloodWater")
-		for _, p in ipairs({ { b.x1, b.z1 }, { b.x2, b.z1 }, { b.x1, b.z2 }, { b.x2, b.z2 }, { cx, b.z1 }, { cx, b.z2 } }) do
-			floodBeacon(f, Vector3.new(p[1], 0, p[2]))
+		-- v32: the edge-middle beacons stand off the walking path (a basin on the direct path keeps x 0 clear)
+		local mx = (math.abs(cx) < MapConfig.Signs.pathHalf + 3) and (MapConfig.Signs.pathHalf + 3.6) or cx
+		for _, p in ipairs({ { b.x1, b.z1 }, { b.x2, b.z1 }, { b.x1, b.z2 }, { b.x2, b.z2 }, { mx, b.z1 }, { mx, b.z2 } }) do
+			local px = p[1]
+			local near = MapConfig.Signs.zebraHalf + MapConfig.Signs.clear + 1
+			local c = nearCrossing(px, near) -- and none on a side crossing's approach: along the edge, away from it
+			if c then
+				px = c + ((px >= c) and near or -near)
+			end
+			floodBeacon(f, Vector3.new(px, 0, p[2]))
 		end
 		table.insert(ctx.foot, { x1 = b.x1 - 2, x2 = b.x2 + 2, z1 = b.z1 - 2, z2 = b.z2 + 2 })
 	end
-	local zone = MapConfig.Zones[FL.zone]
-	hazardSign(ctx, MapConfig.Roads[zone.roads[1]], -14, "BEACONS FLASH = LOWLANDS FLOOD - WATER SLOWS YOU", C(120, 170, 255))
 end
 
 -- v31 Rush: section 1 the DROP YARD (falling cars, MapConfig.FallingCars.rush), the half-way SAVE / RISK pad between
@@ -2186,11 +2309,8 @@ local function buildRushExtras(ctx, zone)
 		end
 	end
 	local word = Part(f.Ground, "DropYardWord", Vector3.new(30, 0.1, 4), CFrame.new(-40, 0.2, ya + 2.6), C(0, 0, 0), M.SmoothPlastic, { collide = false, cast = false, t = 1 })
-	Label(word, Enum.NormalId.Top, "DROP YARD - WATCH THE RED RINGS", RED)
-	local sign = Part(f.StreetProps, "HazardSign", Vector3.new(22, 3, 0.6), CFrame.new(-30, 6, z0 + 6) * CFrame.Angles(0, math.pi, 0), C(255, 120, 40), M.SmoothPlastic)
-	Part(f.StreetProps, "HazardSignPole", Vector3.new(0.5, 6, 0.5), CFrame.new(-30, 3, z0 + 6.5), C(52, 56, 64), M.Metal)
-	Label(sign, Enum.NormalId.Front, "RUSH: CARS DROP - PACKS - DRIFTS", DARKC)
-	Label(sign, Enum.NormalId.Back, "RUSH: CARS DROP - PACKS - DRIFTS", DARKC)
+	SignText(word, Enum.NormalId.Top, { "DROP YARD", "WATCH THE RED RINGS" }, RED)
+	hazardBoard(ctx, MapConfig.HazardSignSpot(nil, 0, z0 + 10.5), "rush") -- v32: beside the path before the yard
 	table.insert(ctx.foot, { x1 = -fc.half - fc.radius, x2 = fc.half + fc.radius, z1 = ya, z2 = yb })
 	-- half-way checkpoint: between the two roads
 	local rA, rB = MapConfig.Roads[zone.roads[1]], MapConfig.Roads[zone.roads[2]]
@@ -2205,11 +2325,13 @@ local function buildRushExtras(ctx, zone)
 		Part(f.StreetProps, "CheckpointStripe", Vector3.new((2 * HW - 12) / 40, 0.12, 2), CFrame.new(x, 0.3, cz), (k % 2 == 0) and RED or WHITE, M.SmoothPlastic, { collide = false, cast = false })
 	end
 	for _, sx in ipairs({ -1, 1 }) do
-		Part(f.StreetProps, "CheckpointPost", Vector3.new(1.6, 15, 1.6), CFrame.new(sx * 17.7, 7.5, cz), C(40, 44, 52), M.Metal)
+		Part(f.StreetProps, "CheckpointPost", Vector3.new(1.6, 15.6, 1.6), CFrame.new(sx * 17.7, 7.8, cz), C(40, 44, 52), M.Metal)
 	end
-	local cb = Part(f.StreetProps, "CheckpointSign", Vector3.new(34, 3.4, 1.2), CFrame.new(0, 13.6, cz), C(255, 120, 40), M.SmoothPlastic)
-	Label(cb, Enum.NormalId.Front, "HALF WAY - SAVE OR RISK FOR A PRIZE", DARKC)
-	Label(cb, Enum.NormalId.Back, "HALF WAY - SAVE OR RISK FOR A PRIZE", DARKC)
+	-- v32: two short lines that fit the board
+	local cb = Part(f.StreetProps, "CheckpointSign", Vector3.new(34, 4, 1.2), CFrame.new(0, 13.6, cz), C(255, 120, 40), M.SmoothPlastic)
+	cb:SetAttribute("Sign", "halfway")
+	SignText(cb, Enum.NormalId.Front, MapConfig.Signs.text.halfway, DARKC)
+	SignText(cb, Enum.NormalId.Back, MapConfig.Signs.text.halfway, DARKC)
 	table.insert(ctx.foot, { x1 = -HW, x2 = HW, z1 = cz - 3, z2 = cz + 3 })
 	-- RISK PRIZE spots behind the drift road, on plinths with a sign
 	local pz = (rB.z + rB.width / 2 + MapConfig.SidewalkWidth + zone.zMax - 8) / 2
@@ -2218,10 +2340,12 @@ local function buildRushExtras(ctx, zone)
 		local p = Part(f.PartSpawnPoints, string.format("SP_%s_prize_%02d", zone.id, i), Vector3.new(2, 0.4, 2), CFrame.new(px, 0.8, pz), C(255, 255, 255), M.SmoothPlastic, { t = 1, collide = false })
 		p:SetAttribute("ZoneId", zone.id)
 		p:SetAttribute("Risk", "prize")
-		local board = Part(f.StreetProps, "PrizeBoard", Vector3.new(5, 1.6, 0.3), CFrame.new(px, 7.6, pz + 3.4), C(255, 120, 40), M.SmoothPlastic, { collide = false })
-		Part(f.StreetProps, "PrizePost", Vector3.new(0.4, 7, 0.4), CFrame.new(px, 3.5, pz + 3.4), C(52, 56, 64), M.Metal)
-		Label(board, Enum.NormalId.Front, "RISK PRIZE", DARKC)
-		Label(board, Enum.NormalId.Back, "RISK PRIZE", DARKC)
+		-- v32: a readable board (text >= 1.2 studs) behind the plinth, seen over the drift road's sign across the road
+		local board = Part(f.StreetProps, "PrizeBoard", Vector3.new(8.6, 2.2, 0.3), CFrame.new(px, 8.6, pz + 3.4), C(255, 120, 40), M.SmoothPlastic, { collide = false })
+		board:SetAttribute("Sign", "prize")
+		Part(f.StreetProps, "PrizePost", Vector3.new(0.4, 7.5, 0.4), CFrame.new(px, 3.75, pz + 3.55), C(52, 56, 64), M.Metal)
+		SignText(board, Enum.NormalId.Front, { "RISK PRIZE" }, DARKC)
+		SignText(board, Enum.NormalId.Back, { "RISK PRIZE" }, DARKC)
 		table.insert(ctx.foot, { x1 = px - 5, x2 = px + 5, z1 = pz - 5, z2 = pz + 5 })
 	end
 end
@@ -2274,12 +2398,13 @@ local function buildZone(ctx, zid)
 			local x = -HW + 6 + (k + 0.5) * (2 * HW - 12) / 40
 			Part(f.StreetProps, "CheckpointStripe", Vector3.new((2 * HW - 12) / 40, 0.12, 2), CFrame.new(x, 0.3, cz), (k % 2 == 0) and C(255, 200, 40) or C(28, 28, 32), M.SmoothPlastic, { collide = false, cast = false })
 		end
+		-- v32: no board over the pad any more (it stacked under the next gate's arch and a traffic light cut it): the
+		-- gate arch 13 studs on (or the END sign) carries CHECKPOINT · SAVE OR RISK under the district name. Short
+		-- yellow-capped posts mark the pad ends, off the path.
 		for _, sx in ipairs({ -1, 1 }) do
-			Part(f.StreetProps, "CheckpointPost", Vector3.new(1.6, 15, 1.6), CFrame.new(sx * 17.7, 7.5, cz), C(40, 44, 52), M.Metal)
+			Part(f.StreetProps, "CheckpointPost", Vector3.new(1.6, 3.6, 1.6), CFrame.new(sx * 17.7, 1.8, cz), C(40, 44, 52), M.Metal)
+			Part(f.StreetProps, "CheckpointPostCap", Vector3.new(1.9, 0.5, 1.9), CFrame.new(sx * 17.7, 3.85, cz), C(255, 200, 40), M.SmoothPlastic, { collide = false })
 		end
-		local cb = Part(f.StreetProps, "CheckpointSign", Vector3.new(34, 3.4, 1.2), CFrame.new(0, 13.6, cz), C(255, 200, 40), M.SmoothPlastic)
-		Label(cb, Enum.NormalId.Front, "CHECKPOINT - SAVE OR RISK", C(28, 28, 32))
-		Label(cb, Enum.NormalId.Back, "CHECKPOINT - SAVE OR RISK", C(28, 28, 32))
 	end
 
 	if zone.arena then
@@ -2319,7 +2444,9 @@ local function buildZone(ctx, zid)
 		end
 	end
 
-	Prefabs.DistrictSign(f.StreetProps, Vector3.new(-45, 0, blocks[1][1] + 10), zone.name, pal.accent2 or pal.accent, 0)
+	if not gate then -- v32: a gated district's name is on its arch (the extra board was a redundant small sign)
+		Prefabs.DistrictSign(f.StreetProps, Vector3.new(-45, 0, blocks[1][1] + 10), zone.name, pal.accent2 or pal.accent, 0)
+	end
 	if sty == "industrial" then
 		Prefabs.Crane(f.Buildings, Vector3.new(-(PHW + 40), 0, (zone.zMin + zone.zMax) / 2 - 60), 0, pal.accent2)
 		Prefabs.Crane(f.Buildings, Vector3.new(PHW + 40, 0, (zone.zMin + zone.zMax) / 2 + 60), math.pi, pal.accent)
