@@ -871,4 +871,52 @@ function M.TestTug(lead)
 	workspace:SetAttribute("TugShift", (now - TG.offset - (s / TG.speed - lead)) % TG.period)
 end
 
+-- v31 Storm flood (MapConfig.Flood) on the shared traffic clock: state "dry" | "warn" | "rise" | "flood" | "drain",
+-- seconds left in it, water level 0..depth (studs above the ground)
+local FL = MapConfig.Flood
+function M.FloodState(t)
+	local dt = (t - M.FloodShift) % FL.period
+	local e1 = FL.dry
+	local e2 = e1 + FL.warn
+	local e3 = e2 + FL.rise
+	local e4 = e3 + FL.full
+	if dt < e1 then
+		return "dry", e1 - dt, 0
+	elseif dt < e2 then
+		return "warn", e2 - dt, FL.warnDepth * (dt - e1) / FL.warn
+	elseif dt < e3 then
+		return "rise", e3 - dt, FL.warnDepth + (FL.depth - FL.warnDepth) * (dt - e2) / FL.rise
+	elseif dt < e4 then
+		return "flood", e4 - dt, FL.depth
+	end
+	return "drain", FL.period - dt, FL.depth * (FL.period - dt) / FL.drain
+end
+
+-- the basin at (x, z), or nil
+function M.FloodBasin(x, z)
+	if not FL then
+		return nil
+	end
+	for _, b in ipairs(FL.basins) do
+		if x >= b.x1 and x <= b.x2 and z >= b.z1 and z <= b.z2 then
+			return b
+		end
+	end
+	return nil
+end
+
+-- walk speed multiplier from the water at (x, z): 1 when dry / outside, `slow` at full depth (never kills, no push)
+function M.FloodFactor(x, z, t)
+	if not M.FloodBasin(x, z) then
+		return 1
+	end
+	local _, _, level = M.FloodState(t)
+	return 1 - (1 - FL.slow) * math.clamp(level / FL.depth, 0, 1)
+end
+
+-- server, Studio only: the flood WARN starts in `lead` s
+function M.TestFlood(lead)
+	workspace:SetAttribute("FloodShift", (M.Now() + lead - FL.dry) % FL.period)
+end
+
 return M

@@ -3,7 +3,7 @@ local C = Color3.fromRGB
 local MapConfig = {}
 
 MapConfig.Seed = 12345
-MapConfig.Version = 30 -- bump when the map changes: a saved older GeneratedMap is rebuilt at server start
+MapConfig.Version = 31 -- bump when the map changes: a saved older GeneratedMap is rebuilt at server start
 -- v31: the run zones are ~10% narrower than the plaza (the empty strips by the walls went); the plaza, its walls, the
 -- garage ring and the three boss arenas keep the full PlazaHalfWidth. Lanes, z order and distances are unchanged.
 MapConfig.PlazaHalfWidth = 190
@@ -379,6 +379,24 @@ do
 	}
 end
 
+-- v31 Storm: lowland basins (never on a road or sidewalk) flood on the shared traffic clock. Each cycle: dry `dry` s,
+-- WARN `warn` s (the beacons flash with FLOOD IN n and the water starts to rise visibly, to `warnDepth`), rises to
+-- `depth` over `rise` s, stays `full` s, drains over `drain` s. Water only slows (client walk speed x `slow` at full
+-- depth, never below `floor` x base with heavy loot stacked on top); it never kills and nothing pushes.
+do
+	local zone = MapConfig.Zones.storm
+	local z0 = zone.zMin
+	MapConfig.Flood = {
+		zone = "storm", period = 22, dry = 12, warn = 3, rise = 1, full = 5, drain = 1, depth = 1.8, warnDepth = 0.4,
+		slow = 0.6, floor = 0.5,
+		basins = {
+			{ x1 = -34, x2 = 34, z1 = z0 + 96, z2 = z0 + 131 }, -- on the direct path between the two roads
+			{ x1 = -80, x2 = -36, z1 = z0 + 8, z2 = z0 + 32 },
+			{ x1 = 36, x2 = 80, z1 = z0 + 191, z2 = z0 + 214 },
+		},
+	}
+end
+
 -- v31 narrowing: half width of the walled area at z. The plaza (up to the entry fence line), the boss arenas (gate to
 -- gate) and the end keep PlazaHalfWidth; every other district uses MapHalfWidth. WidthSteps = the z where it changes.
 MapConfig.EntryStepZ = MapConfig.EntryZ + 1.5 -- the entry fence line
@@ -692,6 +710,26 @@ function MapConfig.Validate()
 				local offRoad = rel - b.d / 2 >= r.width / 2
 				if not onMedian and not offRoad then
 					table.insert(errors, string.format("Gust block at x %d z %.1f is in a lane or overhangs the median", b.x, b.z))
+				end
+			end
+		end
+	end
+	-- v31 Storm: basins stay off every road and sidewalk (and the checkpoint), the warning is >= 1.5 s, water only slows
+	local fl = MapConfig.Flood
+	if fl then
+		local zone = MapConfig.Zones[fl.zone]
+		if fl.warn < 1.5 or fl.slow <= 0 or fl.slow >= 1 or fl.floor <= 0 or fl.dry + fl.warn + fl.rise + fl.full + fl.drain ~= fl.period then
+			table.insert(errors, "Flood timing / slow factor out of range")
+		end
+		for i, b in ipairs(fl.basins) do
+			if b.z1 < zone.zMin + 2 or b.z2 > zone.zMax - 12 or math.abs(b.x1) > HW - 8 or math.abs(b.x2) > HW - 8 then
+				table.insert(errors, "Flood basin " .. i .. " leaves the storm district")
+			end
+			for _, rid in ipairs(zone.roads) do
+				local r = MapConfig.Roads[rid]
+				local half = r.width / 2 + MapConfig.SidewalkWidth + 1
+				if b.z2 > r.z - half and b.z1 < r.z + half then
+					table.insert(errors, "Flood basin " .. i .. " touches road " .. rid)
 				end
 			end
 		end

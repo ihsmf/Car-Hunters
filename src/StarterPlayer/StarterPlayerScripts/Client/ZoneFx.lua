@@ -114,7 +114,8 @@ local function weather(zid, t, camPos)
 		-- v31: warm tint only, no dust: nothing may hide the traffic (the gusts are shown by the wind vanes)
 		wantC = c0:Lerp(C(214, 170, 110), 0.35)
 	elseif zid == "storm" then
-		wantD, wantH, wantC = d0 + 0.4, h0 + 3, c0:Lerp(C(90, 100, 116), 0.8)
+		-- v31: lighter haze so the beacons and the traffic stay readable through the storm
+		wantD, wantH, wantC = d0 + 0.15, h0 + 1.2, c0:Lerp(C(90, 100, 116), 0.6)
 		rate = RAIN_RATE[Perf.Level()] or 900
 		if t - lastBolt > 6 + (t % 5) then
 			lastBolt = t

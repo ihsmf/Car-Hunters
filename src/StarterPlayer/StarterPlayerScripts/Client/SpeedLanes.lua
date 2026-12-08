@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local MapConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MapConfig"))
 local BaseLayout = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("BaseLayout"))
 local PartConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("PartConfig"))
+local TrafficMath = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("TrafficMath"))
 
 local SpeedLanes = {}
 SpeedLanes.Boosting = false
@@ -90,7 +91,17 @@ function SpeedLanes.Start(getBaseSpeed)
 			local base = getBaseSpeed and getBaseSpeed() or MapConfig.WalkSpeed
 			-- v31 heavy loot in both hands (player attribute "Heavy"): slower run, lower jump
 			local heavy = player:GetAttribute("Heavy") ~= nil
-			local want = base * mult * (heavy and PartConfig.HeavySpeedMul or 1)
+			local carry = heavy and PartConfig.HeavySpeedMul or 1
+			-- v31 Storm: flood water slows (shared clock, MapConfig.Flood); with heavy loot it stacks, but never below
+			-- Flood.floor x base. Desert / bridge pushes move the root directly and stay independent of this.
+			local water = 1
+			if MapConfig.Flood and TrafficMath.FloodBasin(pos.X, pos.Z) and pos.Y < 12 then
+				water = TrafficMath.FloodFactor(pos.X, pos.Z, TrafficMath.Now())
+			end
+			if water < 1 then
+				carry = math.max(carry * water, MapConfig.Flood.floor)
+			end
+			local want = base * mult * carry
 			if math.abs(hum.WalkSpeed - want) > 0.01 then
 				hum.WalkSpeed = want
 			end

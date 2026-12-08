@@ -11,6 +11,8 @@
 --           to its nearer end (bank or island) while it is still flat, then the leaf lifts; signals count down to GO
 --   Airport: the baggage tug + trailers drive on TrafficMath.TugUnits; the chevrons of its painted lane light up and
 --            march towards it `warn` s before it arrives; signals on the sidewalks say TUG IN n / TUG CROSSING / CLEAR
+--   Storm: beacons round each lowland flash with FLOOD IN n while the water starts to rise, then FLOODED - SLOW /
+--          DRAINING; the water slab follows TrafficMath.FloodState (the slow-down itself is in SpeedLanes)
 -- Every warning uses words / shapes / motion, never colour alone, and none needs sound.
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -670,6 +672,87 @@ local function airport(t, camZ, hrp)
 	end
 end
 
+---------------------------------------------------------------- Storm
+local FL = MapConfig.Flood
+local beacons = {}
+local function beaconGui(m)
+	local g = beacons[m]
+	if g then
+		return g
+	end
+	local lamp = m:FindFirstChild("BeaconLamp", true)
+	if not lamp then
+		return nil
+	end
+	local bb = Instance.new("BillboardGui")
+	bb.Size = UDim2.fromOffset(150, 40)
+	bb.StudsOffsetWorldSpace = Vector3.new(0, 2.4, 0)
+	bb.MaxDistance = 260
+	bb.Enabled = false
+	local tl = Instance.new("TextLabel")
+	tl.Size = UDim2.fromScale(1, 1)
+	tl.BackgroundColor3 = DARK
+	tl.BackgroundTransparency = 0.2
+	tl.Font = Enum.Font.GothamBlack
+	tl.TextScaled = true
+	tl.Parent = bb
+	bb.Parent = lamp
+	g = { lamp = lamp, bb = bb, label = tl, c0 = lamp.Color }
+	beacons[m] = g
+	return g
+end
+local lastFloodKey
+local function storm(t, camZ)
+	if not FL then
+		return
+	end
+	local zone = MapConfig.Zones[FL.zone]
+	if camZ < zone.zMin - nearDist() or camZ > zone.zMax + 60 then
+		return
+	end
+	local st, left, level = TrafficMath.FloodState(t)
+	local blink = math.floor(os.clock() * 4) % 2 == 0
+	for _, w in ipairs(tagList("FloodWater")) do
+		local b = FL.basins[w:GetAttribute("Basin")]
+		if b then
+			local y = (level > 0.02) and (level - 0.5 + 0.05 * math.sin(os.clock() * 2)) or -2
+			local cf = CFrame.new((b.x1 + b.x2) / 2, y, (b.z1 + b.z2) / 2)
+			if math.abs(w.Position.Y - y) > 0.005 then
+				w.CFrame = cf
+			end
+		end
+	end
+	local text, color, lit
+	if st == "dry" then
+		if left <= 4 then
+			text, color, lit = string.format("FLOOD IN %d", math.ceil(left + FL.warn)), AMBER, blink
+		else
+			text, color, lit = "", WHITE, false
+		end
+	elseif st == "warn" then
+		text, color, lit = string.format("⚠ FLOOD IN %d", math.ceil(left)), AMBER, blink
+	elseif st == "rise" or st == "flood" then
+		text, color, lit = string.format("FLOODED - SLOW  %d", math.ceil(left + ((st == "rise") and FL.full or 0))), RED, true
+	else
+		text, color, lit = "DRAINING", GREEN, false
+	end
+	local key = text .. tostring(lit)
+	if key == lastFloodKey then
+		return
+	end
+	lastFloodKey = key
+	for _, m in ipairs(tagList("FloodBeacon")) do
+		local g = beaconGui(m)
+		if g then
+			g.lamp.Material = lit and Enum.Material.Neon or Enum.Material.SmoothPlastic
+			g.lamp.Color = lit and ((st == "rise" or st == "flood") and RED or AMBER) or g.c0
+			g.bb.Enabled = text ~= ""
+			g.label.Text = text
+			g.label.TextColor3 = color
+		end
+	end
+end
+
 ---------------------------------------------------------------- Bridge
 local BR = MapConfig.Bridge
 local leafBase = {}
@@ -850,6 +933,7 @@ function Hazards.Start()
 			end
 			airport(t, camZ, hrp)
 		end
+		storm(t, camZ)
 		if G then
 			local char = Players.LocalPlayer.Character
 			desert(t, cam.CFrame, char and char:FindFirstChild("HumanoidRootPart"))

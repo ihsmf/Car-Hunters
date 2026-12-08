@@ -2090,6 +2090,71 @@ local function buildTugLane(ctx)
 	hazardSign(ctx, rA, -14, "BAGGAGE TUG - WATCH THE YELLOW LANE AND THE SIGNALS", C(255, 205, 40))
 end
 
+-- v31 Storm: flood basins (MapConfig.Flood). A darker mud patch with a yellow / black border and FLOOD ZONE painted on
+-- it, a water slab (tagged FloodWater; the client raises it on TrafficMath.FloodState) and beacons on posts round it
+-- (tagged FloodBeacon; the client flashes the lamp and shows FLOOD IN n / FLOODED / DRAINING). Nothing else is built
+-- on a basin; the water never collides (it only slows, client walk speed).
+local function floodBeacon(f, pos)
+	local m = Instance.new("Model")
+	m.Name = "FloodBeacon"
+	local tpl = Prefabs.FromTemplate("R_FloodBeacon", m, CFrame.new(pos)) -- Blender (make_rush.py)
+	local lamp
+	if tpl then
+		lamp = tpl:FindFirstChild("Lamp", true)
+	end
+	if not lamp then
+		if tpl then
+			tpl:Destroy()
+		end
+		Part(m, "BeaconPost", Vector3.new(0.5, 6, 0.5), CFrame.new(pos + Vector3.new(0, 3, 0)), C(52, 56, 64), M.Metal)
+		for k = 0, 2 do
+			Part(m, "BeaconBand", Vector3.new(0.6, 0.5, 0.6), CFrame.new(pos + Vector3.new(0, 1 + k * 0.6, 0)), C(255, 205, 40), M.SmoothPlastic, { collide = false })
+		end
+		-- depth marks: the water climbs past them
+		lamp = Part(m, "Lamp", Vector3.new(1.3, 1.3, 1.3), CFrame.new(pos + Vector3.new(0, 6.6, 0)), C(120, 170, 255), M.SmoothPlastic, { collide = false })
+	end
+	lamp.Name = "BeaconLamp"
+	m.PrimaryPart = lamp
+	CollectionService:AddTag(m, "FloodBeacon")
+	m.Parent = f.StreetProps
+	return m
+end
+
+local function buildFloodBasins(ctx)
+	local f = ctx.f
+	local FL = MapConfig.Flood
+	for i, b in ipairs(FL.basins) do
+		local w, d = b.x2 - b.x1, b.z2 - b.z1
+		local cx, cz = (b.x1 + b.x2) / 2, (b.z1 + b.z2) / 2
+		Part(f.Ground, "FloodBasin", Vector3.new(w, 0.1, d), CFrame.new(cx, 0.14, cz), C(70, 66, 58), M.Mud, { collide = false, cast = false })
+		-- border: yellow / black dashes round the edge (shape, not only colour)
+		local n = 0
+		local function dash(px, pz, alongX)
+			n = n + 1
+			Part(f.Ground, "FloodEdge", alongX and Vector3.new(2, 0.1, 0.6) or Vector3.new(0.6, 0.1, 2), CFrame.new(px, 0.2, pz), (n % 2 == 0) and C(255, 205, 40) or C(28, 28, 32), M.SmoothPlastic, { collide = false, cast = false })
+		end
+		for x = b.x1 + 1, b.x2 - 1, 2 do
+			dash(x, b.z1, true)
+			dash(x, b.z2, true)
+		end
+		for z = b.z1 + 1, b.z2 - 1, 2 do
+			dash(b.x1, z, false)
+			dash(b.x2, z, false)
+		end
+		local word = Part(f.Ground, "FloodWord", Vector3.new(math.min(w - 4, 24), 0.1, 5), CFrame.new(cx, 0.22, b.z1 + 4), C(70, 66, 58), M.SmoothPlastic, { collide = false, cast = false, t = 1 })
+		Label(word, Enum.NormalId.Top, "FLOOD ZONE - WATER SLOWS YOU", C(255, 205, 40))
+		local water = Part(f.StreetProps, "FloodWater", Vector3.new(w, 1, d), CFrame.new(cx, -2, cz), C(70, 120, 190), M.Glass, { collide = false, cast = false, t = 0.35 })
+		water:SetAttribute("Basin", i)
+		CollectionService:AddTag(water, "FloodWater")
+		for _, p in ipairs({ { b.x1, b.z1 }, { b.x2, b.z1 }, { b.x1, b.z2 }, { b.x2, b.z2 }, { cx, b.z1 }, { cx, b.z2 } }) do
+			floodBeacon(f, Vector3.new(p[1], 0, p[2]))
+		end
+		table.insert(ctx.foot, { x1 = b.x1 - 2, x2 = b.x2 + 2, z1 = b.z1 - 2, z2 = b.z2 + 2 })
+	end
+	local zone = MapConfig.Zones[FL.zone]
+	hazardSign(ctx, MapConfig.Roads[zone.roads[1]], -14, "BEACONS FLASH = LOWLANDS FLOOD - WATER SLOWS YOU", C(120, 170, 255))
+end
+
 local function buildZone(ctx, zid)
 	local f = ctx.f
 	local zone = MapConfig.Zones[zid]
@@ -2169,6 +2234,9 @@ local function buildZone(ctx, zid)
 	end
 	if MapConfig.Tug and zid == MapConfig.Tug.zone then
 		buildTugLane(ctx)
+	end
+	if MapConfig.Flood and zid == MapConfig.Flood.zone then
+		buildFloodBasins(ctx)
 	end
 	local blocks = MapConfig.ZoneBlocks(zid)
 	for _, blk in ipairs(blocks) do

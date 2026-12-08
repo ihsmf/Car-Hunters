@@ -188,6 +188,9 @@ OwnerService.Tests = {
 	tug = function() -- v31: the airport baggage tug reaches the middle crossing in 4 s
 		require(Shared:WaitForChild("TrafficMath")).TestTug(4)
 	end,
+	flood = function() -- v31: the storm lowlands start to flood (WARN) in 1 s
+		require(Shared:WaitForChild("TrafficMath")).TestFlood(1)
+	end,
 }
 function OwnerService.StudioTest(player, key, arg)
 	if not RunService:IsStudio() or not Owner.Is(player) or type(key) ~= "string" then
