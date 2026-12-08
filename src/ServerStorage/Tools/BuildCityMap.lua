@@ -1322,7 +1322,8 @@ local function buildRoad(ctx, road, pal, zid)
 		v = v % 3 + 1
 	end
 	for x = -(HW - 20), HW - 20, 50 do
-		if ctx.rng() < MapConfig.DecorationDensity + 0.15 and not (road.barrier and math.abs(x - road.barrier.x) < 16) then
+		local onIsland = road.island and (math.abs(x) < 12 or math.abs(math.abs(x) - HW * 0.5) < 12) -- v31: keep the islands free
+		if ctx.rng() < MapConfig.DecorationDensity + 0.15 and not (road.barrier and math.abs(x - road.barrier.x) < 16) and not onIsland then
 			if zid == "neon" then
 				Prefabs.Lamp(f.StreetProps, Vector3.new(x, 0.8, z0), 3, pal.accent2, 0)
 			elseif zid == "industrial" or zid == "highway" then
@@ -1415,6 +1416,37 @@ local function buildRoad(ctx, road, pal, zid)
 			end
 		end
 		hazardSign(ctx, road, -14, "PINK ARC = DRIFT PATH - WAIT BEHIND THE INNER BARRIER", C(255, 120, 170))
+	end
+	if road.island then
+		-- v31 City: a SAFE refuge on the median at every crossing: green paint with a white border, SAFE painted on
+		-- it, a bollard at each corner and a SAFE post; no car's hit box reaches the median (MapConfig.Validate)
+		local top = 0.9
+		local iz = M_ - 1.4
+		for _, x in ipairs({ -HW * 0.5, 0, HW * 0.5 }) do
+			Part(f.StreetProps, "SafeIslandBorder", Vector3.new(13, 0.1, iz), CFrame.new(x, top + 0.02, z0), WHITE, M.SmoothPlastic, { collide = false, cast = false })
+			local paint = Part(f.StreetProps, "SafeIsland", Vector3.new(12, 0.12, iz - 1), CFrame.new(x, top + 0.04, z0), C(60, 190, 90), M.SmoothPlastic, { collide = false, cast = false })
+			Label(paint, Enum.NormalId.Top, "SAFE", WHITE)
+			for _, sx in ipairs({ -1, 1 }) do
+				for _, sz in ipairs({ -1, 1 }) do
+					local bx, bz = x + sx * 5.6, z0 + sz * (iz / 2 - 0.6)
+					local tpl = Prefabs.FromTemplate("R_Bollard", f.StreetProps, CFrame.new(bx, top, bz)) -- Blender (make_rush.py)
+					if not tpl then
+						Part(f.StreetProps, "Bollard", Vector3.new(3, 0.9, 0.9), CFrame.new(bx, top + 1.5, bz) * CFrame.Angles(0, 0, math.pi / 2), C(250, 250, 250), M.SmoothPlastic, { shape = Enum.PartType.Cylinder })
+						Part(f.StreetProps, "BollardBand", Vector3.new(0.6, 0.95, 0.95), CFrame.new(bx, top + 2.2, bz) * CFrame.Angles(0, 0, math.pi / 2), C(60, 190, 90), M.SmoothPlastic, { shape = Enum.PartType.Cylinder, collide = false })
+						Part(f.StreetProps, "BollardCap", Vector3.new(0.3, 1, 1), CFrame.new(bx, top + 3.05, bz) * CFrame.Angles(0, 0, math.pi / 2), C(255, 205, 40), M.SmoothPlastic, { shape = Enum.PartType.Cylinder, collide = false })
+					end
+				end
+			end
+			-- SAFE post beside the zebra (not on it): a green board with a tick, readable from both kerbs
+			local px = x + 4.6
+			Part(f.StreetProps, "SafePost", Vector3.new(0.4, 7.2, 0.4), CFrame.new(px, top + 3.6, z0), C(52, 56, 64), M.Metal)
+			local board = Part(f.StreetProps, "SafeBoard", Vector3.new(2.6, 2.2, 0.3), CFrame.new(px, top + 6.8, z0), C(60, 190, 90), M.SmoothPlastic, { collide = false })
+			Label(board, Enum.NormalId.Front, "✔ SAFE", WHITE)
+			Label(board, Enum.NormalId.Back, "✔ SAFE", WHITE)
+		end
+		if road.id == MapConfig.Zones.city.roads[1] then
+			hazardSign(ctx, road, -14, "CROSS IN TWO HOPS - WAIT ON THE SAFE ISLAND", C(90, 210, 120))
+		end
 	end
 	if MapConfig.Gust and road.zone == MapConfig.Gust.zone then
 		hazardSign(ctx, road, -14, "WIND GUSTS - HIDE BEHIND THE CONCRETE", C(255, 160, 50))

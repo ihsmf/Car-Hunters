@@ -3,7 +3,7 @@ local C = Color3.fromRGB
 local MapConfig = {}
 
 MapConfig.Seed = 12345
-MapConfig.Version = 27 -- bump when the map changes: a saved older GeneratedMap is rebuilt at server start
+MapConfig.Version = 28 -- bump when the map changes: a saved older GeneratedMap is rebuilt at server start
 -- v31: the run zones are ~10% narrower than the plaza (the empty strips by the walls went); the plaza, its walls, the
 -- garage ring and the three boss arenas keep the full PlazaHalfWidth. Lanes, z order and distances are unchanged.
 MapConfig.PlazaHalfWidth = 190
@@ -133,10 +133,12 @@ MapConfig.Plaza = {
 	accent = C(60, 200, 255),
 }
 
+-- v31 City: island = a painted SAFE refuge with bollards on the (8 wide) median at every crossing (BuildCityMap); the
+-- first district teaches island-hopping. Validate checks no car's hit box reaches it.
 MapConfig.Roads = {
-	{ id = 1, zone = "city", z = 150, width = 36, lanesPerSide = 2, laneWidth = 8, median = 4,
+	{ id = 1, zone = "city", z = 150, width = 40, lanesPerSide = 2, laneWidth = 8, median = 8, island = true,
 		speed = { 30, 40 }, spacing = { 70, 95 }, kinds = { "compact", "sedan", "taxi", "van" } },
-	{ id = 2, zone = "city", z = 245, width = 36, lanesPerSide = 2, laneWidth = 8, median = 4,
+	{ id = 2, zone = "city", z = 245, width = 40, lanesPerSide = 2, laneWidth = 8, median = 8, island = true,
 		speed = { 34, 44 }, spacing = { 65, 90 }, kinds = { "compact", "sedan", "taxi", "van" } },
 	{ id = 3, zone = "highway", z = 395, width = 40, lanesPerSide = 2, laneWidth = 9, median = 4,
 		speed = { 52, 66 }, spacing = { 70, 95 }, kinds = { "sedan", "sport", "minibus", "supercar" } },
@@ -454,6 +456,18 @@ function MapConfig.Validate()
 	for _, r in ipairs(MapConfig.Roads) do
 		if (r.laneChange or r.drift) and r.lanesPerSide < 2 then
 			table.insert(errors, "Road" .. r.id .. ": lane changes / drifts need lanesPerSide >= 2")
+		end
+		if r.island then
+			-- v31 City: the painted safe island (median minus its kerb) stays clear of the widest car's hit box
+			local VK = require(script.Parent.VehicleKinds)
+			local widest = 0
+			for _, kind in ipairs(r.kinds) do
+				widest = math.max(widest, VK[kind].W)
+			end
+			local reach = r.median / 2 + r.laneWidth / 2 - widest / 2 - 1 -- nearest z (from the road centre) a car can hit
+			if reach < r.median / 2 - 0.7 + 0.25 or r.weave or r.drift or r.laneChange then
+				table.insert(errors, "Road" .. r.id .. ": the safe island is inside a car's hit box")
+			end
 		end
 		local b = r.barrier
 		if b then
