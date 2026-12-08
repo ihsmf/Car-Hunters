@@ -24,14 +24,15 @@ function Warp.Go(player, dest)
 	if not hrp then
 		return
 	end
+	-- loot (and a heavy engine) must be carried home on foot: no teleport at all while carrying,
+	-- not home and not a zone tile near the plaza (no risk-free escape)
+	if S.Inventory.CarriedTotal(s) > 0 or s.heavy then
+		S.Data.Notify(player, "carryWalk", nil, "warn")
+		return
+	end
 	local target, facing
 	if dest == "home" then
 		if not s.baseIndex then
-			return
-		end
-		-- loot must be carried home on foot: no risk-free escape
-		if S.Inventory.CarriedTotal(s) > 0 then
-			S.Data.Notify(player, "carryWalk", nil, "warn")
 			return
 		end
 		target = BaseLayout.ToWorld(s.baseIndex, BaseLayout.SpawnLocal) + Vector3.new(0, 4, 0)

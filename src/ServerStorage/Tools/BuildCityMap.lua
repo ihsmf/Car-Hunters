@@ -1136,6 +1136,12 @@ end
 local function hazardSign(ctx, road, x, text, color)
 	local f = ctx.f
 	local sz = road.z - road.width / 2 - MapConfig.SidewalkWidth - 6
+	-- v31 review fix: never inside a hazard area (the Rush drop yard ends at this sidewalk): then on the sidewalk's back edge
+	local fr = MapConfig.FallingCars.rush
+	local yard = fr and road.zone == fr.zone and MapConfig.Zones[fr.zone]
+	if inFootprint(ctx.foot, x, sz, 1) or (yard and sz > yard.zMin + fr.zFrom - fr.radius - 1 and sz < yard.zMin + fr.zTo + fr.radius + 1) then
+		sz = road.z - road.width / 2 - MapConfig.SidewalkWidth + 0.8
+	end
 	local sign = Part(f.StreetProps, "HazardSign", Vector3.new(18, 3, 0.6), CFrame.new(x, 6, sz) * CFrame.Angles(0, math.pi, 0), color, M.SmoothPlastic)
 	Part(f.StreetProps, "HazardSignPole", Vector3.new(0.5, 6, 0.5), CFrame.new(x, 3, sz + 0.5), C(52, 56, 64), M.Metal)
 	Label(sign, Enum.NormalId.Front, text, C(20, 20, 24))
@@ -1599,7 +1605,7 @@ local function placeBlock(ctx, blk, pal, zid)
 	for _ = 1, n do
 		local x = rr(rng, 14, nx(85)) * (rng() < 0.5 and -1 or 1) -- v31 review fix: buildings start at nx(94)
 		local z = rr(rng, zA + 6, zB - 6)
-		if not clearSpot(x) then
+		if not clearSpot(x) or inFootprint(ctx.foot, x, z, 3) then -- v31 review fix: never in a hazard / prop footprint
 			continue
 		elseif zid == "neon" then
 			Prefabs.Lamp(f.StreetProps, Vector3.new(x, 0.4, z), 3, C(255, 200, 140), 0)
@@ -1611,8 +1617,9 @@ local function placeBlock(ctx, blk, pal, zid)
 	end
 	for _ = 1, math.floor(depth / 45) do
 		local bx = rr(rng, 16, 70) * (rng() < 0.5 and -1 or 1)
-		if clearSpot(bx) then
-			Prefabs.Bench(f.StreetProps, Vector3.new(bx, 0, rr(rng, zA + 10, zB - 10)), rr(rng, 0, math.pi * 2))
+		local bz = rr(rng, zA + 10, zB - 10)
+		if clearSpot(bx) and not inFootprint(ctx.foot, bx, bz, 3) then
+			Prefabs.Bench(f.StreetProps, Vector3.new(bx, 0, bz), rr(rng, 0, math.pi * 2))
 		end
 	end
 	if zid == "city" and depth > 60 and not runStart then

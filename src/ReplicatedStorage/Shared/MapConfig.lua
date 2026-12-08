@@ -3,7 +3,7 @@ local C = Color3.fromRGB
 local MapConfig = {}
 
 MapConfig.Seed = 12345
-MapConfig.Version = 33 -- bump when the map changes: a saved older GeneratedMap is rebuilt at server start
+MapConfig.Version = 34 -- bump when the map changes: a saved older GeneratedMap is rebuilt at server start
 -- v31: the run zones are ~10% narrower than the plaza (the empty strips by the walls went); the plaza, its walls, the
 -- garage ring and the three boss arenas keep the full PlazaHalfWidth. Lanes, z order and distances are unchanged.
 MapConfig.PlazaHalfWidth = 190
@@ -162,7 +162,7 @@ MapConfig.Roads = {
 MapConfig.FallingCars = { zone = "highway", warn = 1.6, radius = 7, every = { 3.5, 6 }, spread = 22, kinds = { "sedan", "sport", "minibus", "supercar" } }
 -- v31 Rush section 1: the same falling cars on the DROP YARD between the Rush gate and its first road (zFrom..zTo from
 -- the zone's zMin; |x| <= half). The first `zFrom` studs after the gate stay clear: watch the rings from there.
-MapConfig.FallingCars.rush = { zone = "rush", warn = 1.6, radius = 7, every = { 2.5, 4.5 }, spread = 18, zFrom = 20, zTo = 28, half = 80 }
+MapConfig.FallingCars.rush = { zone = "rush", warn = 1.6, radius = 7, every = { 2.5, 4.5 }, spread = 18, zFrom = 20, zTo = 28, half = MapConfig.MapHalfWidth - 8 - 7 } -- v31 review fix: wall to wall (no walking round the yard)
 
 -- Docks extras (BuildCityMap builds them, DocksService runs them). Offsets are from the docks zone's zMin / zMax.
 --   vault: a fenced yard next to the checkpoint with a rare heavy part on a pedestal behind a timed gate (west side,
@@ -747,8 +747,8 @@ function MapConfig.Validate()
 	if fr then
 		local zone = MapConfig.Zones[fr.zone]
 		local rA = MapConfig.Roads[zone.roads[1]]
-		if fr.zFrom - fr.radius < 12 or zone.zMin + fr.zTo + fr.radius > rA.z - rA.width / 2 - MapConfig.SidewalkWidth or fr.half + fr.radius > HW - 8 or fr.warn < 1.5 then
-			table.insert(errors, "Rush drop yard overlaps the gate strip, the first road or the walls (or warns < 1.5 s)")
+		if fr.zFrom - fr.radius < 12 or zone.zMin + fr.zTo + fr.radius > rA.z - rA.width / 2 - MapConfig.SidewalkWidth or fr.half + fr.radius ~= HW - 8 or fr.warn < 1.5 then
+			table.insert(errors, "Rush drop yard overlaps the gate strip, the first road or the walls, is not wall to wall (or warns < 1.5 s)")
 		end
 		if not (rA.packs and MapConfig.Roads[zone.roads[2]].drift) then
 			table.insert(errors, "Rush: road 1 must run packs and road 2 drifts")

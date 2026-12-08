@@ -396,7 +396,7 @@ local function gustHud()
 	sg.Parent = pg
 	local box = Instance.new("Frame")
 	box.AnchorPoint = Vector2.new(0.5, 0)
-	box.Position = UDim2.new(0.5, 0, 0, 96)
+	box.Position = UDim2.new(0.5, 0, 0, 168) -- v31 review fix: below the toast / hint lane
 	box.Size = UDim2.fromOffset(210, 58)
 	box.BackgroundColor3 = DARK
 	box.BackgroundTransparency = 0.25
@@ -472,7 +472,9 @@ local function desert(t, camCF, hrp)
 	local h = gustHud()
 	local pos = hrp and hrp.Position
 	local inside = pos and pos.Z > G.z1 and pos.Z < G.z2
-	local show = inside and st ~= "calm"
+	local lp = Players.LocalPlayer
+	-- never over a cinematic, the garage view, photo mode (Cinematic) or a hidden HUD (H)
+	local show = inside and st ~= "calm" and not lp:GetAttribute("Cinematic") and not lp:GetAttribute("GarageView") and not lp:GetAttribute("HudHidden")
 	if h.gui.Enabled ~= show then
 		h.gui.Enabled = show
 	end
@@ -577,6 +579,7 @@ end
 local TG = MapConfig.Tug
 local unitAt = {} -- model -> "parked" | true
 local lampState = {}
+local lampS = setmetatable({}, { __mode = "k" }) -- TugLamp -> its path distance (attribute S)
 local crossS = {}
 local lastTugReport = 0
 local function airport(t, camZ, hrp)
@@ -605,7 +608,11 @@ local function airport(t, camZ, hrp)
 		local _, d, n = TrafficMath.TugState(t)
 		local tail = d - TrafficMath.TugUnitBack(n) - TG.trailer.L / 2
 		for _, lamp in ipairs(tagList("TugLamp")) do
-			local sAt = lamp:GetAttribute("S") or 0
+			local sAt = lampS[lamp]
+			if not sAt then
+				sAt = lamp:GetAttribute("S") or 0 -- (fixed at build time: read once per lamp)
+				lampS[lamp] = sAt
+			end
 			local eta = (sAt - d) / TG.speed
 			local st
 			if sAt <= d and sAt >= tail then
@@ -882,7 +889,10 @@ local function push(dt)
 	end
 	if BR and math.abs(p.Z - BR.zc) < 60 then
 		local sp, st = TrafficMath.LeafAt(p.X, p.Y, p.Z, t)
-		if sp and st ~= "down" and lastBridge and not lastBridge.onLeaf then
+		-- entry is decided by crossing the leaf end in z: a player whose last position was already over the leaf
+		-- (e.g. landing from a jump) is on it, never "stepping on" (that undo would loop and freeze them)
+		local wasOver = sp and lastBridge and lastBridge.z >= math.min(sp.z1, sp.z2) and lastBridge.z <= math.max(sp.z1, sp.z2)
+		if sp and st ~= "down" and lastBridge and not lastBridge.onLeaf and not wasOver then
 			-- stepped onto a leaf that is about to lift (or is up): put them back where they were
 			dz = lastBridge.z - p.Z
 			local v = hrp.AssemblyLinearVelocity

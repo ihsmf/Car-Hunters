@@ -722,7 +722,8 @@ function M.BridgeState(span, t)
 end
 
 -- v31 review fix: the leaf a point is on, in leaf-local coordinates (works while it is lifted): span, its state and
--- the distance l from the hinge along the deck (nil when not on a leaf). HRP heights up to 8 above the deck count.
+-- the distance l from the hinge along the deck (nil when not on a leaf). HRP heights up to 14 above the deck count
+-- (a jump peaks near 9.7: a jumping player must stay "on the leaf" or the client's step-on undo would loop).
 local DECK_Y = 0.4
 function M.LeafAt(x, y, z, t)
 	if not BR or math.abs(x - BR.x) > BR.w / 2 + 0.5 then
@@ -735,7 +736,7 @@ function M.LeafAt(x, y, z, t)
 		local l = ra * math.cos(a) + ry * math.sin(a)
 		local h = -ra * math.sin(a) + ry * math.cos(a)
 		local L = sp.z2 - sp.z1
-		if ra >= -0.5 and l >= -0.5 and l <= L + 0.5 and h >= -1 and h <= 8 then -- (ra: never the bank behind the hinge)
+		if ra >= -0.5 and l >= -0.5 and l <= L + 0.5 and h >= -1 and h <= 14 then -- (ra: never the bank behind the hinge)
 			return sp, st, l
 		end
 	end

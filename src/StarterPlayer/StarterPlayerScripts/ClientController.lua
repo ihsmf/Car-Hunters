@@ -99,8 +99,8 @@ local actions = {
 	UpgradeTrap = function() Net.Get("UpgradeTrap"):FireServer() end,
 	Teleport = function(dest)
 		Net.Get("Teleport"):FireServer(dest)
-		if dest == "home" and Store.CarriedTotal() > 0 then
-			return -- the server refuses (loot goes home on foot) and says why: no whoosh
+		if Store.CarriedTotal() > 0 or player:GetAttribute("Heavy") then
+			return -- the server refuses every teleport while carrying (loot goes home on foot) and says why: no whoosh
 		end
 		UI.Sfx("whoosh")
 		CineFx.Flash(Color3.fromRGB(46, 168, 255), 0.2, 0.5)
