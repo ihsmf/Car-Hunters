@@ -205,7 +205,7 @@ local function tagFor(m)
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "SleepTag"
 	gui.Size = UDim2.fromOffset(260, 56)
-	gui.StudsOffsetWorldSpace = Vector3.new(0, (m:GetAttribute("Height") or 10) + 4, 0)
+	gui.StudsOffsetWorldSpace = Vector3.new(0, (m:GetAttribute("Height") or 10) + 8.5, 0) -- above the Blender "Zzz"
 	gui.AlwaysOnTop = true
 	gui.MaxDistance = 260
 	gui.Enabled = false

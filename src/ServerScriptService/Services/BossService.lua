@@ -10,6 +10,7 @@ local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared:WaitForChild("Net"))
@@ -128,7 +129,29 @@ local function hitPlayers(b)
 	end
 end
 
+-- the Blender "Zzz" over the cab while it sleeps (a child of the boss model, so it moves with it); none without it
+local function zzz(b, on)
+	local old = b.model:FindFirstChild("SleepZzz")
+	if old then
+		old:Destroy()
+	end
+	local props = on and ServerStorage:FindFirstChild("BuilderAssets")
+	local tpl = props and props:FindFirstChild("Props") and props.Props:FindFirstChild("R_SleepZzz")
+	if tpl then
+		local m = tpl:Clone()
+		m.Name = "SleepZzz"
+		for _, d in ipairs(m:GetDescendants()) do
+			if d:IsA("BasePart") then
+				d.Anchored, d.CanCollide, d.CanQuery, d.CanTouch = true, false, false, false
+			end
+		end
+		m:PivotTo(b.model:GetPivot() * CFrame.new(0, b.height + 0.5, 0) * CFrame.Angles(0, math.pi / 2, 0))
+		m.Parent = b.model
+	end
+end
+
 local function wake(b)
+	zzz(b, false)
 	b.sleepUntil = nil
 	b.model:SetAttribute("SleepUntil", nil)
 	setMode(b, "roam")
@@ -291,6 +314,7 @@ local function land(b, player, wakeAt)
 	b.speed = math.min(b.speed, 14) -- jolt: it lurches a little and stops
 	b.joltAt = os.clock()
 	b.model:SetAttribute("SleepUntil", wakeAt)
+	zzz(b, true)
 	Net.Get("BossFx"):FireAllClients({ event = "sleep", boss = b.id, pos = b.pos, wake = wakeAt })
 	-- the thrower gets a gear (arena zones, see PartConfig.GearDrops)
 	local gd = PartConfig.GearDrops[b.zone]

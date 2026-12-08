@@ -4,7 +4,7 @@ Usage:
   ROBLOX_API_KEY=... python3 tools/roblox_open_cloud.py sounds   --creator-user 123456      (or --creator-group 123)
   ROBLOX_API_KEY=... python3 tools/roblox_open_cloud.py products --universe 987654
   ROBLOX_API_KEY=... python3 tools/roblox_open_cloud.py models   --creator-user 123456      (Blender FBX -> Model assets)
-      [--folders skyline,city]  only those assets/ folders (spawn city garage arena skyline parts props); [--only A,B] by name
+      [--folders skyline,city]  only those assets/ folders (spawn city garage arena skyline rush parts props); [--only A,B] by name
   ROBLOX_API_KEY=... python3 tools/roblox_open_cloud.py donate-images --universe 987654 [--only vip,cash_s]
       sets each product / game pass image to assets/icons/donate_<id>.png (PATCH, multipart imageFile)
   ROBLOX_API_KEY=... python3 tools/roblox_open_cloud.py publish  --universe 987654 --place 123456 [--version-type Saved]
@@ -93,9 +93,9 @@ def upload_models(args):
     """every FBX in assets/spawn, assets/city, assets/garage, assets/arena, assets/skyline + assets/parts/parts.fbx +
     assets/props/props.fbx -> Model assets -> ModelIds.lua (key = file name; parts/props -> PartsKit/PropsKit)"""
     creator = {"userId": str(args.creator_user)} if args.creator_user else {"groupId": str(args.creator_group)}
-    folders = args.folders.split(",") if args.folders else ["spawn", "city", "garage", "arena", "skyline", "parts", "props"]
+    folders = args.folders.split(",") if args.folders else ["spawn", "city", "garage", "arena", "skyline", "rush", "parts", "props"]
     files = []
-    for folder in ("spawn", "city", "garage", "arena", "skyline"):
+    for folder in ("spawn", "city", "garage", "arena", "skyline", "rush"):
         d = os.path.join(ROOT, "assets", folder)
         if folder not in folders or not os.path.isdir(d):
             continue

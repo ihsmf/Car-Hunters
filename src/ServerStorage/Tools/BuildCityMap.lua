@@ -1607,12 +1607,21 @@ local function buildDocksExtras(ctx, zone, pal)
 	gate.Name = "DocksGate"
 	local block = Part(gate, "Blocker", Vector3.new(1, H, v.gateW), CFrame.new(x1, H / 2, zm), C(255, 255, 255), M.SmoothPlastic, { t = 1 })
 	gate.PrimaryPart = block
-	for k = 0, 7 do
-		local bz = zm - v.gateW / 2 + (k + 0.5) * v.gateW / 8
-		Part(gate, "GateBar", Vector3.new(0.4, H, 0.4), CFrame.new(x1, H / 2, bz), C(214, 52, 44), M.Metal, { collide = false })
-	end
-	for _, y in ipairs({ 1, H - 1 }) do
-		Part(gate, "GateRail", Vector3.new(0.5, 0.8, v.gateW), CFrame.new(x1, y, zm), C(255, 200, 40), M.Metal, { collide = false })
+	local look = Prefabs.FromTemplate("R_VaultGate", gate, CFrame.new(x1, 0, zm)) -- Blender bars (blender/make_rush.py)
+	if look then
+		for _, d in ipairs(look:GetDescendants()) do
+			if d:IsA("BasePart") then
+				d.CanCollide, d.CanQuery, d.CanTouch = false, false, false
+			end
+		end
+	else
+		for k = 0, 7 do
+			local bz = zm - v.gateW / 2 + (k + 0.5) * v.gateW / 8
+			Part(gate, "GateBar", Vector3.new(0.4, H, 0.4), CFrame.new(x1, H / 2, bz), C(214, 52, 44), M.Metal, { collide = false })
+		end
+		for _, y in ipairs({ 1, H - 1 }) do
+			Part(gate, "GateRail", Vector3.new(0.5, 0.8, v.gateW), CFrame.new(x1, y, zm), C(255, 200, 40), M.Metal, { collide = false })
+		end
 	end
 	gate.Parent = f.StreetProps
 	CollectionService:AddTag(gate, "DocksGate")
