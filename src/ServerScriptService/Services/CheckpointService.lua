@@ -11,6 +11,7 @@ local Net = require(Shared:WaitForChild("Net"))
 local MapConfig = require(Shared:WaitForChild("MapConfig"))
 local BaseLayout = require(Shared:WaitForChild("BaseLayout"))
 local EconomyConfig = require(Shared:WaitForChild("EconomyConfig"))
+local TrafficMath = require(Shared:WaitForChild("TrafficMath"))
 
 local CP = {}
 local S
@@ -53,8 +54,8 @@ local function offer(player, pad)
 	if s.checkpoint and s.checkpoint.key == key and now - s.checkpoint.at < 6 then
 		return
 	end
-	if mid and CP.HasPrize(s) then
-		return -- already chose RISK on this run
+	if mid and s.run and s.run.midRisk then
+		return -- RISK at half-way is once per run (s.run resets on bank / crash): no farming the risk multiplier here
 	end
 	if mid then
 		s.checkpoint = { zone = zid, key = key, at = now, pad = pad, mid = true }
@@ -86,7 +87,11 @@ function CP.Choose(player, choice)
 	end
 	s.checkpoint = nil
 	local hrp = S.Data.GetRoot(player)
-	if not hrp or math.abs(hrp.Position.Z - cp.pad.Position.Z) > 60 or os.clock() - cp.at > 60 then -- (z only: the pads span the width)
+	if not hrp or math.abs(hrp.Position.Z - cp.pad.Position.Z) > 60 or os.clock() - cp.at > 20 then -- (z only: the pads span the width)
+		return
+	end
+	if TrafficMath.RoadAtZ(hrp.Position.Z, 3) ~= nil then
+		S.Data.Notify(player, "checkpointRoad", nil, "warn") -- no SAVE escape hatch from the middle of a road
 		return
 	end
 	if S.Inventory.CarriedTotal(s) <= 0 and not s.heavy then
@@ -104,6 +109,7 @@ function CP.Choose(player, choice)
 		-- Rush half-way RISK: stay, risk up, the prize parts open
 		s.run = s.run or { picked = 0, mult = 1 }
 		s.run.risk = math.min(CP.MaxRisk, (s.run.risk or 1) + CP.RiskStep)
+		s.run.midRisk = true
 		s.rushPrize = os.clock()
 		S.Data.Notify(player, "riskOn", { s.run.risk, MapConfig.Zones[cp.zone].name }, "warn")
 		Net.Get("CheckpointFx"):FireClient(player, { choice = "risk", risk = s.run.risk, zone = cp.zone, mid = true })

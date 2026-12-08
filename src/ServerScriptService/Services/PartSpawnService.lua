@@ -152,6 +152,9 @@ function PartSpawn.Start()
 										pt.model = nil
 									end
 									pt.readyAt = t + cooldownFor(pt.risk)
+									if pt.risk == "prize" then
+										s.rushPrize = nil -- one RISK PRIZE per RISK: no camping the safe spots
+									end
 									local gd = PartConfig.GearDrops[pt.zone]
 									if gd and math.random() < gd.chance then
 										-- bonus: a gear goes straight to the player's gear box

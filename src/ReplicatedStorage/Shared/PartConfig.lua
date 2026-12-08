@@ -71,8 +71,9 @@ for zi, zone in ipairs(ZONES) do
 	local m = MYTHIC_ZONES[zone] == true
 	PartConfig.SpawnTables[zone] = { safe = table_for(c, m), risky = table_for(c + NOTCH, m), road = table_for(c + 2 * NOTCH, m) }
 	if zone == "rush" then
-		-- v31 Rush: RISK PRIZE spots behind the last road, one notch deeper than a road crate, only for RISK takers
-		PartConfig.SpawnTables[zone].prize = table_for(c + 3 * NOTCH, m)
+		-- v31 Rush: RISK PRIZE spots behind the last road, road-crate depth (safe ground, so no deeper), only for
+		-- RISK takers and ONE prize per RISK (PartSpawnService closes the window on pickup)
+		PartConfig.SpawnTables[zone].prize = table_for(c + 2 * NOTCH, m)
 	end
 	PartConfig.PointCounts[zone] = ARENAS[zone] and { safe = 18, risky = 10, road = 0 } or { safe = zi == 1 and 14 or 12, risky = 8, road = 4 }
 end
