@@ -25,9 +25,7 @@ function Backpack.Start(ui)
 	UI = ui
 	K = UI.Kit()
 	P = K.P
-	-- 5th button in the right column
-	local holder = K.new("Frame", { Size = UDim2.fromOffset(122, 104), BackgroundTransparency = 1, LayoutOrder = 5 }, K.hud.side)
-	K.toy(holder, { Text = "BACKPACK", Image = "backpack", Icon = "🎒", Color = P.orange, Size = UDim2.fromOffset(122, 104), OnClick = function() UI.TogglePanel("backpack") end })
+	-- v31: no HUD button; the panel opens from the garage menu (GarageView BACKPACK, UI.ShowPanelInGarage)
 
 	-- v27: 16 parts = 2 rows of 8 (content 916 x 416: 8 x 106 + 7 x 8 = 904 wide, 2 x 190 + 14 = 394 high).
 	-- Scrolls if the list ever grows past 2 rows.

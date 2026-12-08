@@ -61,12 +61,51 @@ function Markers.SetPos(id, pos)
 	end
 end
 
+-- v31: "YOUR GARAGE" over the player's own base, a local label on the server's owner-name billboard (BaseService
+-- OwnerTag); follows the base index on assign / release
+local yourTag
+local function ensureYourTag(idx)
+	local bb
+	if idx then
+		local map = Workspace:FindFirstChild("GeneratedMap")
+		local bases = map and map:FindFirstChild("Bases")
+		local base = bases and bases:FindFirstChild(string.format("Base%02d", idx), true)
+		local tag = base and base:FindFirstChild("OwnerTag")
+		bb = tag and tag:FindFirstChild("OwnerName")
+	end
+	if yourTag and yourTag.Parent == bb and bb ~= nil then
+		return
+	end
+	if yourTag then
+		yourTag:Destroy()
+		yourTag = nil
+	end
+	if not bb then
+		return
+	end
+	local l = Instance.new("TextLabel")
+	l.Name = "YourGarage"
+	l.BackgroundTransparency = 1
+	l.Size = UDim2.fromScale(1, 0.32)
+	l.Font = Enum.Font.LuckiestGuy
+	l.TextScaled = true
+	l.Text = "YOUR GARAGE"
+	l.TextColor3 = C(255, 214, 64)
+	local s = Instance.new("UIStroke")
+	s.Color = C(20, 22, 28)
+	s.Thickness = 2.5
+	s.Parent = l
+	l.Parent = bb
+	yourTag = l
+end
+
 local function ensureBase()
 	local st = store.State
+	pcall(ensureYourTag, st and st.baseIndex)
 	if not st or not st.baseIndex then
 		return
 	end
-	local pos = BaseLayout.ToWorld(st.baseIndex, BaseLayout.TrapLocal) + Vector3.new(0, 10, 0)
+	local pos = BaseLayout.ToWorld(st.baseIndex, BaseLayout.TrapLocal) + Vector3.new(0, BaseLayout.TrapY(14.2) + 2, 0)
 	if not marks.base then
 		makeMark("base", "🏠", T("map_base"), K.P.orange, pos)
 	else

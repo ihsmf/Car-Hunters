@@ -6,7 +6,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local MapConfig = require(Shared:WaitForChild("MapConfig"))
 local CarConfig = require(Shared:WaitForChild("CarConfig"))
-local Strings = require(Shared:WaitForChild("Strings"))
 local BaseLayout = require(Shared:WaitForChild("BaseLayout"))
 local VehicleFactory = require(Shared:WaitForChild("VehicleFactory"))
 local ExhaustFx = require(Shared:WaitForChild("ExhaustFx"))
@@ -82,6 +81,62 @@ local function setLabel(gui, text)
 	end
 end
 
+-- v31 owner name: one big BillboardGui per base over the garage roof, "@Username" (VACANT when free). Readable from
+-- the walkway on a phone; MaxDistance keeps the names of far garages from piling up, AlwaysOnTop is off. Each client
+-- adds "YOUR GARAGE" over its own base (Markers.lua); the garage menu mode hides world billboards.
+local function ownerTag(b)
+	if b.tag and b.tag.Parent then
+		return b.tag
+	end
+	local p = Instance.new("Part")
+	p.Name = "OwnerTag"
+	p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = true, false, false, false, false
+	p.Transparency = 1
+	p.Size = Vector3.new(1, 1, 1)
+	local bb = Instance.new("BillboardGui")
+	bb.Name = "OwnerName"
+	bb.Size = UDim2.fromScale(26, 8) -- studs: the name is ~5 studs tall
+	bb.LightInfluence = 0
+	bb.AlwaysOnTop = false
+	bb.MaxDistance = 140
+	bb.Parent = p
+	local l = Instance.new("TextLabel")
+	l.Name = "Name"
+	l.BackgroundTransparency = 1
+	l.AnchorPoint = Vector2.new(0.5, 1)
+	l.Position = UDim2.fromScale(0.5, 1)
+	l.Size = UDim2.fromScale(1, 0.66)
+	l.Font = Enum.Font.LuckiestGuy
+	l.TextScaled = true
+	l.TextColor3 = Color3.new(1, 1, 1)
+	l.Text = "VACANT"
+	l.Parent = bb
+	local st = Instance.new("UIStroke")
+	st.Color = Color3.fromRGB(20, 22, 28)
+	st.Thickness = 3
+	st.Parent = l
+	p.Parent = b.model
+	b.tag = p
+	return p
+end
+
+-- over the roof of the top floor, at the garage's front edge (moves up when floors are bought)
+local function placeOwnerTag(b)
+	local floors = 1
+	for _ in pairs(b.floorModels or {}) do
+		floors += 1
+	end
+	local y = BaseLayout.FloorTopY(floors) + BaseLayout.FloorHeight + 3.5
+	ownerTag(b).CFrame = BaseLayout.GetBaseCFrame(b.index) * CFrame.new(BaseLayout.DeckEdgeX, y, 0)
+end
+
+local function setOwnerName(b, player)
+	local l = ownerTag(b).OwnerName.Name
+	l.Text = player and ("@" .. player.Name) or "VACANT"
+	l.TextColor3 = player and Color3.new(1, 1, 1) or Color3.fromRGB(190, 196, 206)
+	b.tag:SetAttribute("OwnerUserId", player and player.UserId or nil)
+end
+
 -- builds/removes floors 2..n for the owner
 local function ensureFloors(b, floors, style)
 	for f = 2, BaseLayout.MaxFloors do
@@ -99,6 +154,7 @@ local function ensureFloors(b, floors, style)
 			end
 		end
 	end
+	placeOwnerTag(b)
 end
 Base.EnsureFloors = ensureFloors
 
@@ -230,11 +286,14 @@ local function applyTrapLevel(b, level)
 	if not level then
 		return
 	end
-	local f = Instance.new("Folder")
+	-- v31: a Model (not a Folder) so the pieces, built at the v30 full size, shrink with BaseLayout.ShrinkTrap like
+	-- the stage itself (BuildCityMap); spin pivots are re-mapped and the crown is welded after the shrink
+	local f = Instance.new("Model")
 	f.Name = "TrapUpgrades"
 	local t = BaseLayout.TrapLocal
-	-- y 0 = map ground; the plinth (TrapBase 0.1..1.0) stands on the plaza paving (top 0.2), pad top 1.6
-	local O = BaseLayout.GetBaseCFrame(b.index) * CFrame.new(t.X, 0, t.Z)
+	local bcf = BaseLayout.GetBaseCFrame(b.index)
+	-- design frame: y 0 = map ground; the plinth (TrapBase 0.1..1.0) stood on the plaza paving (top 0.2), pad top 1.6
+	local O = bcf * CFrame.new(t.X, 0, t.Z)
 	local function P(x, y, z)
 		return O:PointToWorldSpace(Vector3.new(x, y, z))
 	end
@@ -444,19 +503,6 @@ local function applyTrapLevel(b, level)
 			trapPart(f, "TrapUpCrownGem", Vector3.new(0.5, 0.5, 0.5), spike * CFrame.new(0, 0.75, 0), gem, GLASS, { shape = Enum.PartType.Ball, t = 0.1, refl = 0.25 })
 		end
 		trapLight(crown, TRAP_GOLD, 16, 1.2)
-		-- the throw cinematic (TrapFx) lowers the anchored magnet: the crown is welded on so it rides along
-		local magnet = b.model:FindFirstChild("TrapMagnet")
-		if magnet and magnet:IsA("BasePart") then
-			for _, p in ipairs(f:GetChildren()) do
-				if p:IsA("BasePart") and (p.Name == "TrapUpCrown" or p.Name == "TrapUpCrownGem") then
-					local w = Instance.new("WeldConstraint")
-					w.Part0, w.Part1 = magnet, p
-					w.Parent = p
-					p.Massless = true
-					p.Anchored = false
-				end
-			end
-		end
 		-- trophy plaque: gold frame, walnut panel with the text, a gold cup on its left; hung from the level sign
 		for _, z in ipairs({ -2, 2 }) do
 			trapPart(f, "TrapUpHanger", Vector3.new(0.12, 0.3, 0.12), O * CFrame.new(10.15, 10.27, z), TRAP_STEEL, METAL)
@@ -483,6 +529,33 @@ local function applyTrapLevel(b, level)
 		pl.Text = "MAX PLATFORM"
 		pl.Parent = pg
 	end
+	-- shrink to the podium scale; the client spins TrapSpin models round their SpinCF, so those follow the shrink
+	local spins = {}
+	for _, m in ipairs(f:GetDescendants()) do
+		if m:IsA("Model") and m:GetAttribute("SpinCF") then
+			spins[m] = BaseLayout.TrapMapCF(bcf, m:GetAttribute("SpinCF"))
+		end
+	end
+	BaseLayout.ShrinkTrap(f, bcf)
+	for m, cf in pairs(spins) do
+		m.WorldPivot = cf
+		m:SetAttribute("SpinCF", cf)
+	end
+	if gold then
+		-- the throw cinematic (TrapFx) lowers the anchored magnet: the crown is welded on so it rides along
+		local magnet = b.model:FindFirstChild("TrapMagnet")
+		if magnet and magnet:IsA("BasePart") then
+			for _, p in ipairs(f:GetChildren()) do
+				if p:IsA("BasePart") and (p.Name == "TrapUpCrown" or p.Name == "TrapUpCrownGem") then
+					local w = Instance.new("WeldConstraint")
+					w.Part0, w.Part1 = magnet, p
+					w.Parent = p
+					p.Massless = true
+					p.Anchored = false
+				end
+			end
+		end
+	end
 	f.Parent = b.model
 end
 
@@ -503,7 +576,8 @@ function Base.SetFree(b)
 	for _, pad in pairs(b.pads) do
 		setPad(pad, "locked")
 	end
-	setLabel(b.sign, Strings.Tables.en.free_garage)
+	setLabel(b.sign, "") -- v31: the name is on the OwnerTag billboard now
+	setOwnerName(b, nil)
 	setLabel(b.screen, "")
 end
 
@@ -519,7 +593,8 @@ function Base.Assign(player)
 			s.baseIndex = i
 			player:SetAttribute("BaseIndex", i)
 			player.RespawnLocation = b.spawn
-			setLabel(b.sign, string.format(Strings.Tables.en.garage_of, player.DisplayName))
+			setLabel(b.sign, "")
+			setOwnerName(b, player)
 			return i
 		end
 	end

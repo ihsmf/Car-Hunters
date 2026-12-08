@@ -851,9 +851,9 @@ end
 local function buildHud()
 	local root = K.root
 	local colF = K.hud.leftCol
-	-- SHOP, JOBS, REBIRTH (+ GIFTS 3, SETTINGS 4 added by their modules): square toy buttons with the 3D icons,
-	-- label underneath; 5 x 66 + 4 x 12 = 378 px
-	local brow = K.new("Frame", { Name = "Buttons", Size = UDim2.fromOffset(378, 94), BackgroundTransparency = 1, LayoutOrder = 2 }, colF)
+	-- SHOP (+ GIFTS 3, SETTINGS 4 added by their modules): square toy buttons with the 3D icons, label underneath;
+	-- v31: JOBS and REBIRTH have no HUD button any more (their panels stay); 3 x 66 + 2 x 12 = 222 px
+	local brow = K.new("Frame", { Name = "Buttons", Size = UDim2.fromOffset(222, 94), BackgroundTransparency = 1, LayoutOrder = 2 }, colF)
 	K.list(brow, Enum.FillDirection.Horizontal, 12)
 	local function iconButton(name, label, color, order, onClick)
 		-- bigger 3D sticker (54 px) and a clear gap to the label below the button
@@ -866,23 +866,10 @@ local function buildHud()
 	w.shopBtn = iconButton("shop", T("btn_magnate"), GOLD, 1, function()
 		UI.TogglePanel("donate")
 	end)
-	local jobsBtn = iconButton("jobs", T("btn_jobs"), C(170, 120, 70), 2, function()
-		UI.TogglePanel("jobs")
-	end)
-	K.hud.jobsBtn = jobsBtn -- (the tutorial pulses it)
-	-- red dot while a finished job waits to be claimed
-	w.jobsDot = K.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(60, 4), Size = UDim2.fromOffset(18, 18), BackgroundColor3 = P.red, ZIndex = 30,
-		Visible = false }, jobsBtn.holder.Parent)
-	K.corner(w.jobsDot, 9)
-	K.stroke(w.jobsDot, P.white, 2)
-	-- v25: REBIRTH has its own button next to SETTINGS (it used to hide in the garage panel)
-	local _, rbLabel = iconButton("rebirth", T("btn_rebirth"), TEAL, 5, function()
-		UI.TogglePanel("rebirth")
-	end)
-	rbLabel.Position = UDim2.fromOffset(-6, 72) -- the 7-letter word gets the same overhang as SETTINGS
-	rbLabel.Size = UDim2.new(1, 12, 0, 20)
-	-- active boosts strip to the right of the wallet card (clear of the 378 px button row)
-	w.boosts = K.new("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 400, 1, -24 - (K.hud.leftLift or 0)), Size = UDim2.fromOffset(560, 40), BackgroundTransparency = 1 }, root)
+	-- (no JOBS / REBIRTH buttons: the tutorial skips its jobs step, jobs show on the HUD and are claimed in the safe zone)
+	w.jobsDot = K.new("Frame", { Visible = false }) -- kept unparented so the refresh code stays the same
+	-- active boosts strip to the right of the wallet card (clear of the 222 px button row and the 280 px column)
+	w.boosts = K.new("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 310, 1, -24 - (K.hud.leftLift or 0)), Size = UDim2.fromOffset(560, 40), BackgroundTransparency = 1 }, root)
 	K.list(w.boosts, Enum.FillDirection.Horizontal, 6)
 	-- combo: one compact text line above THROW ("COMBO x1.5" + small speed-bonus timer), no card
 	local combo = K.new("Frame", { Name = "Combo", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -138), Size = UDim2.fromOffset(360, 30), BackgroundTransparency = 1, Visible = false }, root)

@@ -285,10 +285,10 @@ local function sceneThrow(st, actor)
 		end
 		local y = BaseLayout.FloorY
 		local t, sl = BaseLayout.TrapLocal, BaseLayout.SlotLocal(1)
-		local side = sl.Z < 0 and -1 or 1 -- pass the platform on the bay's side
-		local lane = side * (BaseLayout.TrapHalf + 5)
+		-- v31: the podium stands inside the plot on the -Z side: the car comes in from the walkway on its +Z side
+		local lane = t.Z + BaseLayout.TrapReach + 4
 		local pts = {}
-		for _, p in ipairs({ { t.X + 20, lane }, { BaseLayout.PlotX / 2, lane }, { BaseLayout.LaneX, lane }, { BaseLayout.LaneX, sl.Z }, { sl.X + 2, sl.Z } }) do
+		for _, p in ipairs({ { BaseLayout.PlotX / 2 + 20, lane }, { BaseLayout.PlotX / 2, lane }, { BaseLayout.LaneX, lane }, { BaseLayout.LaneX, sl.Z }, { sl.X + 2, sl.Z } }) do
 			table.insert(pts, bcf:PointToWorldSpace(Vector3.new(p[1], y, p[2])))
 		end
 		root.CFrame = faceCF(pts[1], pts[2] - pts[1])
@@ -405,7 +405,7 @@ local function scenePlatform(st, actor)
 	end
 	local pad = trapPadOf(idx)
 	local trap = pad and pad.Position or BaseLayout.ToWorld(idx, BaseLayout.TrapLocal)
-	local floor = pad and (pad.Position.Y + pad.Size.Y / 2) or (trap.Y + 1.6) -- pad top (the rings start here)
+	local floor = pad and (pad.Position.Y + pad.Size.Y / 2) or (trap.Y + BaseLayout.TrapDeckY) -- pad top (the rings start here)
 	local ground = BaseLayout.ToWorld(idx, BaseLayout.TrapLocal) -- the actor stands beside the pad, as in scene 3
 	local stand = ground + bcf:VectorToWorldSpace(Vector3.new(12, 0, 0))
 	actor:PivotTo(CFrame.lookAt(stand + Vector3.new(0, 3, 0), ground + Vector3.new(0, 3, 0)))
@@ -413,7 +413,7 @@ local function scenePlatform(st, actor)
 	caption(5, "UPGRADE YOUR PLATFORM", "Upgrade your platform for more luck", 3.2, 8)
 	local function orbitAt(t)
 		local a = 0.6 + t * 0.25
-		camTo(CFrame.lookAt(trap + Vector3.new(math.cos(a) * 26, 14, math.sin(a) * 26), trap + Vector3.new(0, 1, 0)), t < 0.05)
+		camTo(CFrame.lookAt(trap + Vector3.new(math.cos(a) * 21, 12, math.sin(a) * 21), trap + Vector3.new(0, 1, 0)), t < 0.05)
 	end
 	if not during(2.4, orbitAt) then
 		return false
@@ -429,7 +429,7 @@ local function scenePlatform(st, actor)
 		ring.Material = Enum.Material.Neon
 		ring.Color = Color3.fromRGB(80, 230, 255)
 		ring.Transparency = 1
-		ring.Size = Vector3.new(0.3, 14, 14)
+		ring.Size = Vector3.new(0.3, 14, 14) * BaseLayout.TrapScale
 		ring.Parent = Workspace
 		rings[i] = ring
 	end
@@ -437,9 +437,9 @@ local function scenePlatform(st, actor)
 		orbitAt(2.4 + t)
 		for i, ring in ipairs(rings) do
 			local k = ((t - (i - 1) * 0.45) % 1.4) / 1.4
-			local s = 12 + k * 8
+			local s = (12 + k * 8) * BaseLayout.TrapScale -- v31: the podium is TrapScale of its old size
 			ring.Size = Vector3.new(0.3, s, s)
-			ring.CFrame = CFrame.new(trap.X, floor + 0.2 + k * 7, trap.Z) * CFrame.Angles(0, 0, math.pi / 2)
+			ring.CFrame = CFrame.new(trap.X, floor + 0.2 + k * 7 * BaseLayout.TrapScale, trap.Z) * CFrame.Angles(0, 0, math.pi / 2)
 			ring.Transparency = t < (i - 1) * 0.45 and 1 or 0.35 + 0.65 * k
 		end
 	end)

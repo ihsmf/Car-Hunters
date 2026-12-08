@@ -129,7 +129,7 @@ local function refreshPrompt()
 			p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch = true, false, false, false
 			p.Transparency = 1
 			p.Size = Vector3.new(1, 1, 1)
-			p.CFrame = BaseLayout.GetBaseCFrame(idx) * CFrame.new(t.X + 9.6, 3.2, t.Z)
+			p.CFrame = BaseLayout.GetBaseCFrame(idx) * CFrame.new(t.X + BaseLayout.TrapHalf + 0.5, 3.2, t.Z)
 			p.Parent = Workspace
 			local pp = Instance.new("ProximityPrompt")
 			pp.ActionText = "Upgrade Platform"
@@ -182,13 +182,13 @@ function TrapVisuals.Burst(level, baseIndex)
 	local low = Perf.Level() == "LOW"
 	local color = level >= TrapConfig.MaxLevel and GOLD or CYAN
 	local bcf = BaseLayout.GetBaseCFrame(baseIndex)
-	local pad = bcf:PointToWorldSpace(BaseLayout.TrapLocal) + Vector3.new(0, 1.9, 0)
+	local pad = bcf:PointToWorldSpace(BaseLayout.TrapLocal) + Vector3.new(0, BaseLayout.TrapDeckY + 0.3, 0)
 	-- an invisible emitter box over the whole deck
 	local anchor = Instance.new("Part")
 	anchor.Name = "TrapUpgradeBurst"
 	anchor.Anchored, anchor.CanCollide, anchor.CanQuery, anchor.CanTouch, anchor.CastShadow = true, false, false, false, false
 	anchor.Transparency = 1
-	anchor.Size = Vector3.new(17, 0.2, 17)
+	anchor.Size = Vector3.new(17, 0.2, 17) * BaseLayout.TrapScale
 	anchor.CFrame = bcf.Rotation + pad -- square with the platform (v30: garages stand round a ring at any angle)
 	anchor.Parent = Workspace
 	-- dust: grey-beige puffs rolling out low over the deck

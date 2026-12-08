@@ -1199,21 +1199,21 @@ local function buildGui(s)
 		s.goFloor(s.floor - 1)
 	end })
 
-	-- bottom bar
-	local bw, bh = ph and 112 or 230, ph and 70 or 78
-	local bar = new("Frame", { Name = "Bar", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -18), Size = UDim2.fromOffset(bw * 3 + 24, bh),
+	-- bottom bar (v31: 5 buttons: PARK BEST, SELL COMMONS, STORAGE, BACKPACK, OTHER CARS)
+	local bw, bh = ph and 104 or 190, ph and 70 or 78
+	local bar = new("Frame", { Name = "Bar", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -18), Size = UDim2.fromOffset(bw * 5 + 48, bh),
 		ZIndex = 11 }, s.safe)
 	K.list(bar, Enum.FillDirection.Horizontal, 12, Enum.HorizontalAlignment.Center)
 	s.bar = { frame = bar }
-	s.bar.park = K.toy(bar, { Name = "ParkBest", Text = "PARK BEST", Color = P.green, Size = UDim2.fromOffset(bw, bh), TextSize = ph and 16 or 24, LayoutOrder = 1, ZIndex = 12,
+	s.bar.park = K.toy(bar, { Name = "ParkBest", Text = "PARK BEST", Color = P.green, Size = UDim2.fromOffset(bw, bh), TextSize = ph and 15 or 22, LayoutOrder = 1, ZIndex = 12,
 		OnClick = function()
 			H.parkBest()
 		end })
-	s.bar.commons = K.toy(bar, { Name = "SellCommons", Text = "SELL COMMONS", Sub = "", Color = P.red, Size = UDim2.fromOffset(bw, bh), TextSize = ph and 14 or 22, LayoutOrder = 2,
+	s.bar.commons = K.toy(bar, { Name = "SellCommons", Text = "SELL COMMONS", Sub = "", Color = P.red, Size = UDim2.fromOffset(bw, bh), TextSize = ph and 13 or 20, LayoutOrder = 2,
 		ZIndex = 12, OnClick = function()
 			H.sellCommons()
 		end })
-	s.bar.storage = K.toy(bar, { Name = "Storage", Text = "STORAGE", Sub = "", Color = P.orange, Size = UDim2.fromOffset(bw, bh), TextSize = ph and 16 or 24, LayoutOrder = 3, ZIndex = 12,
+	s.bar.storage = K.toy(bar, { Name = "Storage", Text = "STORAGE", Sub = "", Color = P.orange, Size = UDim2.fromOffset(bw, bh), TextSize = ph and 15 or 22, LayoutOrder = 3, ZIndex = 12,
 		OnClick = function()
 			if s.card and s.card.kind == "storage" then
 				closeCard(s)
@@ -1221,6 +1221,30 @@ local function buildGui(s)
 				s.back("card")
 				openStorage(s, nil)
 			end
+		end })
+	-- BACKPACK / OTHER CARS: the HUD panels (Backpack.lua, the CARS index) shown over the garage view; closing one goes
+	-- back to the garage overview (s.back), the camera stays where it is
+	local function hudPanel(name)
+		if UI.GaragePanelOpen and UI.GaragePanelOpen() == name then
+			UI.TogglePanel(nil)
+			return
+		end
+		s.back("card")
+		if not (UI.ShowPanelInGarage and UI.ShowPanelInGarage(name, s.layer, function()
+			if session == s then
+				s.back("card")
+			end
+		end)) then
+			UI.Toast("Not available right now", "warn")
+		end
+	end
+	s.bar.backpack = K.toy(bar, { Name = "Backpack", Text = "BACKPACK", Color = P.blue, Size = UDim2.fromOffset(bw, bh), TextSize = ph and 15 or 22, LayoutOrder = 4, ZIndex = 12,
+		OnClick = function()
+			hudPanel("backpack")
+		end })
+	s.bar.others = K.toy(bar, { Name = "OtherCars", Text = "OTHER CARS", Color = P.green, Size = UDim2.fromOffset(bw, bh), TextSize = ph and 13 or 20, LayoutOrder = 5, ZIndex = 12,
+		OnClick = function()
+			hudPanel("index")
 		end })
 	local touchOnly = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
 	s.hint = label(s.safe, { Text = "", Font = K.BODY, TextSize = 17, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -bh - 28), Size = UDim2.fromOffset(600, 22),
@@ -1524,6 +1548,12 @@ local function build(s)
 
 	-- 7. GUI
 	buildGui(s)
+	-- v31: a BACKPACK / OTHER CARS panel hosted in our layer goes back under the HUD root before the layer is destroyed
+	onClose(s, function()
+		if UI.GaragePanelOpen and UI.GaragePanelOpen() then
+			UI.TogglePanel(nil)
+		end
+	end)
 
 	-- 8. selection / card go first on close
 	onClose(s, function()
@@ -1584,6 +1614,10 @@ local function build(s)
 	-- back: card -> selection -> close the view
 	function s.back(only)
 		if session ~= s then
+			return
+		end
+		if only == nil and UI.GaragePanelOpen and UI.GaragePanelOpen() then
+			UI.TogglePanel(nil) -- BACKPACK / OTHER CARS close first (back key / gamepad B)
 			return
 		end
 		if s.sel then

@@ -139,10 +139,10 @@ local STEPS = {
 		function(st)
 			return anyCarGeared(st) or events.gearUsed or #(st.cars or {}) == 0 or (gearTotal(st) == 0 and since(7) > 12)
 		end },
-	{ "OPEN JOBS", "Tap JOBS to see jobs that pay cash. Claim them in the safe zone.", nil,
+	-- v31: no JOBS button any more; the step passes at once (the step count stays 10 = DataService.TutorialSteps)
+	{ "JOBS", "Your jobs show on the left and pay cash. Claim them in the safe zone.", nil,
 		function() return nil end,
-		function() return K.state.open == "jobs" end, nil,
-		function() return K.state.open == nil and K.hud.jobsBtn or nil end },
+		function() return true end },
 	{ "REACH A CHECKPOINT", "Carry parts to the yellow arch at the far end of the City, then SAVE or RISK", nil,
 		function() return Vector3.new(0, 2, MapConfig.Zones.city.zMax - 5) end,
 		function() return events.checkpoint end },

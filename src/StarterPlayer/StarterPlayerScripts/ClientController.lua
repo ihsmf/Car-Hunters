@@ -208,7 +208,7 @@ task.spawn(function()
 			local near = false
 			if st and st.baseIndex then
 				local trap = BaseLayout.ToWorld(st.baseIndex, BaseLayout.TrapLocal)
-				near = Vector3.new(hrp.Position.X - trap.X, 0, hrp.Position.Z - trap.Z).Magnitude <= 35
+				near = Vector3.new(hrp.Position.X - trap.X, 0, hrp.Position.Z - trap.Z).Magnitude <= BaseLayout.ThrowShowRadius
 			end
 			UI.SetNearTrap(near and not CineFx.IsScripted())
 		end

@@ -788,17 +788,30 @@ local function buildHud()
 	hud.hintFrame = hint
 	hud.hint = text(hint, { Text = "", Font = BODY, TextSize = 20, TextColor3 = P.ink, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromScale(0, 1) })
 
-	-- side buttons (minimum: 3)
-	-- phones: start higher and a bit smaller so the column ends above the jump button
+	-- side buttons (v31: TELEPORT, GARAGE, CARS only; TRADE / BACKPACK moved into the garage menu / pop-ups)
+	-- GARAGE is ~15% bigger (140 x 120) with a gold outline and a slow glow; the column is 104 + 120 + 104 + 2 x 12
 	local touch = (UIS.TouchEnabled and not UIS.KeyboardEnabled)
-	local side = new("Frame", { Name = "SideButtons", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, touch and 64 or 100), Size = UDim2.fromOffset(122, 5 * 104 + 48), BackgroundTransparency = 1 }, root)
+	local SIDE_W, SIDE_H = 140, 104 + 120 + 104 + 2 * 12
+	local side = new("Frame", { Name = "SideButtons", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, touch and 64 or 100), Size = UDim2.fromOffset(SIDE_W, SIDE_H), BackgroundTransparency = 1 }, root)
 	if touch then
-		new("UIScale", { Scale = 0.8 }, side)
+		-- phones: the column must end above the jump button (Roblox: 70 px at 90 px from the bottom on small screens,
+		-- 120 px at 210 px from the bottom otherwise); scale to the space that is left, 0.8 at most
+		local sideScale = new("UIScale", { Scale = 0.8 }, side)
+		local function fitSide()
+			local cam = Workspace.CurrentCamera
+			local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+			local jumpTop = math.min(vp.X, vp.Y) < 500 and 90 or 210
+			sideScale.Scale = math.clamp((vp.Y - jumpTop - 64 - 10) / SIDE_H, 0.55, 0.8)
+		end
+		fitSide()
+		if Workspace.CurrentCamera then
+			Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fitSide)
+		end
 	end
 	hud.side = side
-	list(side, Enum.FillDirection.Vertical, 12)
+	list(side, Enum.FillDirection.Vertical, 12, Enum.HorizontalAlignment.Right)
 	local tpBtn = toy(side, { Text = T("btn_teleport"), Image = "teleport", Icon = "🚀", Color = P.blue, Size = UDim2.fromOffset(122, 104), LayoutOrder = 1, OnClick = function() UI.TogglePanel("teleport") end })
-	hud.garageBtn = toy(side, { Text = T("btn_garage"), Image = "garage", Icon = "🏁", Color = P.orange, Size = UDim2.fromOffset(122, 104), LayoutOrder = 2, OnClick = function()
+	hud.garageBtn = toy(side, { Text = T("btn_garage"), Image = "garage", Icon = "🏁", Color = P.orange, Size = UDim2.fromOffset(SIDE_W, 120), LayoutOrder = 2, TextSize = 24, OnClick = function()
 		-- v30: the garage opens as a menu mode on the player's own garage (GarageView); the old panel is the fallback
 		if UI.OnGarageButton then
 			UI.OnGarageButton()
@@ -806,6 +819,26 @@ local function buildHud()
 			UI.TogglePanel("garage")
 		end
 	end })
+	do
+		-- gold outline + a soft gold glow behind the button that breathes slowly (2.8 s period, no blinking)
+		local gb = hud.garageBtn
+		local GOLD = C(255, 204, 51)
+		local st = gb.face:FindFirstChildOfClass("UIStroke")
+		if st then
+			st.Color = GOLD
+			st.Thickness = 4
+		end
+		local glow = new("Frame", { Name = "Glow", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, -3), Size = UDim2.new(1, 14, 1, 8),
+			BackgroundColor3 = GOLD, BackgroundTransparency = 0.82, BorderSizePixel = 0, ZIndex = 0 }, gb.holder)
+		corner(glow, 24)
+		local gs = new("UIStroke", { Color = GOLD, Thickness = 3, Transparency = 0.6 }, glow)
+		local info = TweenInfo.new(1.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
+		TweenService:Create(glow, info, { BackgroundTransparency = 0.6 }):Play()
+		TweenService:Create(gs, info, { Transparency = 0.25 }):Play()
+		if gb.icon then
+			gb.icon.ZIndex = gb.face.ZIndex + 1
+		end
+	end
 	toy(side, { Text = T("btn_index"), Image = "index", Icon = "🚗", Color = P.green, Size = UDim2.fromOffset(122, 104), LayoutOrder = 3, OnClick = function() UI.TogglePanel("index") end })
 	-- on the TELEPORT button itself (as a child of the list it used to push every button down)
 	hud.teleportBtn = tpBtn
@@ -881,38 +914,36 @@ local function scroller(parent, pos, size)
 end
 
 -- Banked parts available at the player's platform.
+-- v31: compact card (~25% smaller than v28's 480 x 142): one big "12 PARTS READY" line, one small row of part icons
+-- with counts (rarest first, overflow as "+N"), and the rarity forecast as a small secondary line
+local TRAP_ROW_MAX = 5
 local function buildTrapCard()
 	local body, holder = card(playLayer, { Name = "TrapCard", AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -140), Size = UDim2.fromOffset(480, 142), Radius = 18, Visible = false,
-		Color = C(42, 46, 51), StrokeColor = C(21, 24, 28), ShadowColor = C(17, 19, 22) })
+		Position = UDim2.new(0.5, 0, 1, -140), Size = UDim2.fromOffset(360, 104), Radius = 14, Visible = false,
+		Color = C(34, 37, 42), StrokeColor = C(18, 20, 24), ShadowColor = C(14, 15, 18) })
 	hud.trapCard = holder
-	text(body, { Text = "Parts You Have:", TextSize = 28, Outline = 2.5, Position = UDim2.fromOffset(0, 5),
-		Size = UDim2.new(1, 0, 0, 32), TextXAlignment = Enum.TextXAlignment.Center })
-	local grid = new("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(8, 40),
-		Size = UDim2.new(1, -16, 1, -76) }, body)
-	-- v28: one line under the grid: the most likely car of this throw (+ how many parts the next rarity needs)
-	hud.trapOdds = text(body, { Text = "", RichText = true, Font = HEAD, TextSize = 21, Outline = 2,
-		AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 8, 1, -4), Size = UDim2.new(1, -16, 0, 26),
-		TextXAlignment = Enum.TextXAlignment.Center })
-	local cellHeight = 64
-	new("UIGridLayout", { CellSize = UDim2.fromOffset(54, cellHeight), CellPadding = UDim2.fromOffset(4, 4),
-		FillDirectionMaxCells = 8, HorizontalAlignment = Enum.HorizontalAlignment.Center,
-		SortOrder = Enum.SortOrder.LayoutOrder }, grid)
+	hud.trapReady = text(body, { Text = "", TextSize = 28, Outline = 2.5, Position = UDim2.fromOffset(6, 4),
+		Size = UDim2.new(1, -12, 0, 32), TextXAlignment = Enum.TextXAlignment.Center })
+	local row = new("Frame", { Name = "Row", BackgroundTransparency = 1, Position = UDim2.fromOffset(6, 40),
+		Size = UDim2.new(1, -12, 0, 30) }, body)
+	list(row, Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center)
 	hud.trapParts = {}
+	local n = #PartConfig.Order
 	for i, id in ipairs(PartConfig.Order) do
-		local cell = new("Frame", { Name = id, BackgroundTransparency = 1, LayoutOrder = i, Visible = false }, grid)
-		local well = new("Frame", { BackgroundColor3 = C(88, 94, 100), BorderSizePixel = 0,
-			Position = UDim2.fromOffset(3, 0), Size = UDim2.fromOffset(48, 44) }, cell)
-		corner(well, 8)
+		local cell = new("Frame", { Name = id, BackgroundTransparency = 1, LayoutOrder = n - i + 1, Visible = false,
+			AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 30) }, row)
+		list(cell, Enum.FillDirection.Horizontal, 2, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
 		new("ImageLabel", { BackgroundTransparency = 1, Image = Icons.Get(id) or "", ScaleType = Enum.ScaleType.Fit,
-			Position = UDim2.fromOffset(2, 2), Size = UDim2.new(1, -4, 1, -4) }, well)
-		local count = text(cell, { Text = "", Font = HEAD, TextScaled = true, Outline = 2,
-			Position = UDim2.fromOffset(1, 44), Size = UDim2.new(1, -2, 0, 20), TextXAlignment = Enum.TextXAlignment.Center })
-		new("UITextSizeConstraint", { MaxTextSize = 20 }, count)
+			Size = UDim2.fromOffset(28, 28), LayoutOrder = 1 }, cell)
+		local count = text(cell, { Text = "", Font = HEAD, TextSize = 17, Outline = 2, AutomaticSize = Enum.AutomaticSize.X,
+			Size = UDim2.fromOffset(0, 22), LayoutOrder = 2 })
 		hud.trapParts[id] = { cell = cell, count = count }
 	end
-	hud.trapEmpty = text(body, { Text = "X0", Font = HEAD, TextSize = 22, Outline = 2, Position = grid.Position,
-		Size = UDim2.new(1, -16, 0, cellHeight), TextXAlignment = Enum.TextXAlignment.Center })
+	hud.trapMore = text(row, { Text = "", Font = HEAD, TextSize = 17, Outline = 2, TextColor3 = C(184, 192, 202),
+		AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 22), LayoutOrder = n + 1, Visible = false })
+	hud.trapOdds = text(body, { Text = "", RichText = true, Font = BODY, TextSize = 14, Outline = 1.5, TextColor3 = C(184, 192, 202),
+		AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 6, 1, -6), Size = UDim2.new(1, -12, 0, 18),
+		TextXAlignment = Enum.TextXAlignment.Center })
 end
 
 local function refreshThrowHud()
@@ -927,17 +958,30 @@ local function refreshThrowHud()
 	if not atPlatform then
 		return
 	end
+	hud.trapReady.Text = ready > 0 and string.format("%d PARTS READY", ready) or "NO PARTS READY"
+	hud.trapReady.TextColor3 = ready > 0 and P.white or C(184, 192, 202)
+	-- rarest kinds first; more kinds than fit -> the last slot becomes "+N"
 	local kinds = 0
 	for _, id in ipairs(PartConfig.Order) do
-		local n = store.Banked(id)
-		local entry = hud.trapParts[id]
-		entry.cell.Visible = n > 0
-		if n > 0 then
+		if store.Banked(id) > 0 then
 			kinds += 1
-			entry.count.Text = "X" .. n
 		end
 	end
-	hud.trapEmpty.Visible = kinds == 0
+	local shown = kinds > TRAP_ROW_MAX and TRAP_ROW_MAX - 1 or kinds
+	local placed = 0
+	for i = #PartConfig.Order, 1, -1 do
+		local id = PartConfig.Order[i]
+		local n = store.Banked(id)
+		local entry = hud.trapParts[id]
+		local show = n > 0 and placed < shown
+		entry.cell.Visible = show
+		if show then
+			placed += 1
+			entry.count.Text = "x" .. n
+		end
+	end
+	hud.trapMore.Visible = kinds > shown
+	hud.trapMore.Text = "+" .. (kinds - shown)
 	-- the parts THROW takes (rarest first, up to MaxBatch) -> CarConfig.ChancesForParts with the player's luck + pity
 	local st, counts, left = store.State, {}, EconomyConfig.MaxBatch
 	for i = #PartConfig.Order, 1, -1 do
@@ -952,16 +996,10 @@ local function refreshThrowHud()
 	if kinds > 0 then
 		local luck, pity = st and st.luckMult, st and st.pity
 		local likely = CarConfig.MostLikely(CarConfig.ChancesForParts(counts, luck, pity))
-		local line = string.format('Likely: <font color="#%s">%s</font>', rarityColor(likely):ToHex(),
+		hud.trapOdds.Text = string.format('Likely: <font color="#%s">%s</font> (not guaranteed)', rarityColor(likely):ToHex(),
 			string.upper(T("rarity_" .. likely)))
-		local nextR, need = CarConfig.NextTierNeed(counts, luck)
-		if nextR then
-			line ..= string.format('   <font color="#B8C0CA">Need %d parts for</font> <font color="#%s">%s</font>', need,
-				rarityColor(nextR):ToHex(), string.upper(T("rarity_" .. nextR)))
-		end
-		hud.trapOdds.Text = line
 	end
-	hud.trapCard.Size = UDim2.fromOffset(480, 146 + (math.max(1, math.ceil(kinds / 8)) - 1) * 68)
+	hud.trapCard.Size = UDim2.fromOffset(360, kinds > 0 and 104 or 46)
 end
 
 -- TELEPORT (also unlocks districts)
@@ -1898,6 +1936,51 @@ function UI.SetHUDHidden(on)
 	refreshThrowHud()
 end
 
+-- v31: a HUD panel shown inside the garage menu mode (GarageView BACKPACK / OTHER CARS). The panels live under `root`,
+-- which garage mode hides, so the panel's dim is reparented to the GarageView layer while it is shown and put back
+-- when it closes (X, background tap, UI.TogglePanel(nil), the garage view closing). Camera and controls are untouched.
+local garageHosted -- { name, p, parent, z, onClose }
+local function restoreGaragePanel()
+	local h = garageHosted
+	if not h then
+		return
+	end
+	garageHosted = nil
+	h.p.root.Visible = false
+	h.p.root.ZIndex = h.z
+	h.p.root.Parent = h.parent
+	if state.open == h.name then
+		state.open = nil
+	end
+	if h.onClose then
+		task.defer(h.onClose)
+	end
+end
+
+-- name: a panelShell name; host: the GarageView layer; onClose: called once after it closed -> true when shown
+function UI.ShowPanelInGarage(name, host, onClose)
+	local p = panels[name]
+	if not (state.garageView and not state.cine and host and type(p) == "table" and p.root and p.scale) then
+		return false
+	end
+	restoreGaragePanel()
+	closeConfirm()
+	garageHosted = { name = name, p = p, parent = p.root.Parent, z = p.root.ZIndex, onClose = onClose }
+	p.root.ZIndex = 60
+	p.root.Parent = host
+	p.root.Visible = true
+	p.scale.Scale = 0.6
+	tween(p.scale, 0.28, { Scale = 1 }, Enum.EasingStyle.Back)
+	state.open = name
+	UI.Sfx("open")
+	UI.Refresh() -- the panel hooks fill it (they look at state.open)
+	return true
+end
+
+function UI.GaragePanelOpen()
+	return garageHosted ~= nil and garageHosted.name or nil
+end
+
 function UI.TogglePanel(name)
 	if name ~= nil and (state.cine or state.hudHidden or state.garageView) then
 		return -- no menus over a cinematic or the garage menu mode (it has its own cards)
@@ -1906,6 +1989,7 @@ function UI.TogglePanel(name)
 		name = nil
 	end
 	closeConfirm()
+	restoreGaragePanel()
 	for n, p in pairs(panels) do
 		if type(p) == "table" and p.root and p.scale then
 			if n == name then
@@ -2018,6 +2102,9 @@ function UI.SetGarageMode(on)
 	if on then
 		pcall(UI.CloseOverlays)
 		pcall(UI.TogglePanel, nil)
+	end
+	if not on then
+		restoreGaragePanel() -- a BACKPACK / OTHER CARS panel shown in the garage goes back under root, closed
 	end
 	state.garageView = on or nil
 	Players.LocalPlayer:SetAttribute("GarageView", on or nil) -- Guidance hides its beam meanwhile

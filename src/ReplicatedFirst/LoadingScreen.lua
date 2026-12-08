@@ -110,7 +110,7 @@ local function buildPicker(parent)
 		Size = UDim2.fromOffset(656, 310), BackgroundTransparency = 1,
 	})
 	local scale = new("UIScale", picker, {})
-	local title = label("TextLabel", picker, "CAR HUNTERS", 52, 0, 52)
+	local title = label("TextLabel", picker, "RUSH HOUR: DODGE & ROLL FOR CARS", 52, 0, 40)
 	title.TextColor3 = Color3.fromRGB(255, 210, 63)
 	local prompt = label("TextLabel", picker, "CHOOSE YOUR DEVICE", 35, 60, 27)
 	prompt.TextColor3 = muted
@@ -156,7 +156,7 @@ function Loading.Show()
 	progressBox = box
 	picker = buildPicker(backdrop)
 	new("UISizeConstraint", box, { MaxSize = Vector2.new(460, 252) })
-	local title = label("TextLabel", box, "CAR HUNTERS", 59, 0, 52)
+	local title = label("TextLabel", box, "RUSH HOUR: DODGE & ROLL FOR CARS", 59, 0, 30)
 	title.TextColor3 = Color3.fromRGB(255, 210, 63)
 	status = label("TextLabel", box, "CONNECTING", 42, 69, 22)
 	local track = new("Frame", box, {

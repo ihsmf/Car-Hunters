@@ -334,33 +334,42 @@ local function buildBase(ctx, i)
 	BaseLayout.Shrink(model, bcf)
 
 	-- the trap: a clean steel car lift with a magnetic crane
-	-- full size (players stand on it, the catch drops a full-size car on it), on the paving in front of the garage;
-	-- the plinth stands on the plaza paving (top 0.2) and keeps its old heights (deck top 1.6)
+	-- v31: built at the v30 full size (the plinth on the old paving top 0.2, deck top 1.6) around its origin, then
+	-- shrunk by BaseLayout.TrapScale onto the garage floor at BaseLayout.TrapLocal (inside the plot, near the walkway)
 	local t = BaseLayout.TrapLocal
+	local stage = Instance.new("Model")
+	local function mkT(name, size, off, color, mat, o)
+		return Part(stage, name, size, bcf * CFrame.new(off), color, mat, o)
+	end
 	-- v13 look: a stepped stage (dark plinth + steel deck), hazard bands on the deck's SIDE faces (never laid on a top
 	-- face, so nothing can shimmer), a lamp on every post
-	mk("TrapBase", Vector3.new(21, 0.9, 21), Vector3.new(t.X, 0.55, t.Z), C(40, 42, 48), M.Metal) -- top 1.0, foot in the paving
-	mk("TrapPad", Vector3.new(18, 0.8, 18), Vector3.new(t.X, 1.2, t.Z), C(96, 100, 108), M.DiamondPlate)
+	mkT("TrapBase", Vector3.new(21, 0.9, 21), Vector3.new(t.X, 0.55, t.Z), C(40, 42, 48), M.Metal) -- top 1.0, foot in the paving
+	mkT("TrapPad", Vector3.new(18, 0.8, 18), Vector3.new(t.X, 1.2, t.Z), C(96, 100, 108), M.DiamondPlate)
 	for _, s in ipairs({ -1, 1 }) do
-		mk("TrapEdge", Vector3.new(18.2, 0.5, 0.3), Vector3.new(t.X, 1.25, t.Z + s * 9.05), G.accent, M.SmoothPlastic, { collide = false, cast = false })
-		mk("TrapEdge", Vector3.new(0.3, 0.5, 17.8), Vector3.new(t.X + s * 9.05, 1.25, t.Z), G.accent, M.SmoothPlastic, { collide = false, cast = false })
+		mkT("TrapEdge", Vector3.new(18.2, 0.5, 0.3), Vector3.new(t.X, 1.25, t.Z + s * 9.05), G.accent, M.SmoothPlastic, { collide = false, cast = false })
+		mkT("TrapEdge", Vector3.new(0.3, 0.5, 17.8), Vector3.new(t.X + s * 9.05, 1.25, t.Z), G.accent, M.SmoothPlastic, { collide = false, cast = false })
 	end
 	for _, sx in ipairs({ -1, 1 }) do
 		for _, sz in ipairs({ -1, 1 }) do
-			mk("LiftPost", Vector3.new(1.2, 13, 1.2), Vector3.new(t.X + sx * 9.6, 7, t.Z + sz * 9.6), G.accent2, M.Metal)
-			local lamp = mk("TrapLamp", Vector3.new(0.8, 0.5, 0.8), Vector3.new(t.X + sx * 9.6, 14.7, t.Z + sz * 9.6), C(255, 236, 190), M.Neon, { collide = false, cast = false })
+			mkT("LiftPost", Vector3.new(1.2, 13, 1.2), Vector3.new(t.X + sx * 9.6, 7, t.Z + sz * 9.6), G.accent2, M.Metal)
+			local lamp = mkT("TrapLamp", Vector3.new(0.8, 0.5, 0.8), Vector3.new(t.X + sx * 9.6, 14.7, t.Z + sz * 9.6), C(255, 236, 190), M.Neon, { collide = false, cast = false })
 			local pl = Instance.new("PointLight")
 			pl.Range, pl.Brightness, pl.Color = 12, 0.8, C(255, 236, 190)
 			pl.Parent = lamp
 		end
-		mk("LiftBeam", Vector3.new(1, 1, 20.4), Vector3.new(t.X + sx * 9.6, 14, t.Z), G.accent2, M.Metal)
+		mkT("LiftBeam", Vector3.new(1, 1, 20.4), Vector3.new(t.X + sx * 9.6, 14, t.Z), G.accent2, M.Metal)
 	end
-	mk("CraneBeam", Vector3.new(20.4, 1.2, 1.2), Vector3.new(t.X, 14.2, t.Z), G.frame, M.Metal)
-	mk("CraneCable", Vector3.new(0.2, 3.4, 0.2), Vector3.new(t.X, 12, t.Z), G.frame, M.Metal, { collide = false })
-	local magnet = mk("TrapMagnet", Vector3.new(1.2, 6, 6), Vector3.new(t.X, 9.8, t.Z), C(64, 68, 76), M.Metal, { shape = CYL, collide = false })
+	mkT("CraneBeam", Vector3.new(20.4, 1.2, 1.2), Vector3.new(t.X, 14.2, t.Z), G.frame, M.Metal)
+	mkT("CraneCable", Vector3.new(0.2, 3.4, 0.2), Vector3.new(t.X, 12, t.Z), G.frame, M.Metal, { collide = false })
+	local magnet = mkT("TrapMagnet", Vector3.new(1.2, 6, 6), Vector3.new(t.X, 9.8, t.Z), C(64, 68, 76), M.Metal, { shape = CYL, collide = false })
 	magnet.CFrame = bcf * CFrame.new(t.X, 9.8, t.Z) * UPRIGHT
-	local trapSign = mk("TrapSign", Vector3.new(0.4, 2.4, 12), Vector3.new(t.X + 10.2, 13.2, t.Z), G.frame, M.SmoothPlastic)
+	local trapSign = mkT("TrapSign", Vector3.new(0.4, 2.4, 12), Vector3.new(t.X + 10.2, 13.2, t.Z), G.frame, M.SmoothPlastic)
 	Label(trapSign, Enum.NormalId.Right, "THROW PARTS HERE", G.accent)
+	BaseLayout.ShrinkTrap(stage, bcf)
+	for _, c in ipairs(stage:GetChildren()) do
+		c.Parent = model
+	end
+	stage:Destroy()
 
 	-- garage terminal (menu), full size beside the platform
 	local tm = BaseLayout.TerminalLocal
@@ -371,8 +380,10 @@ local function buildBase(ctx, i)
 	local sp = Instance.new("SpawnLocation")
 	sp.Name = "Spawn"
 	sp.Size = Vector3.new(8, 0.4, 8)
-	-- between the platform and the hub, the player looking at the platform and the garage (local -X)
-	sp.CFrame = bcf * CFrame.new(BaseLayout.SpawnLocal.X, 0.6, BaseLayout.SpawnLocal.Z) * CFrame.Angles(0, math.pi / 2, 0)
+	-- between the garage and the hub, the player looking at the podium (v31: inside the plot) and the garage
+	local spPos = bcf:PointToWorldSpace(Vector3.new(BaseLayout.SpawnLocal.X, 0.6, BaseLayout.SpawnLocal.Z))
+	local tpPos = bcf:PointToWorldSpace(Vector3.new(t.X, 0.6, t.Z))
+	sp.CFrame = CFrame.lookAt(spPos, tpPos)
 	sp.Anchored = true
 	sp.Neutral = true
 	sp.Duration = 0
@@ -828,8 +839,7 @@ local function buildHub(ctx, deco)
 		local b = c - Vector3.new(math.cos(a), 0, math.sin(a)) * 7.5
 		deco.bench(b.X, b.Z, yawLookingPlusZ(-math.cos(a), -math.sin(a)), hub.top)
 	end
-	-- welcome sign over the passage towards the arch: as wide as the run road, the posts (x +-25) outside its curbs (+-23.2)
-	Prefabs.DistrictSign(f.StreetProps, Vector3.new(HX, 0.2, HZ + R + 3), "CAR HUNTERS PLAZA", C(214, 52, 44), 0, 49.2)
+	-- (v31 rebrand: no "CAR HUNTERS PLAZA" welcome sign over the passage towards the arch any more)
 end
 
 local function buildPlaza(ctx)

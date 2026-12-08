@@ -279,9 +279,10 @@ function TR.Start(ui)
 	UI.IsTradeLive = function()
 		return last ~= nil
 	end
-	-- right-side button under CARS
-	local holder = K.new("Frame", { Size = UDim2.fromOffset(122, 104), BackgroundTransparency = 1, LayoutOrder = 4 }, K.hud.side)
-	K.toy(holder, { Text = "TRADE", Image = "trade", Icon = "🤝", Color = P.blue, Size = UDim2.fromOffset(122, 104), OnClick = function() UI.TogglePanel(last and "trade" or "tradeList") end }) -- a live trade reopens its window
+	-- v31: no HUD button any more; trade requests still pop up and open the window (UI.OpenTradeList opens the list)
+	UI.OpenTradeList = function()
+		UI.TogglePanel(last and "trade" or "tradeList") -- a live trade reopens its window
+	end
 	local lp = K.panelShell("tradeList", "TRADE WITH", 640, 520, P.blue)
 	w.list = K.scroller(lp.content, UDim2.new(), UDim2.fromScale(1, 1))
 	buildWindow()

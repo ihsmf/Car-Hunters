@@ -49,10 +49,27 @@ BaseLayout.PortalLocal = Design.PortalLocal * S
 BaseLayout.BackWallX = Design.BackWallX * S
 BaseLayout.LaneX = Design.LaneX * S
 BaseLayout.PlotX, BaseLayout.PlotZ = Design.PlotX * S, Design.PlotZ * S -- the shrunken plot (footprint) size
--- these stand OUTSIDE the shrunken garage at full size (players walk up to them): the throw platform on the forecourt
--- in front of the open side, the garage terminal beside it and the spawn between the platform and the hub
-BaseLayout.TrapLocal = Vector3.new(42, 0, 0)
-BaseLayout.TrapHalf = 10.5 -- the platform's plinth (the upgrades reach about 12.3 on a diagonal)
+-- v31 podium: the throw platform stands INSIDE the plot, on the forecourt strip in front of the garage, near the
+-- walkway (+X edge) and pushed to the -Z side (the cars come in on the +Z side, the terminal stands at +Z). One rule
+-- for every base. It is built at full size around its own origin (design numbers: plinth +-10.5, deck top 1.6 over
+-- the old paving top 0.2) and shrunk by TrapScale with BaseLayout.ShrinkTrap, like the garage with Shrink.
+BaseLayout.TrapScale = 0.65
+BaseLayout.TrapDesignHalf = 10.5 -- the full-size plinth (the upgrades reach about 12.3 on a diagonal)
+BaseLayout.TrapDesignGroundY = 0.2 -- the stage was designed standing on the plaza paving (top 0.2)
+BaseLayout.TrapGroundY = 0.5 -- it now stands on the garage floor slab (top 0.5)
+BaseLayout.TrapHalf = BaseLayout.TrapDesignHalf * BaseLayout.TrapScale -- ~6.8: the real plinth half size
+BaseLayout.TrapReach = 13.2 * BaseLayout.TrapScale -- ~8.6: the real upgrade reach (level 4 corner pylons, 12.2 + 1)
+do
+	local reach, margin = BaseLayout.TrapReach, 2.6
+	-- the +X edge of the plot minus the reach and a margin; the -Z edge plus the reach and a wider margin (neighbour side)
+	BaseLayout.TrapLocal = Vector3.new(BaseLayout.PlotX / 2 - reach - 1.5, 0, -BaseLayout.PlotZ / 2 + reach + margin)
+end
+-- a height on the full-size stage (design y, paving at 0.2) -> real height over the base origin
+function BaseLayout.TrapY(designY)
+	return BaseLayout.TrapGroundY + (designY - BaseLayout.TrapDesignGroundY) * BaseLayout.TrapScale
+end
+BaseLayout.TrapDeckY = BaseLayout.TrapY(1.6) -- the real deck top (where the part lands and the car is shown)
+BaseLayout.ThrowShowRadius = 24 -- the THROW button / platform card show within this flat distance of the podium
 BaseLayout.TerminalLocal = Vector3.new(33, 0, 17.5)
 BaseLayout.SpawnLocal = Vector3.new(62, 0, 0)
 
@@ -86,6 +103,28 @@ end
 function BaseLayout.Shrink(model, bcf)
 	model.WorldPivot = bcf * CFrame.new(0, BaseLayout.FloorY, 0)
 	model:ScaleTo(model:GetScale() * S)
+end
+
+-- v31: the podium's design frame (full size, ground at TrapDesignGroundY) and its real frame (ground at TrapGroundY)
+function BaseLayout.TrapFrames(bcf)
+	local t = BaseLayout.TrapLocal
+	return bcf * CFrame.new(t.X, BaseLayout.TrapDesignGroundY, t.Z), bcf * CFrame.new(t.X, BaseLayout.TrapGroundY, t.Z)
+end
+
+-- shrinks podium pieces built at full size around bcf * CFrame.new(TrapLocal.X, y, TrapLocal.Z) (the v30 numbers)
+-- to TrapScale, standing on the garage floor. `model` must be a Model.
+function BaseLayout.ShrinkTrap(model, bcf)
+	local from, to = BaseLayout.TrapFrames(bcf)
+	model.WorldPivot = from
+	model:ScaleTo(model:GetScale() * BaseLayout.TrapScale)
+	model:PivotTo(to)
+end
+
+-- where a full-size design CFrame of the podium ends up after ShrinkTrap
+function BaseLayout.TrapMapCF(bcf, cf)
+	local from, to = BaseLayout.TrapFrames(bcf)
+	local rel = from:ToObjectSpace(cf)
+	return to * CFrame.new(rel.Position * BaseLayout.TrapScale) * rel.Rotation
 end
 
 -- parked cars are shown at the garage's scale; the reveal clone reads ShowcaseScale to scale back to full size

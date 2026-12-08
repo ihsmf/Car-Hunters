@@ -3,7 +3,7 @@ local C = Color3.fromRGB
 local MapConfig = {}
 
 MapConfig.Seed = 12345
-MapConfig.Version = 23 -- bump when the map changes: a saved older GeneratedMap is rebuilt at server start
+MapConfig.Version = 24 -- bump when the map changes: a saved older GeneratedMap is rebuilt at server start
 MapConfig.MapHalfWidth = 190
 MapConfig.StartZ = -330
 MapConfig.EndZ = 1056 -- recomputed below once every district is placed
@@ -380,19 +380,42 @@ function MapConfig.Validate()
 		return math.sqrt(qx * qx + qz * qz) - rad
 	end
 	local L = BaseLayout
-	local feet = {}
+	local feet, trapC = {}, {}
 	for i = 1, #MapConfig.BaseCenters do
 		local cf = L.GetBaseCFrame(i)
 		local t, tm, sp = L.TrapLocal, L.TerminalLocal, L.SpawnLocal
+		-- v31: the podium stands inside the plot (checked on its own below); the plot rect already covers it for the
+		-- base-to-base checks
 		feet[i] = {
 			plot = rect(cf, 0, 0, L.PlotX / 2, L.PlotZ / 2),
-			trap = rect(cf, t.X, t.Z, 11, 11), -- the plinth (10.5) and the upgrade rims round it (10.7)
 			terminal = rect(cf, tm.X, tm.Z, 1.2, 2),
 			spawn = rect(cf, sp.X, sp.Z, 4, 4),
 		}
 		local f = feet[i]
-		if hits(f.trap, f.plot, 2) or hits(f.terminal, f.plot, 1) or hits(f.terminal, f.trap, 1) or hits(f.spawn, f.trap, 2) then
-			table.insert(errors, "Base " .. i .. ": its platform / terminal / spawn overlap the garage or each other")
+		local trap = rect(cf, t.X, t.Z, L.TrapReach, L.TrapReach) -- the plinth and every upgrade level round it
+		local building = rect(cf, (L.BackWallX + L.DeckEdgeX) / 2, 0, (L.DeckEdgeX - L.BackWallX) / 2 + 0.5, L.PlotZ / 2)
+		local lane = rect(cf, L.LaneX, 0, 1.5, L.PlotZ / 2) -- the drive line the cars come in on
+		if math.abs(t.X) + L.TrapReach > L.PlotX / 2 - 0.5 or math.abs(t.Z) + L.TrapReach > L.PlotZ / 2 - 2 then
+			table.insert(errors, "Base " .. i .. ": its podium leaves the plot (or touches the neighbour side)")
+		end
+		if math.abs(t.Z) < L.TrapReach + 3 then
+			table.insert(errors, "Base " .. i .. ": its podium blocks the middle of the forecourt (the entrance)")
+		end
+		if hits(trap, building, 1) or hits(trap, lane, 0) then
+			table.insert(errors, "Base " .. i .. ": its podium hits the garage building or the drive line")
+		end
+		if hits(f.terminal, f.plot, 1) or hits(f.terminal, trap, 4) or hits(f.spawn, trap, 6) or hits(f.spawn, f.plot, 2) then
+			table.insert(errors, "Base " .. i .. ": its podium / terminal / spawn overlap the garage or each other")
+		end
+		local tw = cf:PointToWorldSpace(Vector3.new(t.X, 0, t.Z))
+		trapC[i] = Vector2.new(tw.X, tw.Z)
+	end
+	-- the THROW zones (and the upgrade prompt inside them) of two podiums never overlap, nor reach another plot's podium
+	for i = 1, #feet do
+		for j = i + 1, #feet do
+			if (trapC[i] - trapC[j]).Magnitude < 2 * L.ThrowShowRadius + 4 then
+				table.insert(errors, string.format("Bases %d and %d: their podium zones overlap", i, j))
+			end
 		end
 	end
 	local road, ap = MapConfig.RunRoad, MapConfig.RunApron

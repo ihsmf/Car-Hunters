@@ -69,7 +69,7 @@ local function chase(cam, props)
 		shot(t)
 		if t >= 0.65 and not title then
 			title = true
-			Cine.Title("CAR HUNTERS", Color3.fromRGB(255, 210, 63), 1.3, 108, 0.25)
+			Cine.Title("RUSH HOUR: DODGE & ROLL FOR CARS", Color3.fromRGB(255, 210, 63), 1.3, 96, 0.25)
 		end
 		if t >= 1 then break end
 		RunService.RenderStepped:Wait()
@@ -84,7 +84,7 @@ local function ask()
 	local dim = K.new("Frame", { Name = "TutorialAsk", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 82 }, K.sceneOverlay)
 	-- v23: shared dialog shell (drop shadow + orange header strip with the welcome line)
 	local card, shell = K.dialogShell(dim, { Position = UDim2.fromScale(0.5, 0.55), Size = UDim2.fromOffset(560, 300), ZIndex = 83, Color = P.orange, HeadH = 56,
-		Title = "WELCOME TO CAR HUNTERS!", TitleSize = 26 })
+		Title = "WELCOME TO RUSH HOUR: DODGE & ROLL FOR CARS!", TitleSize = 20 })
 	K.text(card, { Text = "NEED A TUTORIAL?", TextSize = 46, Position = UDim2.fromOffset(0, 66), Size = UDim2.new(1, 0, 0, 54), TextXAlignment = Enum.TextXAlignment.Center,
 		ZIndex = 86, Outline = 3 })
 	K.text(card, { Text = "A short video shows how to grab parts, catch cars, use gears and earn money.", Font = K.BODY, TextSize = 17, TextColor3 = P.muted, TextWrapped = true,

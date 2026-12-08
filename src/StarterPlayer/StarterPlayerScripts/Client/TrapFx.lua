@@ -172,7 +172,7 @@ local function classic(res, baseIndex, ctx, def)
 	local lvl = CarConfig.Rarities[res.rarity].index
 	local rc = CarConfig.Rarities[res.rarity].color
 	local bcf = BaseLayout.GetBaseCFrame(baseIndex)
-	local padPos = bcf:PointToWorldSpace(BaseLayout.TrapLocal) + Vector3.new(0, 1.6, 0)
+	local padPos = bcf:PointToWorldSpace(BaseLayout.TrapLocal) + Vector3.new(0, BaseLayout.TrapDeckY, 0) -- v31: the shrunken podium
 	local base = findBase(baseIndex)
 	local magnet = base and base:FindFirstChild("TrapMagnet")
 	local magnetCF = magnet and magnet.CFrame
@@ -236,7 +236,7 @@ local function classic(res, baseIndex, ctx, def)
 	ctx.light, ctx.magnet, ctx.magnetCF = light, magnet, magnetCF
 	if magnet then
 		light.Parent = magnet
-		tw(magnet, 0.5 * k, { CFrame = magnetCF - Vector3.new(0, 5, 0) }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+		tw(magnet, 0.5 * k, { CFrame = magnetCF - Vector3.new(0, 5 * BaseLayout.TrapScale, 0) }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 	end
 	wait(0.45)
 	item:Destroy()
