@@ -1199,9 +1199,11 @@ local function buildGui(s)
 		s.goFloor(s.floor - 1)
 	end })
 
-	-- bottom bar (v31: 5 buttons: PARK BEST, SELL COMMONS, STORAGE, BACKPACK, OTHER CARS)
-	local bw, bh = ph and 104 or 190, ph and 70 or 78
-	local bar = new("Frame", { Name = "Bar", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -18), Size = UDim2.fromOffset(bw * 5 + 48, bh),
+	-- bottom bar (v31: PARK BEST, SELL COMMONS, STORAGE, BACKPACK, OTHER CARS; v32: + MORE -> REBIRTH / JOBS / TRADE)
+	-- 6 buttons: the width shrinks to the screen (the safe area insets come later: keep a margin)
+	local bh = ph and 70 or 78
+	local bw = math.clamp(math.floor((logical(s).X - 80 - 12 * 5) / 6), 80, ph and 104 or 190)
+	local bar = new("Frame", { Name = "Bar", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -18), Size = UDim2.fromOffset(bw * 6 + 60, bh),
 		ZIndex = 11 }, s.safe)
 	K.list(bar, Enum.FillDirection.Horizontal, 12, Enum.HorizontalAlignment.Center)
 	s.bar = { frame = bar }
@@ -1224,7 +1226,11 @@ local function buildGui(s)
 		end })
 	-- BACKPACK / OTHER CARS: the HUD panels (Backpack.lua, the CARS index) shown over the garage view; closing one goes
 	-- back to the garage overview (s.back), the camera stays where it is
+	local more -- the MORE pop-up (built below)
 	local function hudPanel(name)
+		if more then
+			more.Visible = false
+		end
 		if UI.GaragePanelOpen and UI.GaragePanelOpen() == name then
 			UI.TogglePanel(nil)
 			return
@@ -1246,6 +1252,21 @@ local function buildGui(s)
 		OnClick = function()
 			hudPanel("index")
 		end })
+	-- v32 MORE: the panels that lost their HUD buttons (REBIRTH, JOBS, TRADE) in one small pop-up above the bar
+	s.bar.more = K.toy(bar, { Name = "More", Text = "MORE", Color = P.yellow, Size = UDim2.fromOffset(bw, bh), TextSize = ph and 15 or 22, LayoutOrder = 6, ZIndex = 12,
+		OnClick = function()
+			more.Visible = not more.Visible
+		end })
+	more = new("Frame", { Name = "MoreMenu", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -bh - 30),
+		Size = UDim2.fromOffset(bw * 3 + 24, bh), Visible = false, ZIndex = 13 }, s.safe)
+	K.list(more, Enum.FillDirection.Horizontal, 12, Enum.HorizontalAlignment.Center)
+	s.more = more
+	for i, it in ipairs({ { "Rebirth", "REBIRTH", P.cyan, "rebirth" }, { "Jobs", "JOBS", P.orange, "jobs" }, { "Trade", "TRADE", P.blue, "tradeList" } }) do
+		K.toy(more, { Name = it[1], Text = it[2], Color = it[3], Size = UDim2.fromOffset(bw, bh), TextSize = ph and 15 or 22, LayoutOrder = i, ZIndex = 14,
+			OnClick = function()
+				hudPanel(it[4])
+			end })
+	end
 	local touchOnly = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
 	s.hint = label(s.safe, { Text = "", Font = K.BODY, TextSize = 17, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -bh - 28), Size = UDim2.fromOffset(600, 22),
 		TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 11 })
@@ -1298,6 +1319,7 @@ local function buildGui(s)
 		s.bar.frame.Visible = on
 		s.hint.Visible = on
 		if not on then
+			s.more.Visible = false
 			s.tipFrame.Visible = false
 		end
 	end

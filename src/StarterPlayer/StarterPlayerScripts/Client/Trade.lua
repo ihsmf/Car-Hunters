@@ -1,4 +1,4 @@
--- Trading UI: TRADE button (right side) -> pick a player -> request; incoming request card; two-sided trade window.
+-- Trading UI: garage menu MORE > TRADE or the "Trade" prompt on a player -> pick a player -> request; incoming request card; two-sided trade window.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -8,6 +8,7 @@ local GearConfig = require(Shared:WaitForChild("GearConfig"))
 local PartConfig = require(Shared:WaitForChild("PartConfig"))
 local Util = require(Shared:WaitForChild("Util"))
 local Icons = require(Shared:WaitForChild("Icons"))
+local MapConfig = require(Shared:WaitForChild("MapConfig"))
 
 local TR = {}
 local K, UI
@@ -16,6 +17,7 @@ local C = Color3.fromRGB
 local w = {}
 local offer = { cars = {}, money = 0, parts = {} } -- my local draft
 local last -- last state from the server
+local setupPrompts -- v32 "Trade" prompts (defined below)
 
 local function send()
 	local cars = {}
@@ -33,10 +35,25 @@ end
 local function refreshList()
 	K.clear(w.list)
 	local any = false
-	for _, p in ipairs(Players:GetPlayers()) do
+	-- v32: the player picked with the "Trade" prompt comes first, outlined
+	local prefer = w.prefer
+	w.prefer = nil
+	local list = Players:GetPlayers()
+	for i, p in ipairs(list) do
+		if p == prefer then
+			table.remove(list, i)
+			table.insert(list, 1, p)
+			break
+		end
+	end
+	for _, p in ipairs(list) do
 		if p ~= Players.LocalPlayer then
 			any = true
 			local row = K.card(w.list, { Size = UDim2.new(1, 0, 0, 70), Radius = 16, ZIndex = 23 })
+			if p == prefer then
+				local st = row:FindFirstChildOfClass("UIStroke") or K.stroke(row, P.yellow, 4)
+				st.Color, st.Thickness = P.yellow, 4
+			end
 			local ok, img = pcall(function()
 				return Players:GetUserThumbnailAsync(p.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
 			end)
@@ -271,6 +288,75 @@ local function renderState(msg)
 	w.ready.SetColor(msg.readyMe and P.orange or P.green)
 end
 
+---------------------------------------------------------------- v32: "Trade" prompt on other players
+-- client-side prompts on the other characters; only while both stand in the safe zone, never over a panel,
+-- a cinematic, the garage view or a live trade
+local function zoneOf(char)
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	return hrp and MapConfig.ZoneAt(hrp.Position.Z)
+end
+
+function setupPrompts()
+	local prompts = {} -- [Player] = ProximityPrompt
+	local function drop(p)
+		if prompts[p] then
+			prompts[p]:Destroy()
+			prompts[p] = nil
+		end
+	end
+	local function attach(p, char)
+		drop(p)
+		local hrp = char:WaitForChild("HumanoidRootPart", 10)
+		if not hrp or p.Character ~= char or not p.Parent then
+			return
+		end
+		local pp = Instance.new("ProximityPrompt")
+		pp.Name = "TradePrompt"
+		pp.ActionText = "Trade"
+		pp.ObjectText = p.DisplayName
+		pp.HoldDuration = 0.5
+		pp.MaxActivationDistance = 10
+		pp.RequiresLineOfSight = false
+		pp.Enabled = false
+		pp.Parent = hrp
+		pp.Triggered:Connect(function()
+			if pp.Enabled and UI.OpenTradeList then
+				UI.OpenTradeList(p)
+			end
+		end)
+		prompts[p] = pp
+	end
+	local function watch(p)
+		if p == Players.LocalPlayer then
+			return
+		end
+		p.CharacterAdded:Connect(function(char)
+			task.spawn(attach, p, char)
+		end)
+		if p.Character then
+			task.spawn(attach, p, p.Character)
+		end
+	end
+	Players.PlayerAdded:Connect(watch)
+	Players.PlayerRemoving:Connect(drop)
+	for _, p in ipairs(Players:GetPlayers()) do
+		watch(p)
+	end
+	task.spawn(function()
+		while true do
+			task.wait(0.25)
+			local free = last == nil and K.state.open == nil and not K.state.hudHidden and not UI.IsCinematic() and not UI.IsGarageMode()
+			local here = free and zoneOf(Players.LocalPlayer.Character) == "plaza"
+			for p, pp in pairs(prompts) do
+				local on = here and pp.Parent ~= nil and zoneOf(p.Character) == "plaza"
+				if pp.Enabled ~= on then
+					pp.Enabled = on
+				end
+			end
+		end
+	end)
+end
+
 function TR.Start(ui)
 	UI = ui
 	K = UI.Kit()
@@ -280,7 +366,13 @@ function TR.Start(ui)
 		return last ~= nil
 	end
 	-- v31: no HUD button any more; trade requests still pop up and open the window (UI.OpenTradeList opens the list)
-	UI.OpenTradeList = function()
+	-- target (optional): the player to put first (the "Trade" prompt on other players)
+	UI.OpenTradeList = function(target)
+		w.prefer = target
+		if not last and target and K.state.open == "tradeList" then
+			task.spawn(refreshList) -- already open: re-sort instead of closing it
+			return
+		end
 		UI.TogglePanel(last and "trade" or "tradeList") -- a live trade reopens its window
 	end
 	local lp = K.panelShell("tradeList", "TRADE WITH", 640, 520, P.blue)
@@ -317,6 +409,7 @@ function TR.Start(ui)
 			w.request:Destroy()
 		end
 	end)
+	setupPrompts()
 	Net.Get("TradeEvent").OnClientEvent:Connect(function(msg)
 		if msg.type == "request" then
 			requestCard(msg)
