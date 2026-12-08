@@ -1641,7 +1641,8 @@ local function placeBlock(ctx, blk, pal, zid)
 				guard = guard + 1
 				local a = pick(rng, arche)
 				local w = rr(rng, a[2], a[3])
-				if cursor - w < nx(94) then break end
+				-- v32: never up to the side zebra (x = HW/2): its walkway leads into the block, not into a wall
+				if cursor - w < math.max(nx(94), HW * 0.5 + MapConfig.Signs.zebraHalf + 8) then break end
 				local d = a[1] == "billboard" and 8 or math.max(12, rd - rr(rng, 0, 3))
 				local h = rr(rng, a[4], a[5])
 				local cx = side * (cursor - w / 2)
