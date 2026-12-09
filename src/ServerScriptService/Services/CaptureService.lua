@@ -120,6 +120,17 @@ function Capture.Throw(player)
 	local rarity, def, isNew, bonus, pityUsed = rollOne(s, plan, bias)
 	local heavyUsed = S.Heavy.SpendBias(s, heavyIds, rarity)
 	local r = { partId = bestPart, typeId = def.id, rarity = rarity, isNew = isNew, bonus = bonus }
+	if rarity == "Legendary" or rarity == "Mythic" then
+		-- v35: the whole server hears about a big catch (shown after the reveal has had time to play)
+		local who, carName = player.DisplayName, def.name
+		task.delay(4, function()
+			for _, p in ipairs(game:GetService("Players"):GetPlayers()) do
+				if p ~= player then
+					S.Data.Notify(p, "rareCatch", { who, rarity:upper(), carName }, "good")
+				end
+			end
+		end)
+	end
 	local copy = not isNew and bestCopy(d, def.id)
 	local showcaseCar
 	if copy and copy.level < EconomyConfig.MergeMaxLevel then

@@ -74,7 +74,7 @@ EconomyConfig.ActionCooldown = 0.12
 --   slow:   normal traffic runs at `factor` speed (TrafficMath traffic clock); bosses, falling cars, the ship do not
 -- Nothing stacks, nothing already carried is recounted; Hot Drop and paid boosts are unchanged.
 EconomyConfig.Events = {
-	every = 12 * 60, duration = 3 * 60, firstDelay = 5 * 60,
+	every = 8 * 60, duration = 3 * 60, firstDelay = 3 * 60, -- v35: more often, the first one sooner
 	order = { "parts3", "luck2", "slow" },
 	list = {
 		parts3 = { name = "x3 PARTS", desc = "New pickups count x3!", kind = "parts", mult = 3 },

@@ -55,7 +55,7 @@ local en = {
 	n_tooFar = "Get closer to your garage.", n_storageFull = "Car storage is full. Sell some cars.",
 	n_dataFail = "Your data failed to load. Progress will NOT be saved this session.",
 	n_studioNoSave = "Studio test without API access: progress is not saved.",
-	n_goldenCrate = "GOLDEN CRATE! +%d parts", n_closeCall = "CLOSE CALL! +%d combo", n_carryFull = "Backpack full! Head back to the plaza.", n_checkpointRoad = "Step off the road to choose.", n_prizeLocked = "RISK PRIZE: choose RISK at the half-way checkpoint first.", n_picked = "+1 %s",
+	n_rareCatch = "%s just caught a %s: %s!", n_goldenCrate = "GOLDEN CRATE! +%d parts", n_closeCall = "CLOSE CALL! +%d combo", n_carryFull = "Backpack full! Head back to the plaza.", n_checkpointRoad = "Step off the road to choose.", n_prizeLocked = "RISK PRIZE: choose RISK at the half-way checkpoint first.", n_picked = "+1 %s",
 	n_banked = "Loot secured!", n_lost = "WRECKED! Lost %d carried part(s).", n_carryWalk = "You carry loot - run it home on foot!",
 	n_tpWait = "Teleport recharging...", n_teleported = "Whoosh!",
 	n_hit = "Ouch! Watch the traffic!", n_zoneLocked = "This district is locked.",
