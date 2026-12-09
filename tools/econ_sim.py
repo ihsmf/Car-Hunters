@@ -20,6 +20,7 @@ L.execute("""
 Color3 = { fromRGB = function(r, g, b) return { r = r, g = g, b = b, R = r / 255, G = g / 255, B = b / 255,
 	Lerp = function(self) return self end } end, new = function() return {} end }
 Vector3 = { new = function(x, y, z) return { X = x, Y = y, Z = z } end }
+Vector2 = { new = function(x, y) return { X = x, Y = y } end }
 CFrame = { new = function() return {} end }
 math.clamp = function(x, a, b) return math.max(a, math.min(b, x)) end
 table.clone = function(t) local o = {} for k, v in pairs(t) do o[k] = v end return o end

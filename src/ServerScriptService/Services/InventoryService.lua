@@ -31,7 +31,7 @@ function Inv.BankedTotal(s)
 end
 
 -- combo tiers: parts picked up in one run without going home
-Inv.ComboTiers = { { 7, 3 }, { 4, 2 }, { 2, 1.5 } }
+Inv.ComboTiers = { { 15, 3 }, { 10, 2.5 }, { 6, 2 }, { 3, 1.5 } } -- v34: same x3 top, a longer climb
 Inv.SpeedBonusSeconds = 40
 
 local function comboMult(picked)

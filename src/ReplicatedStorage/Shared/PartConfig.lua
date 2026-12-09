@@ -75,7 +75,7 @@ for zi, zone in ipairs(ZONES) do
 		-- RISK takers and ONE prize per RISK (PartSpawnService closes the window on pickup)
 		PartConfig.SpawnTables[zone].prize = table_for(c + 2 * NOTCH, m)
 	end
-	PartConfig.PointCounts[zone] = ARENAS[zone] and { safe = 18, risky = 10, road = 0 } or { safe = zi == 1 and 14 or 12, risky = 8, road = 4 }
+	PartConfig.PointCounts[zone] = ARENAS[zone] and { safe = 18, risky = 10, road = 0 } or { safe = zi == 1 and 12 or 10, risky = 8, road = 6 } -- v34: 2 safe parts -> 2 more road crates
 end
 
 -- chance that a pickup in this zone also drops a gear (GearConfig) into the player's gear box.
@@ -90,7 +90,7 @@ PartConfig.GearDrops = {
 PartConfig.RoadGearDrops = { "nitro", "clover" } -- the gears a pickup can drop
 PartConfig.BossGearDrops = { "cashturbo", "rocket" } -- the gears a scared boss gives
 
-PartConfig.Cooldowns = { safe = { 45, 70 }, risky = { 60, 95 }, road = { 50, 80 }, prize = { 40, 60 } }
+PartConfig.Cooldowns = { safe = { 30, 45 }, risky = { 35, 55 }, road = { 30, 45 }, prize = { 40, 60 } } -- v34: shared points refill faster (busy servers)
 PartConfig.CrateAmount = { road = 2 } -- road crates hold several parts
 PartConfig.CrateAmountTier = { [2] = 3, [3] = 4 } -- deeper districts: fatter crates
 
