@@ -82,6 +82,12 @@ end
 
 -- v33 CLOSE CALL: within 3 studs of a car without a hit = +1 toward the combo (once per 2.5 s)
 local CLOSE_MARGIN, CLOSE_GAP, CLOSE_BONUS = 3, 2.5, 1
+local CLOSE_MAX = 6 -- per run: no farming a combo while standing next to a lane
+-- only a player actually crossing (moving along Z at a running pace) earns a CLOSE CALL
+local function movingAcross(player)
+	local hrp = S.Data.GetRoot(player)
+	return hrp ~= nil and math.abs(hrp.AssemblyLinearVelocity.Z) > 8
+end
 
 function Traffic.Start()
 	-- client reports what it saw; server re-checks the recent past with a small tolerance
@@ -115,9 +121,11 @@ function Traffic.Start()
 				if lane then
 					wreck(player, s, hum, lane)
 				elseif ri and s.run and (s.run.picked or 0) > 0 and os.clock() - (s.closeAt or 0) > CLOSE_GAP
+					and (s.run.closeCalls or 0) < CLOSE_MAX and movingAcross(player)
 					and Traffic.HitTest(pos, t, ri, CLOSE_MARGIN) then
 					-- v33 CLOSE CALL: a car just missed a player carrying loot. Paid 0.7 s later, only if still alive.
 					s.closeAt = os.clock()
+					s.run.closeCalls = (s.run.closeCalls or 0) + 1 -- s.run resets on bank / crash
 					local hitBefore = s.lastHit
 					task.delay(0.7, function()
 						if player.Parent and s.run and s.lastHit == hitBefore and hum.Health > 0 and (s.run.picked or 0) > 0 then
