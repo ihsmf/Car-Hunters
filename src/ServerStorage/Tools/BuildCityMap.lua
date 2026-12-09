@@ -1798,9 +1798,12 @@ local function genSpawnPoints(ctx, zid, blocks, roads)
 	end
 
 	-- scrap crates right on the traffic lanes: the best loot, the worst place to stand
-	for _, r in ipairs(roads) do
+	local nRoad = counts.road or 0
+	for ri, r in ipairs(roads) do
 		local lanes = TrafficMath.RoadLanes[r.id]
-		for k = 1, (counts.road or 0) / #roads do
+		-- v34: the remainder goes to the deeper roads, so every crate in PointCounts is placed
+		local per = math.floor(nRoad / #roads) + ((#roads - ri) < (nRoad % #roads) and 1 or 0)
+		for k = 1, per do
 			local lane = lanes[(k - 1) % #lanes + 1]
 			addPoint(rr(rng, -(HW - 40), HW - 40), MapConfig.RoadTopY, lane.z, "road")
 		end
