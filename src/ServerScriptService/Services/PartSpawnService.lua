@@ -34,7 +34,8 @@ function PartSpawn.Amount(pt)
 		return 1
 	end
 	local z = MapConfig.Zones[pt.zone]
-	return PartConfig.CrateAmountTier[z and z.tier or 1] or n
+	n = PartConfig.CrateAmountTier[z and z.tier or 1] or n
+	return pt.golden and n * 2 or n -- v33: the GOLDEN crate on each district's last road pays double
 end
 
 local function cooldownFor(risk)
@@ -54,6 +55,22 @@ local function spawnAt(pt)
 	model:SetAttribute("PointId", pt.id)
 	model:SetAttribute("Risk", pt.risk)
 	model:SetAttribute("Amount", PartSpawn.Amount(pt))
+	if pt.golden then
+		-- v33 GOLDEN crate: gold tint + light, visible from the safe kerb as the prize of the hardest road
+		for _, d in ipairs(model:GetDescendants()) do
+			if d:IsA("BasePart") then
+				d.Color = Color3.fromRGB(255, 196, 40)
+				d.Material = Enum.Material.Neon
+			end
+		end
+		local anchor = model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart", true)
+		if anchor then
+			local light = Instance.new("PointLight")
+			light.Color, light.Range, light.Brightness = Color3.fromRGB(255, 200, 60), 14, 2
+			light.Parent = anchor
+		end
+		model:SetAttribute("Golden", true)
+	end
 	CollectionService:AddTag(model, "SpinBob")
 	model.Parent = drops
 	pt.model = model
@@ -77,6 +94,19 @@ function PartSpawn.Start()
 				risk = inst:GetAttribute("Risk") or "safe", active = false, readyAt = 0,
 			})
 		end
+	end
+	-- v33: in every district the road crate on the deepest road (closest to the middle) turns GOLDEN
+	local best = {}
+	for _, pt in ipairs(points) do
+		if pt.risk == "road" then
+			local b = best[pt.zone]
+			if not b or pt.pos.Z > b.pos.Z + 1 or (math.abs(pt.pos.Z - b.pos.Z) <= 1 and math.abs(pt.pos.X) < math.abs(b.pos.X)) then
+				best[pt.zone] = pt
+			end
+		end
+	end
+	for _, pt in pairs(best) do
+		pt.golden = true
 	end
 	local now = os.clock()
 	for i, pt in ipairs(points) do
@@ -170,7 +200,11 @@ function PartSpawn.Start()
 										amount = math.max(amount, math.min(amount * em, S.Shop.CarryCap(s) - S.Inventory.CarriedTotal(s)))
 									end
 									if S.Inventory.AddCarried(player, partId, amount, pt.zone, nil, baseAmount) then
-										S.Data.Notify(player, "picked", { partId }, "pickup")
+										if pt.golden then
+											S.Data.Notify(player, "goldenCrate", { amount }, "good")
+										else
+											S.Data.Notify(player, "picked", { partId }, "pickup")
+										end
 										Net.Get("PickupFx"):FireClient(player, { partId = partId, amount = amount, pos = pt.pos, risk = pt.risk })
 										if pt.risk == "road" then
 											S.Contracts.Progress(player, "road", 1)

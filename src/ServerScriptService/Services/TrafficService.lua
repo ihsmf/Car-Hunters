@@ -80,6 +80,9 @@ local function eligible(player)
 	return nil
 end
 
+-- v33 CLOSE CALL: within 3 studs of a car without a hit = +1 toward the combo (once per 2.5 s)
+local CLOSE_MARGIN, CLOSE_GAP, CLOSE_BONUS = 3, 2.5, 1
+
 function Traffic.Start()
 	-- client reports what it saw; server re-checks the recent past with a small tolerance
 	Net.Get("TrafficHit").OnServerEvent:Connect(function(player)
@@ -111,6 +114,19 @@ function Traffic.Start()
 				local lane = Traffic.HitAny(pos, t, ri, 0)
 				if lane then
 					wreck(player, s, hum, lane)
+				elseif ri and s.run and (s.run.picked or 0) > 0 and os.clock() - (s.closeAt or 0) > CLOSE_GAP
+					and Traffic.HitTest(pos, t, ri, CLOSE_MARGIN) then
+					-- v33 CLOSE CALL: a car just missed a player carrying loot. Paid 0.7 s later, only if still alive.
+					s.closeAt = os.clock()
+					local hitBefore = s.lastHit
+					task.delay(0.7, function()
+						if player.Parent and s.run and s.lastHit == hitBefore and hum.Health > 0 and (s.run.picked or 0) > 0 then
+							s.run.picked = s.run.picked + CLOSE_BONUS
+							s.run.mult = S.Inventory.ComboMult(s.run.picked)
+							S.Data.Notify(player, "closeCall", { CLOSE_BONUS }, "good")
+							S.Data.Push(player)
+						end
+					end)
 				end
 			end
 		end

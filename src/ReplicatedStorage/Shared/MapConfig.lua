@@ -3,7 +3,7 @@ local C = Color3.fromRGB
 local MapConfig = {}
 
 MapConfig.Seed = 12345
-MapConfig.Version = 36 -- bump when the map changes: a saved older GeneratedMap is rebuilt at server start
+MapConfig.Version = 37 -- bump when the map changes: a saved older GeneratedMap is rebuilt at server start
 -- v31: the run zones are ~10% narrower than the plaza (the empty strips by the walls went); the plaza, its walls, the
 -- garage ring and the three boss arenas keep the full PlazaHalfWidth. Lanes, z order and distances are unchanged.
 MapConfig.PlazaHalfWidth = 190
@@ -185,7 +185,7 @@ local RUSH_PACKS = { size = { 3, 4 }, spacing = 22, count = 2, loopMul = 2.3, ji
 -- v31 Drift: every `every` s some inner-lane cars drift out in an arc over the outer lane and back (`dur` s); the arc
 -- is painted on the road `preview` s before. Inner lanes never weave, outer lanes weave a little (`weave` on the road),
 -- so the wide median behind its low barriers (`median`) is always safe.
-local DRIFT = { every = 8, chance = 0.4, dur = 1.6, preview = 2.0 }
+local DRIFT = { every = 7, chance = 0.4, dur = 1.6, preview = 2.0 }
 
 -- Tier 2-3 districts and the three boss arenas. style = which Tier 1 look the builder reuses.
 -- Each road: { off from zMin, lanesPerSide, laneWidth, speed, spacing, kinds, [loop, count, weave, surge] }
@@ -351,7 +351,7 @@ end
 -- (within `shelter` studs downwind, over the block's width) or pressed against its windward face.
 do
 	local zone = MapConfig.Zones.desert
-	local g = { zone = "desert", period = 15, warn = 3.5, blow = 3, ramp = 0.6, speed = 6, shelter = 9, blocks = {} }
+	local g = { zone = "desert", period = 13, warn = 3.5, blow = 3, ramp = 0.6, speed = 6, shelter = 9, blocks = {} }
 	for _, rid in ipairs(zone.roads) do
 		local r = MapConfig.Roads[rid]
 		for _, x in ipairs({ -126, -26, 74, 124 }) do -- on the median
@@ -380,7 +380,7 @@ do
 	local zA, zB = b1 + 6, b2 - 6
 	local far = MapConfig.MapHalfWidth + 40 -- starts / ends behind the walls (out of sight)
 	MapConfig.Tug = {
-		zone = "airport", period = 30, speed = 20, offset = 4, warn = 2.5, b1 = b1, b2 = b2, zA = zA, zB = zB,
+		zone = "airport", period = 26, speed = 20, offset = 4, warn = 2.5, b1 = b1, b2 = b2, zA = zA, zB = zB,
 		tug = { L = 7, W = 4.6, H = 4.4 }, trailer = { L = 8, W = 4.6, H = 3.8 }, hitch = 1.6, trailers = { 2, 4 },
 		path = { Vector2.new(far, zA), Vector2.new(24, zA), Vector2.new(-24, zB), Vector2.new(-far, zB) },
 		signs = { MapConfig.MapHalfWidth * 0.5, 0, -MapConfig.MapHalfWidth * 0.5 }, -- x of the walking paths it crosses
@@ -395,7 +395,7 @@ do
 	local zone = MapConfig.Zones.storm
 	local z0 = zone.zMin
 	MapConfig.Flood = {
-		zone = "storm", period = 22, dry = 12, warn = 3, rise = 1, full = 5, drain = 1, depth = 1.8, warnDepth = 0.4,
+		zone = "storm", period = 20, dry = 10, warn = 3, rise = 1, full = 5, drain = 1, depth = 1.8, warnDepth = 0.4,
 		slow = 0.6, floor = 0.5,
 		basins = {
 			{ x1 = -34, x2 = 34, z1 = z0 + 96, z2 = z0 + 131 }, -- on the direct path between the two roads
